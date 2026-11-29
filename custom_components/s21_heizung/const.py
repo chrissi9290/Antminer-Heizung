@@ -1,7 +1,7 @@
 """Konstanten für die S21-Heizung-Integration."""
 
 DOMAIN = "s21_heizung"
-VERSION = "0.5.0"
+VERSION = "0.7.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -19,7 +19,8 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("wasser1", "sensor.shelly1pmg4_e4b063786bc0_temperatur_4", ["sensor"], "Wasser Miner 1", "Miner water 1"),
         ("wasser2", "sensor.shelly1pmg4_e4b063786bc0_temperatur_5", ["sensor"], "Wasser Miner 2", "Miner water 2"),
         ("leistung", "sensor.miner_zyber_leistung", ["sensor"], "Miner-Leistung (gemessen)", "Miner power (measured)"),
-        ("pv", "sensor.s21_pv_uberschuss", ["sensor"], "PV-Überschuss (sensor.s21_pv_uberschuss aus dem Paket)", "PV surplus (from package)"),
+        ("netz", "", ["sensor"], "Netz-/PV-Sensor (Rohwert in W oder kW)", "Grid/PV sensor (raw, W or kW)"),
+        ("pv", "sensor.s21_heizung_pv_ueberschuss", ["sensor"], "PV-Überschuss (positiv, von der Integration berechnet)", "PV surplus (positive, computed)"),
         ("durchfluss", "", ["sensor"], "Durchfluss Miner-Kreis (optional, l/min oder l/h)", "Flow miner loop (optional)"),
         ("kuehlpumpe", "switch.shelly1pm_e89f6d866c0e", ["switch"], "Kühlerpumpe", "Cooler pump"),
     ],
@@ -33,7 +34,8 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("kamin_waerme", "", ["sensor"], "Kamin Wärmemenge gesamt (kWh, optional)", "Stove heat quantity (kWh, optional)"),
         ("oel_vorlauf", "", ["sensor"], "Ölheizung: Puffer → Ölheizung", "Oil: buffer → boiler"),
         ("oel_ruecklauf", "", ["sensor"], "Ölheizung: Heizkörper → Puffer", "Oil: radiators → buffer"),
-        ("oel_brenner", "", ANY_ONOFF, "Ölbrenner läuft (optional)", "Oil burner running (optional)"),
+        ("oel_leistung", "", ["sensor"], "Ölheizung Stromaufnahme (Shelly, W)", "Oil boiler power draw (W)"),
+        ("oel_brenner", "", ANY_ONOFF, "Ölbrenner läuft (optional, statt Stromaufnahme)", "Oil burner running (optional)"),
         ("ventil", "cover.ventil_heizung", ["cover", "switch", "binary_sensor", "input_boolean"], "Dreiwegeventil Puffer/Regulär", "3-way valve"),
         ("zirkpumpe", "switch.shellyplugmg3_70af09e48ebc", ["switch", "binary_sensor"], "Zirkulationspumpe Heizkreis", "Heating circulation pump"),
         ("aussentemp", "", ["sensor", "weather"], "Außentemperatur (optional)", "Outdoor temperature (optional)"),
@@ -115,6 +117,12 @@ SETTINGS: dict[str, float | str] = {
     "speicher_kwh": 16.0,
     "grundlast_w": 400.0,
     "ventil_invert": 0.0,  # 1 = Ventil "auf/an" bedeutet Puffer im System
+    "netz_negativ": 1.0,  # 1 = Netzsensor meldet Überschuss/Einspeisung negativ
+    "kamin_aktiv": 1.0,  # Kamin anzeigen/auswerten
+    "oel_aktiv": 1.0,  # Ölheizung anzeigen/auswerten
+    "oel_watt_an": 180.0,  # W Stromaufnahme, wenn der Brenner läuft
+    "oel_watt_aus": 10.0,  # W Stromaufnahme im Stillstand
+    "oel_duese_lh": 2.0,  # l/h Öldurchsatz der Düse
     # Gesundheit
     "chip_max": 75.0,
     "spreizung_max": 10.0,
@@ -135,3 +143,6 @@ SETTINGS: dict[str, float | str] = {
     "push_offline": 1.0,
 }
 SETTINGS_TEXT = {"notify_dienst"}
+
+PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
+OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

@@ -13,6 +13,8 @@ Eigene Vollbild-Seite in der Home-Assistant-Seitenleiste für eine Heizung mit e
 
 **🏠 Anlage**
 - Gesamtschema: Kamin, Miner, beide Puffer, Ölheizung, Heizkörper, Dreiwegeventil, mit Fluss-Animation je Kreis
+- **Kamin und Ölheizung an-/abwählbar** (Schalter oben auf der Seite oder in den Einstellungen)
+- **Ölbrenner über die Stromaufnahme (Shelly):** Brenner an/aus, Laufzeit, Liter, Kosten und Wärme für heute und diesen Monat (geschätzt über die Düsengröße)
 - Aktive Wärmequellen, gespeicherte Energie
 - Wärmepreis je kWh: Holz, Öl, Miner nach Bitcoin-Ertrag, Netzstrom
 - Heute und diesen Monat erzeugt: Miner und Kamin
@@ -67,3 +69,4 @@ Die Regelung steckt im Paket `packages/s21_heizung.yaml`, die Integration liefer
 - **Wärmeleistung:** Mit einem optionalen Durchflusssensor wird sie gemessen, sonst als Anteil der Miner-Leistung geschätzt (Standard 90 %).
 - **Wartungszähler:** Er startet, sobald du einmal „Wartung erledigt“ tippst.
 - **Amortisation:** Sie schwankt mit der Jahreszeit. Die Seite zeigt zwei Hochrechnungen, einmal nach dem Tempo der letzten 30 Tage und einmal nach dem Schnitt seit Start.
+- **Ölverbrauch:** Er wird geschätzt. Der Brenner gilt als „an“, sobald die Stromaufnahme in der Mitte zwischen Stillstand und Betrieb liegt (Standard 10 W / 180 W). Liter = Laufzeit × Düsendurchsatz (Standard 2,0 l/h). Am besten trägst du die Werte vom Typenschild der Düse und deine gemessenen Watt in den Einstellungen ein.

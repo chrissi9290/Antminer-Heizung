@@ -2,7 +2,7 @@
  * S21 Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "0.5.0";
+const PANEL_VERSION = "0.7.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -18,6 +18,12 @@ const SETTINGS_DEFAULT = {
   speicher_kwh: 16,
   grundlast_w: 400,
   ventil_invert: 0,
+  netz_negativ: 1,
+  kamin_aktiv: 1,
+  oel_aktiv: 1,
+  oel_watt_an: 180,
+  oel_watt_aus: 10,
+  oel_duese_lh: 2,
   chip_max: 75,
   spreizung_max: 10,
   wartung_intervall_h: 500,
@@ -44,6 +50,12 @@ const SETTINGS_FIELDS = [
   ["Preise", "holzpreis_rm", "Holzpreis", "€/rm", 1],
   ["Preise", "holz_kwh_rm", "Heizwert Holz", "kWh/rm", 50],
   ["Preise", "kamin_wirkungsgrad", "Wirkungsgrad Kamin", "%", 1],
+  ["Anlage", "netz_negativ", "Netzsensor: Überschuss/Einspeisung ist negativ", "", 1, "bool"],
+  ["Anlage", "kamin_aktiv", "Kamin anzeigen und auswerten", "", 1, "bool"],
+  ["Anlage", "oel_aktiv", "Ölheizung anzeigen und auswerten", "", 1, "bool"],
+  ["Ölheizung (Schätzung über Stromaufnahme)", "oel_watt_an", "Stromaufnahme, wenn der Brenner läuft", "W", 5],
+  ["Ölheizung (Schätzung über Stromaufnahme)", "oel_watt_aus", "Stromaufnahme im Stillstand", "W", 1],
+  ["Ölheizung (Schätzung über Stromaufnahme)", "oel_duese_lh", "Öldurchsatz der Düse", "l/h", 0.05],
   ["Anlage", "puffer_liter", "Puffervolumen gesamt", "l", 50],
   ["Anlage", "wasseranteil", "Anteil Miner-Wärme ins Wasser", "%", 1],
   ["Anlage", "speicher_kwh", "Hausspeicher nutzbar", "kWh", 0.5],
@@ -443,7 +455,9 @@ class S21HeizungPanel extends HTMLElement {
     this.$("betrieb").querySelectorAll("button").forEach((b) =>
       b.addEventListener("click", () => {
         const id = this.id("betriebsart");
-        if (!id) return alert("Betriebsart ist nicht zugeordnet (✎ → Steuerung).");
+        if (!id) return alert("Betriebsart ist nicht zugeordnet.\n\n⚙️ Einstellungen → Sensoren zuordnen → Steuerung → „Betriebsart Puffer/Kühler“: input_select.s21_betriebsart eintragen und speichern.");
+        if (!this._hass.states[id])
+          return alert(`${id} gibt es in Home Assistant noch nicht.\n\nBitte die aktuelle s21_heizung.yaml nach /config/packages/ kopieren und Home Assistant neu starten.`);
         const cur = this.st("betriebsart") && this.st("betriebsart").state;
         const target = b.dataset.betrieb;
         if (cur === target) return;
@@ -518,6 +532,16 @@ class S21HeizungPanel extends HTMLElement {
       }
     });
     this.$("rep-btn").addEventListener("click", () => this._report());
+    this.$("a-toggles").querySelectorAll("[data-tog]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const k = b.dataset.tog;
+        if (await this._putSettings({ [k]: this._settings[k] ? 0 : 1 })) {
+          this._buildSettingsForm();
+          this._aSig = null;
+          this._renderAnlage();
+        }
+      })
+    );
 
     // Diagramme: Hover für alle
     this.shadowRoot.querySelectorAll(".chart").forEach((wrap) => {
@@ -1612,7 +1636,33 @@ class S21HeizungPanel extends HTMLElement {
         kaminHeute *= f;
         kaminMonat *= f;
       }
-      this._anlage = { at: Date.now(), hist, kaminHeute, kaminMonat };
+      // Ölbrenner: Stromaufnahme (Shelly) als Statistik, sonst An/Aus-Verlauf von heute
+      let oelToday = null;
+      let oelMonth = null;
+      let oelOnOffToday = null;
+      const oid = this.id("oel_leistung");
+      if (oid) {
+        const now = new Date();
+        const d0 = new Date(now);
+        d0.setHours(0, 0, 0, 0);
+        const [t, m] = await Promise.all([
+          this._statSeries([oid], d0, "5minute"),
+          this._statSeries([oid], new Date(now.getFullYear(), now.getMonth(), 1), "hour"),
+        ]);
+        oelToday = t[oid] || [];
+        oelMonth = m[oid] || [];
+      } else if (this.id("oel_brenner")) {
+        const d0 = this._dayStart(Date.now());
+        const res = await this._hass.callWS({
+          type: "history/history_during_period",
+          start_time: new Date(d0).toISOString(),
+          entity_ids: [this.id("oel_brenner")],
+          minimal_response: true,
+          no_attributes: true,
+        });
+        oelOnOffToday = ((res && res[this.id("oel_brenner")]) || []).map((p) => [((p.lu ?? p.lc) || 0) * 1000, p.s]);
+      }
+      this._anlage = { at: Date.now(), hist, kaminHeute, kaminMonat, oelToday, oelMonth, oelOnOffToday };
     } catch (e) {
       console.warn("S21 Heizung: Anlagendaten nicht verfügbar", e);
       this._anlage = { at: Date.now(), hist: {}, kaminHeute: NaN, kaminMonat: NaN };
@@ -1621,6 +1671,41 @@ class S21HeizungPanel extends HTMLElement {
       this._aSig = null;
       this._renderAnlage();
     }
+  }
+
+  _oelAn() {
+    const s = this._settings;
+    if (this.id("oel_leistung")) {
+      const w = this.num("oel_leistung");
+      if (!Number.isFinite(w)) return null;
+      return w > (s.oel_watt_an + s.oel_watt_aus) / 2;
+    }
+    return this._onOff("oel_brenner");
+  }
+
+  // Brennerlaufzeit in Stunden aus Mittelwerten der Stromaufnahme (Anteil zwischen Stillstand und Betrieb)
+  _oelHours(arr, h) {
+    if (!arr) return NaN;
+    const s = this._settings;
+    const span = Math.max(1, s.oel_watt_an - s.oel_watt_aus);
+    return arr.reduce((a, [, w]) => a + Math.max(0, Math.min(1, (w - s.oel_watt_aus) / span)) * h, 0);
+  }
+
+  _oelOnOffHours(pts) {
+    if (!pts || !pts.length) return NaN;
+    let hrs = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [t, st] = pts[i];
+      const t1 = i + 1 < pts.length ? pts[i + 1][0] : Date.now();
+      if (["on", "true", "heat"].includes(st) || parseFloat(st) > 0) hrs += (t1 - Math.max(t, this._dayStart(Date.now()))) / 3600e3;
+    }
+    return Math.max(0, hrs);
+  }
+
+  _oelFromHours(h) {
+    const s = this._settings;
+    const l = h * s.oel_duese_lh;
+    return { h, l, eur: l * s.oelpreis, kwh: l * s.oel_kwh_liter * (s.kesselwirkungsgrad / 100) };
   }
 
   _renderAnlage() {
@@ -1654,6 +1739,12 @@ class S21HeizungPanel extends HTMLElement {
     const kP = this._onOff("kamin_pumpe");
     const kaminAktiv = kP === true || (Number.isFinite(kH) && Number.isFinite(kK) && kH > kK + 3 && kH > 40);
     const kaminDa = this.id("kamin_temp") || this.id("kamin_heiss") || this.id("kamin_pumpe");
+    const kaminSel = !!s.kamin_aktiv;
+    const oelSel = !!s.oel_aktiv;
+    const svgA = this.$("a-svg");
+    svgA.classList.toggle("no-kamin", !kaminSel);
+    svgA.classList.toggle("no-oel", !oelSel);
+    this.$("a-toggles").querySelectorAll("[data-tog]").forEach((b) => b.classList.toggle("on", !!s[b.dataset.tog]));
     this._set("a-k-temp", Number.isFinite(kT) ? `${fmt(kT)} °C` : Number.isFinite(kH) ? `${fmt(kH)} °C` : kaminDa ? "–" : "");
     this._set("a-k-sub", !kaminDa ? "nicht zugeordnet" : kaminAktiv ? "liefert Wärme" : "aus");
     this._set("a-k-pumpe", kP === null ? "" : `Pumpe ${kP ? "an" : "aus"}`);
@@ -1684,9 +1775,10 @@ class S21HeizungPanel extends HTMLElement {
     const drin = this._pufferImSystem();
     const oVL = this.num("oel_vorlauf");
     const oRL = this.num("oel_ruecklauf");
-    const brenner = this._onOff("oel_brenner");
-    this._set("a-o-st", brenner === true ? "Brenner an" : brenner === false ? "Brenner aus" : drin ? "Reserve" : drin === false ? "Regulär" : "–");
-    this._set("a-o-sub", drin === true ? "Puffer im System" : drin === false ? "Puffer getrennt" : "");
+    const brenner = oelSel ? this._oelAn() : null;
+    const oW = this.num("oel_leistung");
+    this._set("a-o-st", !oelSel ? "abgewählt" : brenner === true ? "Brenner an" : brenner === false ? "Brenner aus" : drin ? "Reserve" : drin === false ? "Regulär" : "–");
+    this._set("a-o-sub", !oelSel ? "" : Number.isFinite(oW) ? `${fmt(oW)} W Strom` : drin === true ? "Puffer im System" : drin === false ? "Puffer getrennt" : "");
     this._set("a-o-vl", Number.isFinite(oVL) ? `${fmt(oVL, 1)} °C` : "");
     this._set("a-o-rl", Number.isFinite(oRL) ? `${fmt(oRL, 1)} °C` : "");
     this._set("a-v-txt", drin === true ? "→ Puffer" : drin === false ? "→ Öl" : "");
@@ -1703,7 +1795,7 @@ class S21HeizungPanel extends HTMLElement {
       g.classList.toggle("on", !!on);
       g.classList.toggle("dim", !!dim);
     };
-    circ("kamin", kaminAktiv, !kaminDa);
+    circ("kamin", kaminSel && kaminAktiv, !kaminDa);
     circ("miner", minerOn && this.on("kuehlpumpe") && !kuehler, kuehler);
     circ("heiz", zirk === true);
     circ("v-puffer", zirk === true && drin === true, drin === false);
@@ -1716,12 +1808,14 @@ class S21HeizungPanel extends HTMLElement {
     const mean1 = (p1o + p1u) / 2;
     const stored = Number.isFinite(mean2) ? ((V / 2) * WH_PER_L_K * (Math.max(0, mean2 - 20) + Math.max(0, (Number.isFinite(mean1) ? mean1 : mean2) - 20))) / 1000 : NaN;
     const tile = (icon, name, val, sub, on) => `<div class="src ${on ? "on" : ""}"><div class="src-h"><span>${icon}</span>${name}</div><b>${val}</b><small>${sub}</small></div>`;
-    const tilesHtml = [
-      tile("🔥", "Kamin", !kaminDa ? "–" : kaminAktiv ? "liefert" : "aus", Number.isFinite(kH) && Number.isFinite(kK) ? `${fmt(kH, 1)} → ${fmt(kK, 1)} °C` : kaminDa ? "" : "unter ⚙ zuordnen", kaminAktiv),
+    const tiles = [
+      kaminSel && tile("🔥", "Kamin", !kaminDa ? "–" : kaminAktiv ? "liefert" : "aus", Number.isFinite(kH) && Number.isFinite(kK) ? `${fmt(kH, 1)} → ${fmt(kK, 1)} °C` : kaminDa ? "" : "unter ⚙ zuordnen", kaminAktiv),
       tile("⛏️", "Miner", minerOn ? (heat ? `${fmt(heat.kw, 1)} kW` : `${fmt(leistung)} W`) : "aus", kuehler ? "Kühlerbetrieb – keine Wärme" : minerOn ? "heizt Puffer 2" : "", minerOn && !kuehler),
-      tile("🛢️", "Öl", brenner === true ? "Brenner an" : drin === true ? "Reserve" : drin === false ? "regulär" : "–", drin === true ? "Heizkreis aus dem Puffer" : drin === false ? "Puffer getrennt" : "", brenner === true),
+      oelSel && tile("🛢️", "Öl", brenner === true ? "Brenner an" : brenner === false ? "Brenner aus" : drin === true ? "Reserve" : drin === false ? "regulär" : "–", [Number.isFinite(oW) ? `${fmt(oW)} W` : "", drin === true ? "Heizkreis aus dem Puffer" : drin === false ? "Puffer getrennt" : ""].filter(Boolean).join(" · "), brenner === true),
       tile("🔋", "Puffer gesamt", Number.isFinite(stored) ? `${fmt(stored, 1)} kWh` : "–", hasP1 ? `${fmt(V)} l, über 20 °C` : `${fmt(V)} l, Puffer 1 geschätzt`, false),
-    ].join("");
+    ].filter(Boolean);
+    const tilesHtml = tiles.join("");
+    this.$("a-sources").style.setProperty("--n", tiles.length);
     const srcEl = this.$("a-sources");
     if (srcEl.innerHTML !== tilesHtml) srcEl.innerHTML = tilesHtml;
 
@@ -1744,13 +1838,13 @@ class S21HeizungPanel extends HTMLElement {
       minerHeute = perKwh(e);
       const miner30 = perKwh(e30);
       const rows = [
-        ["🪵 Holz (Kamin)", holz],
-        ["🛢️ Heizöl", oel],
+        kaminSel && ["🪵 Holz (Kamin)", holz],
+        oelSel && ["🛢️ Heizöl", oel],
         ["⛏️ Miner, letzte 30 Tage", miner30, "nach Bitcoin-Ertrag"],
         ["⛏️ Miner, heute", minerHeute, "nach Bitcoin-Ertrag"],
         ["☀️ Miner nur mit PV, ohne Bitcoin", pvOnly, "entgangene Einspeisung"],
         ["⚡ Netzstrom direkt", netzDirekt],
-      ].filter((r) => Number.isFinite(r[1]));
+      ].filter((r) => r && Number.isFinite(r[1]));
       const max = Math.max(0.01, ...rows.map((r) => Math.abs(r[1])));
       const priceHtml = rows
         .map(([n, v, sub]) => `<div class="pr"><span>${n}${sub ? `<small>${sub}</small>` : ""}</span><div class="pr-bar"><div class="${v < 0 ? "neg" : ""}" style="width:${Math.min(100, (Math.abs(v) / max) * 100)}%"></div></div><b>${v < 0 ? "−" : ""}${fmt(Math.abs(v) * 100, 1)} ct</b></div>`)
@@ -1763,15 +1857,29 @@ class S21HeizungPanel extends HTMLElement {
       const kHt = this._anlage ? this._anlage.kaminHeute : NaN;
       const kMo = this._anlage ? this._anlage.kaminMonat : NaN;
       const mMo = this._recAll ? (() => { const n = new Date(); const a = this._agg(this._recAll, new Date(n.getFullYear(), n.getMonth(), 1).getTime()); return Math.max(0, a.total - a.kuehler) * wa; })() : NaN;
+      const A = this._anlage || {};
+      let oT = null;
+      let oM = null;
+      if (oelSel) {
+        if (A.oelToday) oT = this._oelFromHours(this._oelHours(A.oelToday, 5 / 60));
+        else if (A.oelOnOffToday) oT = this._oelFromHours(this._oelOnOffHours(A.oelOnOffToday));
+        if (A.oelMonth) oM = this._oelFromHours(this._oelHours(A.oelMonth, 1));
+      }
+      const hm = (h) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} min`;
+      const oRow = (lbl, o) => (o && Number.isFinite(o.h) ? `<div><span>${lbl}</span><b>${hm(o.h)} · ${fmt(o.l, 1)} l · ${fmt(o.eur, 2)} € · ≈ ${fmt(o.kwh, 0)} kWh</b></div>` : "");
       this.$("a-today").innerHTML = `
         <div class="rows">
           <div><span>⛏️ Miner heute</span><b>${fmt(mH, 1)} kWh</b></div>
-          <div><span>🔥 Kamin heute</span><b>${Number.isFinite(kHt) ? fmt(kHt, 1) + " kWh" : "–"}</b></div>
+          ${kaminSel ? `<div><span>🔥 Kamin heute</span><b>${Number.isFinite(kHt) ? fmt(kHt, 1) + " kWh" : "–"}</b></div>` : ""}
+          ${oRow("🛢️ Ölbrenner heute", oT)}
           <div><span>⛏️ Miner diesen Monat</span><b>${fmt(mMo, 0)} kWh</b></div>
-          <div><span>🔥 Kamin diesen Monat</span><b>${Number.isFinite(kMo) ? fmt(kMo, 0) + " kWh" : "–"}</b></div>
-          ${Number.isFinite(kMo) ? `<div><span>🪵 Holz diesen Monat (geschätzt)</span><b>${fmt(kMo / (s.holz_kwh_rm * (s.kamin_wirkungsgrad / 100)), 2)} rm · ${fmt((kMo * holz), 2)} €</b></div>` : ""}
+          ${kaminSel ? `<div><span>🔥 Kamin diesen Monat</span><b>${Number.isFinite(kMo) ? fmt(kMo, 0) + " kWh" : "–"}</b></div>` : ""}
+          ${kaminSel && Number.isFinite(kMo) ? `<div><span>🪵 Holz diesen Monat (geschätzt)</span><b>${fmt(kMo / (s.holz_kwh_rm * (s.kamin_wirkungsgrad / 100)), 2)} rm · ${fmt(kMo * holz, 2)} €</b></div>` : ""}
+          ${oRow("🛢️ Ölbrenner diesen Monat", oM)}
         </div>
-        ${!this.id("kamin_waerme") ? `<p class="dim small">Für die Kamin-Wärme einen Wärmemengen-Sensor (kWh) unter ⚙ zuordnen, z. B. vom Resol-Regler.</p>` : ""}`;
+        ${kaminSel && !this.id("kamin_waerme") ? `<p class="dim small">Für die Kamin-Wärme einen Wärmemengen-Sensor (kWh) unter ⚙ zuordnen, z. B. vom Resol-Regler.</p>` : ""}
+        ${oelSel && !this.id("oel_leistung") && !this.id("oel_brenner") ? `<p class="dim small">Für den Ölverbrauch die Stromaufnahme der Ölheizung (Shelly) unter ⚙ zuordnen. Die Seite schätzt daraus Laufzeit, Liter, Kosten und Wärme.</p>` : ""}
+        ${oelSel && (oT || oM) ? `<p class="dim small">Öl geschätzt: Brenner läuft ab ${fmt((s.oel_watt_an + s.oel_watt_aus) / 2)} W, Düse ${fmt(s.oel_duese_lh, 2)} l/h – anpassbar unter ⚙ Einstellungen.</p>` : ""}`;
 
       // Verlauf
       if (this._anlage) {
@@ -2386,6 +2494,11 @@ const TEMPLATE = `
 
   <!-- ===================== ANLAGE ===================== -->
   <div class="view" data-view="anlage">
+    <div class="sel-row" data-k="a-toggles">
+      <span class="dim">Anzeigen:</span>
+      <button data-tog="kamin_aktiv">🔥 Kamin</button>
+      <button data-tog="oel_aktiv">🛢️ Ölheizung</button>
+    </div>
     <section class="card schema-card">
       <svg class="schema anlage-svg" data-k="a-svg" viewBox="0 0 900 450" preserveAspectRatio="xMidYMid meet">
         <defs>
@@ -2393,7 +2506,7 @@ const TEMPLATE = `
           <linearGradient id="p2g" x1="0" y1="0" x2="0" y2="1"><stop id="p2t" offset="0%" stop-color="#888"/><stop id="p2b" offset="100%" stop-color="#888"/></linearGradient>
         </defs>
         <!-- Leitungen -->
-        <g class="circ" data-circ="kamin">
+        <g class="circ kamin-part" data-circ="kamin">
           <path id="a-k-hot" d="M210,80 H300" class="pipe"/><path d="M210,80 H300" class="flowline"/>
           <path id="a-k-cold" d="M300,160 H210" class="pipe"/><path d="M300,160 H210" class="flowline"/>
         </g>
@@ -2416,15 +2529,15 @@ const TEMPLATE = `
           <path id="a-v-oel" d="M710,315 V160" class="pipe"/><path d="M710,315 V160" class="flowline"/>
         </g>
         <!-- Kamin -->
-        <g id="a-kamin" class="dev">
+        <g id="a-kamin" class="dev kamin-part">
           <rect x="40" y="40" width="170" height="150" rx="18" class="box"/>
           <text x="58" y="68" class="lbl">🔥 Kamin</text>
           <text x="58" y="112" class="lbl-huge" data-k="a-k-temp">–</text>
           <text x="58" y="140" class="lbl dim" data-k="a-k-sub"></text>
           <text x="58" y="172" class="lbl dim" data-k="a-k-pumpe"></text>
         </g>
-        <text x="255" y="70" text-anchor="middle" class="lbl small" data-k="a-k-hot-t"></text>
-        <text x="255" y="182" text-anchor="middle" class="lbl small" data-k="a-k-cold-t"></text>
+        <text x="255" y="70" text-anchor="middle" class="lbl small kamin-part" data-k="a-k-hot-t"></text>
+        <text x="255" y="182" text-anchor="middle" class="lbl small kamin-part" data-k="a-k-cold-t"></text>
         <!-- Miner -->
         <g id="a-miner" class="dev">
           <rect x="40" y="260" width="170" height="160" rx="18" class="box"/>
@@ -2448,7 +2561,7 @@ const TEMPLATE = `
         <text x="505" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p1-u">–</text>
         <text x="430" y="445" text-anchor="middle" class="lbl small dim">parallel</text>
         <!-- Öl -->
-        <g id="a-oel" class="dev">
+        <g id="a-oel" class="dev oel-part">
           <rect x="640" y="40" width="140" height="120" rx="18" class="box"/>
           <text x="656" y="66" class="lbl">🛢️ Öl</text>
           <text x="656" y="104" class="lbl-big" data-k="a-o-st">–</text>
@@ -2908,7 +3021,7 @@ svg.kuehler.flow .cfan-blade { animation: spin .8s linear infinite; }
 .rib { fill: var(--divider-color, #ddd); }
 .valve { fill: var(--secondary-text-color); }
 .valve-c { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 2; }
-.src-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.src-grid { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 900px) { .src-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .src { background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, rgba(0,0,0,.06)); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
 .src.on { border-color: var(--s21-orange); box-shadow: 0 0 0 1px var(--s21-orange) inset; }
@@ -2922,6 +3035,12 @@ svg.kuehler.flow .cfan-blade { animation: spin .8s linear infinite; }
 .pr-bar { height: 10px; background: var(--divider-color, #eee); border-radius: 5px; overflow: hidden; }
 .pr-bar div { height: 100%; background: var(--s21-orange); border-radius: 5px; }
 .pr-bar div.neg { background: var(--s21-ok); }
+
+.anlage-svg.no-kamin .kamin-part { display: none; }
+.anlage-svg.no-oel .oel-part { opacity: .25; }
+.sel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sel-row button { border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--secondary-text-color); padding: 7px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: line-through; opacity: .7; }
+.sel-row button.on { border-color: var(--s21-orange); color: var(--primary-text-color); text-decoration: none; opacity: 1; box-shadow: 0 0 0 1px var(--s21-orange) inset; }
 
 /* Mining */
 .scatter .dot { fill: var(--s21-orange); opacity: .35; }

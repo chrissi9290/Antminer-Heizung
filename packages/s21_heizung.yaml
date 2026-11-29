@@ -14,8 +14,9 @@
 #    S21 Wasser 1 ........ sensor.shelly1pmg4_e4b063786bc0_temperatur_4
 #    S21 Wasser 2 ........ sensor.shelly1pmg4_e4b063786bc0_temperatur_5
 #    Miner-Leistung ...... sensor.miner_zyber_leistung   (Ersatz: sensor.s21_power_consumption)
-#    PV-Netzsensor ....... sensor.pv_ueberschuss   <-- ANPASSEN! (W, NEGATIV = Überschuss/Einspeisung)
-#                          daraus macht das Paket sensor.s21_pv_uberschuss (positiv = Überschuss)
+#    PV-Überschuss ....... sensor.s21_heizung_pv_ueberschuss  (kommt von der Integration,
+#                          positiv = Überschuss). Deinen Netzsensor und das Vorzeichen stellst
+#                          du auf der Seite ein: ⚙️ Einstellungen → Sensoren / Anlage.
 #    Kühlerpumpe ......... switch.shelly1pm_e89f6d866c0e
 #    Miner an/aus ........ switch.s21_active        (hass-miner)
 #    Miner Leistungsziel . number.s21_power_limit   (hass-miner -> Braiins Power Target)
@@ -122,17 +123,6 @@ input_text:
     icon: mdi:information-outline
 
 template:
-  - sensor:
-      # Dein Sensor meldet Überschuss negativ -> hier umgedreht:
-      # positiv = Überschuss (Einspeisung), negativ = Netzbezug
-      - name: S21 PV-Überschuss
-        unique_id: s21_pv_ueberschuss
-        unit_of_measurement: W
-        device_class: power
-        state_class: measurement
-        icon: mdi:solar-power
-        availability: "{{ is_number(states('sensor.pv_ueberschuss')) }}"
-        state: "{{ (0 - states('sensor.pv_ueberschuss') | float(0)) | round(0) }}"
   - binary_sensor:
       - name: S21 Heizbedarf
         unique_id: s21_heizbedarf
@@ -212,7 +202,7 @@ automation:
       unten: "{{ states('sensor.shelly1pmg4_e4b063786bc0_temperatur_3') }}"
       wasser1: "{{ states('sensor.shelly1pmg4_e4b063786bc0_temperatur_4') }}"
       wasser2: "{{ states('sensor.shelly1pmg4_e4b063786bc0_temperatur_5') }}"
-      pv: "{{ states('sensor.s21_pv_uberschuss') }}"
+      pv: "{{ states('sensor.s21_heizung_pv_ueberschuss') }}"
       miner_w: >
         {% set a = states('sensor.miner_zyber_leistung') %}
         {% set b = states('sensor.s21_power_consumption') %}

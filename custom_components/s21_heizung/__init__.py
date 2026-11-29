@@ -19,10 +19,12 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from .const import (
     DOMAIN,
     GROUPS,
+    OLD_PV_TEMPLATE_IDS,
     PANEL_COMPONENT,
     PANEL_ICON,
     PANEL_TITLE,
     PANEL_URL,
+    PV_SENSOR_ENTITY_ID,
     SETTINGS,
     SETTINGS_TEXT,
     STATIC_URL,
@@ -34,6 +36,7 @@ _LOGGER = logging.getLogger(__name__)
 
 ROLE_KEYS = {key for roles in GROUPS.values() for key, *_ in roles}
 SETTINGS_KEY = "_settings"
+PLATFORMS = ["sensor"]
 OFF_STATES = ("unavailable", "unknown")
 
 
@@ -45,7 +48,16 @@ def default_entities() -> dict[str, str]:
 def _entities(entry: ConfigEntry) -> dict[str, str]:
     """Zuordnung: Vorgaben für neue Rollen, gespeicherte Werte, bewusst geleerte ("") weglassen."""
     source = entry.options if any(k != SETTINGS_KEY for k in entry.options) else entry.data
-    merged = {**default_entities(), **{k: v for k, v in source.items() if k != SETTINGS_KEY}}
+    stored = {k: v for k, v in source.items() if k != SETTINGS_KEY}
+    merged = {**default_entities(), **stored}
+    # Umstellung ab 0.6: PV-Überschuss kommt immer vom eigenen Sensor der Integration.
+    pv = merged.get("pv")
+    if pv in OLD_PV_TEMPLATE_IDS:
+        merged["pv"] = PV_SENSOR_ENTITY_ID
+    elif pv and pv != PV_SENSOR_ENTITY_ID and "netz" not in stored:
+        # Bisher war hier der Roh-Sensor eingetragen -> als Netzsensor übernehmen
+        merged["netz"] = pv
+        merged["pv"] = PV_SENSOR_ENTITY_ID
     return {k: v for k, v in merged.items() if v}
 
 
@@ -318,9 +330,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     notifier.start()
     store["notifier"] = notifier
 
-    # Bei geänderter Zuordnung nur die Überwachung neu starten (kein Neuladen der Seite)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Bei geänderter Zuordnung nur Überwachung und PV-Sensor auffrischen (kein Neuladen der Seite)
     async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
         notifier.start()
+        sensor = hass.data.get(DOMAIN, {}).get("pv_sensor")
+        if sensor:
+            sensor.refresh()
 
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
@@ -331,5 +348,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     notifier: Notifier | None = hass.data.get(DOMAIN, {}).pop("notifier", None)
     if notifier:
         notifier.stop()
+    hass.data.get(DOMAIN, {}).pop("pv_sensor", None)
     frontend.async_remove_panel(hass, PANEL_URL)
-    return True
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
