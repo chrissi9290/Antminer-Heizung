@@ -10,5 +10,21 @@
     "abort": {
       "already_configured": "S21 Heizung is already configured."
     }
+  },
+  "services": {
+    "start": {
+      "name": "Start miner (manual)",
+      "description": "Pumps on, wait, then miner on.",
+      "fields": {
+        "watt": {
+          "name": "Power",
+          "description": "Power target in watts."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop miner",
+      "description": "Miner off, pumps off after run-on."
+    }
   }
 }

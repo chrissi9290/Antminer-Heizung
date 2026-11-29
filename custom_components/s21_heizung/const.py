@@ -1,7 +1,7 @@
 """Konstanten für die S21-Heizung-Integration."""
 
 DOMAIN = "s21_heizung"
-VERSION = "0.8.1"
+VERSION = "1.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -73,25 +73,26 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ],
         *[(f"fan{n}", f"sensor.s21_fan_{n - 1}_rpm", ["sensor"], f"Lüfter {n}", f"Fan {n}") for n in (1, 2, 3, 4)],
     ],
+    "warmwasser": [
+        ("ww_temp", "", ["sensor"], "Warmwasser Temperatur", "Hot water temperature"),
+        ("ww_ventil", "", ["switch", "input_boolean"], "Warmwasser Ladeventil / -pumpe (Miner → Warmwasser)", "Hot water charging valve/pump"),
+    ],
+    "pumpen": [
+        ("pumpe2", "switch.shellyplugmg3_70af09e48ebc", ["switch", "input_boolean"], "2. Umwälzpumpe (startet mit dem Miner)", "2nd circulation pump"),
+        ("wetter", "", ["weather"], "Wetter (für Vorheizen)", "Weather (for pre-heating)"),
+    ],
     "steuerung": [
-        ("regler", "input_boolean.s21_regler_aktiv", ["input_boolean"], "Regler aktiv", "Controller active"),
-        ("modus", "input_select.s21_modus", ["input_select"], "Modus", "Mode"),
+        ("steuerung", "select.s21_heizung_steuerung", ["select"], "Hand / Automatik (von der Integration)", "Manual / automatic"),
+        ("modus", "select.s21_heizung_modus", ["select", "input_select"], "Modus (von der Integration)", "Mode"),
         ("betriebsart", "select.s21_heizung_betriebsart", ["select", "input_select"], "Betriebsart Puffer/Kühler (von der Integration)", "Operating mode"),
-        ("prognose_schwelle", "input_number.s21_prognose_schwelle", ["input_number"], "Wärmevorrang aussetzen ab Prognose", "Suspend heat priority from forecast"),
-        ("status", "input_text.s21_status", ["input_text"], "Status", "Status"),
-        ("heizbedarf", "binary_sensor.s21_heizbedarf", ["binary_sensor"], "Heizbedarf", "Heat demand"),
-        ("min_watt", "input_number.s21_min_watt", ["input_number"], "Mindestleistung", "Minimum power"),
-        ("max_watt", "input_number.s21_max_watt", ["input_number"], "Maximalleistung", "Maximum power"),
-        ("puffer_aus", "input_number.s21_puffer_aus", ["input_number"], "Aus bei Puffer unten", "Off at buffer bottom"),
-        ("puffer_ein", "input_number.s21_puffer_ein", ["input_number"], "Ein bei Puffer unten", "On at buffer bottom"),
-        ("vorrang_unter", "input_number.s21_vorrang_unter", ["input_number"], "Wärmevorrang unter (Puffer oben)", "Heat priority below"),
-        ("vorrang_watt", "input_number.s21_vorrang_watt", ["input_number"], "Leistung bei Wärmevorrang", "Power at heat priority"),
-        ("wasser_max", "input_number.s21_wasser_max", ["input_number"], "Notaus Wassertemperatur", "Emergency stop water temp"),
-        ("standardwerte", "script.s21_standardwerte", ["script"], "Skript Standardwerte", "Defaults script"),
+        ("status", "sensor.s21_heizung_status", ["sensor", "input_text"], "Status (von der Integration)", "Status"),
+        ("heizbedarf", "binary_sensor.s21_heizung_heizbedarf", ["binary_sensor"], "Heizbedarf (von der Integration)", "Heat demand"),
     ],
 }
 
 STEP_TITLES = {
+    "warmwasser": ("Warmwasser", "Hot water"),
+    "pumpen": ("Pumpen & Wetter", "Pumps & weather"),
     "anlage": ("Miner-Kreis & Puffer 2", "Miner loop & buffer 2"),
     "heizung": ("Heizsystem (Kamin, Öl, Heizkreis)", "Heating system"),
     "prognose": ("PV-Prognose & Speicher", "PV forecast & battery"),
@@ -136,7 +137,27 @@ SETTINGS: dict[str, float | str] = {
     "invest_display": 20.0,
     "invest_sonstiges": 0.0,
     "inbetriebnahme": 0.0,  # Unix-Sekunden, 0 = ab erstem Messwert
+    # Regelung und Ablauf
+    "regel_intervall_min": 10.0,  # Minuten zwischen Leistungsänderungen (Automatik)
+    "pumpe2_mit": 1.0,  # 2. Umwälzpumpe mit dem Miner starten
+    "pumpe2_aus": 1.0,  # 2. Umwälzpumpe nach dem Miner wieder ausschalten
+    "pumpen_gleichzeitig": 1.0,  # beide Pumpen gleichzeitig (sonst nacheinander)
+    "pumpen_abstand_s": 10.0,  # s zwischen den Pumpen, wenn nacheinander
+    "pumpen_vorlauf_s": 30.0,  # s Pumpen laufen, bevor der Miner startet
+    "pumpen_nachlauf_s": 180.0,  # s Pumpen laufen nach dem Stopp weiter
+    # Warmwasser
+    "ww_aktiv": 0.0,
+    "ww_hyst": 5.0,  # K unter Soll -> Ladung startet
+    "ww_max": 65.0,  # °C Sicherheitsgrenze Warmwasser
+    "ww_liter": 200.0,
+    # Vorheizen nach Wetter
+    "vorheiz_aktiv": 1.0,
+    "vorheiz_temp": 0.0,  # °C: kälteste Stunde der nächsten 18 h darunter -> vorheizen
+    "vorheiz_pv": 5.0,  # kWh: PV-Prognose morgen darunter -> vorheizen
+    "vorheiz_plus": 5.0,  # K: Abschaltgrenze so weit anheben
+    "puffer_min_nutz": 35.0,  # °C: darunter gilt der Puffer als leer (Reichweite)
     # Push-Nachrichten
+    "push_haehne": 1.0,  # Vorschlag Hähne umstellen
     "notify_dienst": "",  # z. B. mobile_app_pixel_8
     "push_notaus": 1.0,
     "push_pumpe": 1.0,
@@ -149,3 +170,27 @@ OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
 BETRIEBSART_ENTITY_ID = "select.s21_heizung_betriebsart"
 BETRIEBSART_OPTIONS = ["Puffer", "Kühler"]
 OLD_BETRIEBSART_IDS = ["input_select.s21_betriebsart"]
+
+# Eigene Entitäten der Integration
+STEUERUNG_OPTIONS = ["Automatik", "Hand"]
+MODUS_OPTIONS = ["Nur PV-Überschuss", "PV + Wärmevorrang", "Nur Wärme"]
+# Zahlen-Entitäten: Schlüssel -> (Name, Vorgabe, min, max, Schritt, Einheit, alter Paket-Helfer)
+NUMBERS = {
+    "min_watt": ("Mindestleistung", 1000, 500, 3500, 100, "W", "input_number.s21_min_watt"),
+    "max_watt": ("Maximalleistung", 3000, 500, 3500, 100, "W", "input_number.s21_max_watt"),
+    "hand_watt": ("Leistung im Handbetrieb", 2500, 500, 3500, 100, "W", None),
+    "puffer_aus": ("Aus bei Puffer unten", 58, 30, 75, 1, "°C", "input_number.s21_puffer_aus"),
+    "puffer_ein": ("Wieder ein bei Puffer unten", 50, 20, 70, 1, "°C", "input_number.s21_puffer_ein"),
+    "vorrang_unter": ("Wärmevorrang unter (Puffer oben)", 45, 20, 70, 1, "°C", "input_number.s21_vorrang_unter"),
+    "vorrang_watt": ("Leistung bei Wärmevorrang", 2000, 500, 3500, 100, "W", "input_number.s21_vorrang_watt"),
+    "wasser_max": ("Notaus Wassertemperatur", 68, 40, 80, 1, "°C", "input_number.s21_wasser_max"),
+    "prognose_schwelle": ("Wärmevorrang aussetzen ab PV-Prognose", 10, 0, 40, 1, "kWh", "input_number.s21_prognose_schwelle"),
+    "ww_soll": ("Warmwasser Soll", 50, 30, 70, 1, "°C", None),
+}
+NUMBER_ENTITY = "number.s21_heizung_{}"
+STATUS_ENTITY_ID = "sensor.s21_heizung_status"
+HEIZBEDARF_ENTITY_ID = "binary_sensor.s21_heizung_heizbedarf"
+STEUERUNG_ENTITY_ID = "select.s21_heizung_steuerung"
+MODUS_ENTITY_ID = "select.s21_heizung_modus"
+SIGNAL_UPDATE = "s21_heizung_update"
+OLD_AUTOMATIONS = ["automation.s21_regelung", "automation.s21_sicherheit", "automation.s21_kuhlerpumpe", "automation.s21_kuehlerpumpe"]

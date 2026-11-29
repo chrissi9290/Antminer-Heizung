@@ -10,5 +10,21 @@
     "abort": {
       "already_configured": "S21 Heizung ist bereits eingerichtet."
     }
+  },
+  "services": {
+    "start": {
+      "name": "Miner starten (Handbetrieb)",
+      "description": "Pumpen an, Vorlauf abwarten, dann Miner an.",
+      "fields": {
+        "watt": {
+          "name": "Leistung",
+          "description": "Leistungsziel in Watt."
+        }
+      }
+    },
+    "stop": {
+      "name": "Miner stoppen",
+      "description": "Miner aus, Pumpen nach dem Nachlauf aus."
+    }
   }
 }

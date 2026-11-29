@@ -1,17 +1,20 @@
 {
   "domain": "s21_heizung",
   "name": "S21 Heizung",
-  "codeowners": [],
+  "codeowners": [
+    "@chrissi9290"
+  ],
   "config_flow": true,
   "dependencies": [
     "http",
     "frontend",
-    "panel_custom"
+    "panel_custom",
+    "recorder"
   ],
-  "documentation": "https://github.com/DEIN-NAME/s21-heizung",
+  "documentation": "https://github.com/chrissi9290/Antminer-Heizung",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/DEIN-NAME/s21-heizung/issues",
+  "issue_tracker": "https://github.com/chrissi9290/Antminer-Heizung/issues",
   "requirements": [],
-  "version": "0.8.1"
+  "version": "1.0.0"
 }

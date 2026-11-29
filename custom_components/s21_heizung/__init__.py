@@ -12,14 +12,19 @@ import voluptuous as vol
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
+from .controller import Controller
 from .const import (
     BETRIEBSART_ENTITY_ID,
     DOMAIN,
     GROUPS,
+    NUMBER_ENTITY,
+    NUMBERS,
+    OLD_AUTOMATIONS,
     OLD_BETRIEBSART_IDS,
     OLD_PV_TEMPLATE_IDS,
     PANEL_COMPONENT,
@@ -38,7 +43,7 @@ _LOGGER = logging.getLogger(__name__)
 
 ROLE_KEYS = {key for roles in GROUPS.values() for key, *_ in roles}
 SETTINGS_KEY = "_settings"
-PLATFORMS = ["sensor", "select"]
+PLATFORMS = ["sensor", "select", "number", "binary_sensor"]
 OFF_STATES = ("unavailable", "unknown")
 
 
@@ -60,9 +65,11 @@ def _entities(entry: ConfigEntry) -> dict[str, str]:
         # Bisher war hier der Roh-Sensor eingetragen -> als Netzsensor übernehmen
         merged["netz"] = pv
         merged["pv"] = PV_SENSOR_ENTITY_ID
-    # Umstellung ab 0.8: Betriebsart kommt vom eigenen Auswahl-Schalter der Integration.
-    if merged.get("betriebsart") in OLD_BETRIEBSART_IDS:
-        merged["betriebsart"] = BETRIEBSART_ENTITY_ID
+    # Ab 1.0: Steuerungs-Entitäten kommen immer von der Integration selbst
+    for key, default, *_ in GROUPS["steuerung"]:
+        merged[key] = default
+    for key in NUMBERS:
+        merged[key] = NUMBER_ENTITY.format(key)
     return {k: v for k, v in merged.items() if v}
 
 
@@ -222,9 +229,21 @@ class Notifier:
             self.hass.async_create_task(
                 self.hass.services.async_call("switch", "turn_on", {"entity_id": ents["kuehlpumpe"]})
             )
-        elif action == "S21_MINER_STOP" and ents.get("miner_switch"):
+        elif action == "S21_MINER_STOP":
+            ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+            if ctrl:
+                self.hass.async_create_task(ctrl.hand_stop())
+            elif ents.get("miner_switch"):
+                self.hass.async_create_task(
+                    self.hass.services.async_call("switch", "turn_off", {"entity_id": ents["miner_switch"]})
+                )
+        elif action in ("S21_KUEHLER", "S21_PUFFER"):
             self.hass.async_create_task(
-                self.hass.services.async_call("switch", "turn_off", {"entity_id": ents["miner_switch"]})
+                self.hass.services.async_call(
+                    "select",
+                    "select_option",
+                    {"entity_id": BETRIEBSART_ENTITY_ID, "option": "Kühler" if action == "S21_KUEHLER" else "Puffer"},
+                )
             )
 
 
@@ -335,11 +354,41 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     notifier.start()
     store["notifier"] = notifier
 
+    controller = Controller(hass, lambda: _entities(entry), lambda: _settings(entry), notifier)
+    store["controller"] = controller
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Bei geänderter Zuordnung nur Überwachung und PV-Sensor auffrischen (kein Neuladen der Seite)
+    # Alte Regelung aus dem YAML-Paket abschalten, damit sich nichts gegenseitig stört
+    for old in OLD_AUTOMATIONS:
+        state = hass.states.get(old)
+        if state and state.state == "on":
+            await hass.services.async_call("automation", "turn_off", {"entity_id": old, "stop_actions": True}, blocking=True)
+            _LOGGER.info("S21 Heizung: alte Paket-Automation %s abgeschaltet", old)
+
+    controller.start()
+
+    if not store.get("services_registered"):
+        async def _svc_start(call: ServiceCall) -> None:
+            ctrl = hass.data.get(DOMAIN, {}).get("controller")
+            if ctrl:
+                err = await ctrl.hand_start(call.data.get("watt"))
+                if err:
+                    raise HomeAssistantError(err)
+
+        async def _svc_stop(call: ServiceCall) -> None:
+            ctrl = hass.data.get(DOMAIN, {}).get("controller")
+            if ctrl:
+                await ctrl.hand_stop()
+
+        hass.services.async_register(DOMAIN, "start", _svc_start, schema=vol.Schema({vol.Optional("watt"): vol.Coerce(int)}))
+        hass.services.async_register(DOMAIN, "stop", _svc_stop)
+        store["services_registered"] = True
+
+    # Bei geänderter Zuordnung nur Überwachung, Regler und PV-Sensor auffrischen (kein Neuladen der Seite)
     async def _options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
         notifier.start()
+        controller.start()
         sensor = hass.data.get(DOMAIN, {}).get("pv_sensor")
         if sensor:
             sensor.refresh()
@@ -353,6 +402,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     notifier: Notifier | None = hass.data.get(DOMAIN, {}).pop("notifier", None)
     if notifier:
         notifier.stop()
+    controller: Controller | None = hass.data.get(DOMAIN, {}).pop("controller", None)
+    if controller:
+        controller.stop()
     hass.data.get(DOMAIN, {}).pop("pv_sensor", None)
     frontend.async_remove_panel(hass, PANEL_URL)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

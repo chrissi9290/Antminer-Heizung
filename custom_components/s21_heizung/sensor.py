@@ -9,13 +9,41 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DOMAIN, PV_SENSOR_ENTITY_ID
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .const import DOMAIN, PV_SENSOR_ENTITY_ID, SIGNAL_UPDATE, STATUS_ENTITY_ID
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     sensor = PvUeberschussSensor(hass, entry)
     hass.data[DOMAIN]["pv_sensor"] = sensor
-    async_add_entities([sensor])
+    async_add_entities([sensor, StatusSensor()])
+
+
+class StatusSensor(SensorEntity):
+    """Was die Regelung gerade tut, z. B. „2400 W – PV-Überschuss (10:20)“."""
+
+    _attr_should_poll = False
+    _attr_name = "S21 Heizung Status"
+    _attr_unique_id = "s21_heizung_status"
+    _attr_icon = "mdi:information-outline"
+
+    def __init__(self) -> None:
+        self.entity_id = STATUS_ENTITY_ID
+        self._attr_native_value = "Startet …"
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self._update))
+        self._update()
+
+    @callback
+    def _update(self) -> None:
+        ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+        if ctrl:
+            self._attr_native_value = (ctrl.status or "")[:250]
+            self._attr_extra_state_attributes = ctrl.attributes()
+        if self.hass and self.platform:
+            self.async_write_ha_state()
 
 
 class PvUeberschussSensor(SensorEntity):

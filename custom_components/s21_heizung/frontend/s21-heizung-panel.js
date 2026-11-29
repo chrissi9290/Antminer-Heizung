@@ -2,7 +2,7 @@
  * S21 Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "0.8.1";
+const PANEL_VERSION = "1.0.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -24,6 +24,23 @@ const SETTINGS_DEFAULT = {
   oel_watt_an: 180,
   oel_watt_aus: 10,
   oel_duese_lh: 2,
+  regel_intervall_min: 10,
+  pumpe2_mit: 1,
+  pumpe2_aus: 1,
+  pumpen_gleichzeitig: 1,
+  pumpen_abstand_s: 10,
+  pumpen_vorlauf_s: 30,
+  pumpen_nachlauf_s: 180,
+  ww_aktiv: 0,
+  ww_hyst: 5,
+  ww_max: 65,
+  ww_liter: 200,
+  vorheiz_aktiv: 1,
+  vorheiz_temp: 0,
+  vorheiz_pv: 5,
+  vorheiz_plus: 5,
+  puffer_min_nutz: 35,
+  push_haehne: 1,
   chip_max: 75,
   spreizung_max: 10,
   wartung_intervall_h: 500,
@@ -42,6 +59,21 @@ const SETTINGS_DEFAULT = {
 };
 // [Abschnitt, Schlüssel, Bezeichnung, Einheit, Schrittweite, Typ]
 const SETTINGS_FIELDS = [
+  ["Regelung & Pumpen-Ablauf", "regel_intervall_min", "Leistung anpassen alle (Automatik)", "min", 1],
+  ["Regelung & Pumpen-Ablauf", "pumpen_vorlauf_s", "Pumpen laufen vor dem Miner-Start", "s", 5],
+  ["Regelung & Pumpen-Ablauf", "pumpen_nachlauf_s", "Pumpen laufen nach dem Stopp nach", "s", 10],
+  ["Regelung & Pumpen-Ablauf", "pumpe2_mit", "2. Umwälzpumpe mit dem Miner starten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpe2_aus", "2. Umwälzpumpe nach dem Nachlauf ausschalten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpen_gleichzeitig", "Beide Pumpen gleichzeitig starten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpen_abstand_s", "Abstand zwischen den Pumpen (wenn nacheinander)", "s", 1],
+  ["Warmwasser", "ww_aktiv", "Warmwasser-Vorrang aktiv", "", 1, "bool"],
+  ["Warmwasser", "ww_hyst", "Ladung startet so weit unter Soll", "K", 1],
+  ["Warmwasser", "ww_max", "Sicherheitsgrenze Warmwasser", "°C", 1],
+  ["Warmwasser", "ww_liter", "Speichergröße", "l", 10],
+  ["Vorheizen nach Wetter", "vorheiz_aktiv", "Vorheizen aktiv", "", 1, "bool"],
+  ["Vorheizen nach Wetter", "vorheiz_temp", "Wenn die Nacht kälter wird als", "°C", 1],
+  ["Vorheizen nach Wetter", "vorheiz_pv", "Oder PV-Prognose morgen unter", "kWh", 1],
+  ["Vorheizen nach Wetter", "vorheiz_plus", "Abschaltgrenze dann anheben um", "K", 1],
   ["Preise", "strompreis", "Strompreis Netz", "€/kWh", 0.01],
   ["Preise", "einspeiseverguetung", "Einspeisevergütung", "€/kWh", 0.01],
   ["Preise", "oelpreis", "Heizölpreis", "€/l", 0.01],
@@ -57,6 +89,7 @@ const SETTINGS_FIELDS = [
   ["Ölheizung (Schätzung über Stromaufnahme)", "oel_watt_aus", "Stromaufnahme im Stillstand", "W", 1],
   ["Ölheizung (Schätzung über Stromaufnahme)", "oel_duese_lh", "Öldurchsatz der Düse", "l/h", 0.05],
   ["Anlage", "puffer_liter", "Puffervolumen gesamt", "l", 50],
+  ["Anlage", "puffer_min_nutz", "Puffer gilt als leer unter (für „reicht bis“)", "°C", 1],
   ["Anlage", "wasseranteil", "Anteil Miner-Wärme ins Wasser", "%", 1],
   ["Anlage", "speicher_kwh", "Hausspeicher nutzbar", "kWh", 0.5],
   ["Anlage", "grundlast_w", "Hausverbrauch tagsüber", "W", 50],
@@ -75,6 +108,7 @@ const SETTINGS_FIELDS = [
   ["Push-Nachrichten", "push_notaus", "Bei Notaus", "", 1, "bool"],
   ["Push-Nachrichten", "push_pumpe", "Wenn Kühlerpumpe nicht erreichbar", "", 1, "bool"],
   ["Push-Nachrichten", "push_offline", "Wenn Miner 5 min offline", "", 1, "bool"],
+  ["Push-Nachrichten", "push_haehne", "Vorschlag: Hähne auf Kühler / Puffer umstellen", "", 1, "bool"],
 ];
 const INVEST_KEYS = ["invest_s21", "invest_kuehler", "invest_rohre", "invest_steuerung", "invest_display", "invest_sonstiges"];
 const BLOCK_REWARD = 3.125; // BTC pro Block seit April 2024 (ohne Gebühren)
@@ -93,7 +127,9 @@ const NUMBER_ROLES = [
   ["vorrang_watt", "Leistung bei Wärmevorrang"],
   ["wasser_max", "Notaus Wassertemperatur"],
   ["prognose_schwelle", "Wärmevorrang aussetzen ab PV-Prognose"],
+  ["ww_soll", "Warmwasser Soll"],
 ];
+const NUMBER_DEFAULTS = { min_watt: 1000, max_watt: 3000, hand_watt: 2500, puffer_aus: 58, puffer_ein: 50, vorrang_unter: 45, vorrang_watt: 2000, wasser_max: 68, prognose_schwelle: 10, ww_soll: 50 };
 
 
 const MODES = ["Nur PV-Überschuss", "PV + Wärmevorrang", "Nur Wärme"];
@@ -383,14 +419,24 @@ class S21HeizungPanel extends HTMLElement {
     this.$ = (k) => root.querySelector(`[data-k="${k}"]`);
 
     // Bedienung
-    this.$("regler").addEventListener("click", () => {
-      if (this.id("regler")) this.call("input_boolean", "toggle", { entity_id: this.id("regler") });
+    this.$("steu").querySelectorAll("[data-steu]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = this.id("steuerung");
+        if (!id || !this._hass.states[id]) return alert("Hand/Automatik gibt es noch nicht – bitte Integration aktualisieren und Home Assistant neu starten.");
+        if (this._hass.states[id].state === b.dataset.steu) return;
+        if (b.dataset.steu === "Automatik" && !confirm("Auf Automatik umstellen? Die Regelung übernimmt dann Start, Stopp und Leistung.")) return;
+        this.call("select", "select_option", { entity_id: id, option: b.dataset.steu });
+      })
+    );
+    this.$("h-start").addEventListener("click", async () => {
+      try {
+        await this._hass.callService("s21_heizung", "start", {});
+      } catch (e) {
+        alert(`Start abgelehnt: ${e.message || e}`);
+      }
     });
-    this.$("miner-btn").addEventListener("click", () => {
-      if (!this.id("miner_switch")) return;
-      const on = this.on("miner_switch");
-      if (on && !confirm("Miner wirklich manuell stoppen?")) return;
-      this.call("switch", on ? "turn_off" : "turn_on", { entity_id: this.id("miner_switch") });
+    this.$("h-stop").addEventListener("click", () => {
+      if (confirm("Miner stoppen? Die Pumpen laufen danach noch nach.")) this._hass.callService("s21_heizung", "stop", {});
     });
     const modes = this.$("modes");
     modes.innerHTML = MODES.map(
@@ -399,7 +445,7 @@ class S21HeizungPanel extends HTMLElement {
     modes.querySelectorAll("button").forEach((b) =>
       b.addEventListener("click", () => {
         if (this.id("modus"))
-          this.call("input_select", "select_option", { entity_id: this.id("modus"), option: b.dataset.mode });
+          this.call(this.id("modus").split(".")[0], "select_option", { entity_id: this.id("modus"), option: b.dataset.mode });
       })
     );
 
@@ -412,21 +458,25 @@ class S21HeizungPanel extends HTMLElement {
         <input type="range" data-r="${role}">
       </div>`
     ).join("");
-    settings.querySelectorAll("input[type=range]").forEach((inp) => {
+    this.shadowRoot.querySelectorAll("input[type=range][data-r]").forEach((inp) => {
       const role = inp.dataset.r;
+      const box = inp.closest(".setting");
       inp.addEventListener("input", () => {
         this._dragging[role] = true;
-        settings.querySelector(`[data-v="${role}"]`).textContent = `${inp.value} ${this.unit(role)}`;
+        box.querySelector(`[data-v="${role}"]`).textContent = `${inp.value} ${this.unit(role)}`;
       });
       inp.addEventListener("change", () => {
         this._dragging[role] = false;
-        this.call("input_number", "set_value", { entity_id: this.id(role), value: parseFloat(inp.value) });
+        const id = this.id(role);
+        if (id) this.call(id.split(".")[0], "set_value", { entity_id: id, value: parseFloat(inp.value) });
       });
     });
     this.$("defaults").addEventListener("click", () => {
-      if (!this.id("standardwerte")) return;
-      if (confirm("Alle Einstellungen auf Standardwerte zurücksetzen?"))
-        this.call("script", "turn_on", { entity_id: this.id("standardwerte") });
+      if (!confirm("Alle Regel-Grenzwerte auf Standardwerte zurücksetzen?")) return;
+      Object.entries(NUMBER_DEFAULTS).forEach(([k, v]) => {
+        const id = this.id(k);
+        if (id && this._hass.states[id]) this.call(id.split(".")[0], "set_value", { entity_id: id, value: v });
+      });
     });
 
     // Bilanz
@@ -592,7 +642,10 @@ class S21HeizungPanel extends HTMLElement {
     const aus = Number.isFinite(this.num("puffer_aus")) ? this.num("puffer_aus") : 58;
     const minerOn = this.on("miner_switch") || leistung > 200;
     const pumpOn = this.on("kuehlpumpe");
-    const reglerOn = this.on("regler");
+    const steuerung = this.st("steuerung") ? this.st("steuerung").state : "";
+    const autoOn = steuerung === "Automatik";
+    const sa = (this.st("status") && this.st("status").attributes) || {};
+    const phase = sa.phase || (minerOn ? "laeuft" : "aus");
     const status = this.st("status") ? this.st("status").state : "";
     const modus = this.st("modus") ? this.st("modus").state : "";
     const bedarf = this.on("heizbedarf");
@@ -608,7 +661,8 @@ class S21HeizungPanel extends HTMLElement {
     let pillCls = "idle";
     let pillTxt = "Gestoppt";
     if (status.includes("NOTAUS")) [pillCls, pillTxt] = ["alarm", "Notaus"];
-    else if (!reglerOn) [pillCls, pillTxt] = ["warn", "Regler aus"];
+    else if (phase === "vorlauf") [pillCls, pillTxt] = ["warn", "Pumpen-Vorlauf"];
+    else if (!autoOn && !minerOn) [pillCls, pillTxt] = ["idle", "Hand · aus"];
     else if (minerOn) [pillCls, pillTxt] = ["ok", kuehler ? "Kühlerbetrieb" : "Heizt"];
     pill.className = `pill ${pillCls}`;
     this._set("pill-text", pillTxt);
@@ -681,19 +735,56 @@ class S21HeizungPanel extends HTMLElement {
       const at = new Date(Date.now() + h * 3600e3);
       fullSrc = `ca. ${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr (bis ${fmt(aus)} °C)`;
     } else if (trend) fullSrc = "Puffer lädt gerade nicht";
+    // Reichweite: bei Entnahme bis „Puffer leer“ (Mindesttemperatur)
+    let reicht = "–";
+    let reichtSrc = "";
+    const nutz = this._settings.puffer_min_nutz;
+    if (trend && trend.kw < -0.1 && Number.isFinite(mean)) {
+      const h = (V * WH_PER_L_K * Math.max(0, mean - nutz)) / 1000 / -trend.kw;
+      const at = new Date(Date.now() + h * 3600e3);
+      reicht = h > 48 ? "> 2 Tage" : `${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+      reichtSrc = `${at.toDateString() !== new Date().toDateString() && h <= 48 ? "morgen, " : ""}bei ${fmt(-trend.kw, 1)} kW Entnahme, bis ${fmt(nutz)} °C`;
+      const kH2 = this.num("kamin_heiss");
+      const kK2 = this.num("kamin_kalt");
+      const kaminLaeuft = this._onOff("kamin_pumpe") === true || (Number.isFinite(kH2) && Number.isFinite(kK2) && kH2 > kK2 + 3 && kH2 > 40);
+      const hr = new Date().getHours();
+      if (this._settings.kamin_aktiv && !kaminLaeuft && h < 8 && hr >= 14 && hr < 22) reichtSrc = "🔥 Heute Abend Kamin anheizen lohnt sich";
+    } else if (trend && trend.kw > 0.1) [reicht, reichtSrc] = ["lädt", "Puffer wird gerade beheizt"];
+    else if (trend) [reicht, reichtSrc] = ["stabil", "kaum Entnahme"];
+    this._set("w-reicht", reicht);
+    this._set("w-reicht-src", reichtSrc);
+    this.$("w-reicht-src").classList.toggle("hint", reichtSrc.startsWith("🔥"));
     this._full = full;
     this._set("w-full", full);
     this._set("w-full-src", fullSrc);
 
     /* Steuerung */
-    const regBtn = this.$("regler");
-    regBtn.classList.toggle("on", reglerOn);
-    this._set("regler-txt", reglerOn ? "Automatik an" : "Automatik aus");
-    const minerBtn = this.$("miner-btn");
-    minerBtn.classList.toggle("on", this.on("miner_switch"));
-    this._set("miner-txt", this.on("miner_switch") ? "Miner läuft" : "Miner gestoppt");
+    this.$("steu").querySelectorAll("[data-steu]").forEach((b) => b.classList.toggle("sel", b.dataset.steu === steuerung));
+    this.$("hand").classList.toggle("show", steuerung === "Hand");
+    this.$("h-start").disabled = phase === "vorlauf" || (minerOn && phase === "laeuft");
+    this.$("h-stop").disabled = !minerOn && phase !== "vorlauf";
+    const phaseTxt = {
+      vorlauf: `⏳ Pumpen laufen vor – Miner startet gleich (${fmt(this._settings.pumpen_vorlauf_s)} s)`,
+      laeuft: "⛏️ Miner läuft",
+      nachlauf: `💧 Pumpen-Nachlauf (${fmt(this._settings.pumpen_nachlauf_s)} s)`,
+      aus: "⏸️ Miner aus",
+      notaus: `⛔ Notaus – ${sa.notaus || ""}`,
+    }[phase] || "";
+    const nxt = sa.naechste_pruefung_s;
+    this._set("phase", phaseTxt + (autoOn && Number.isFinite(nxt) && phase !== "notaus" ? ` · nächste Prüfung in ${Math.max(1, Math.ceil(nxt / 60))} min` : ""));
+    this._set("vorheiz", sa.vorheizen ? `🌡️ Vorheizen aktiv: ${sa.vorheizen_grund || ""}` : "");
     this.$("modes").querySelectorAll("button").forEach((b) => b.classList.toggle("sel", b.dataset.mode === modus));
-    this._set("bedarf", kuehler ? "❄️ Kühlerbetrieb – Puffer abgetrennt" : this.st("heizbedarf") ? (bedarf ? "🔥 Heizbedarf" : "✅ Puffer warm") : "–");
+    this._set("bedarf", (kuehler ? "❄️ Kühlerbetrieb – Puffer abgetrennt" : this.st("heizbedarf") ? (bedarf ? "🔥 Heizbedarf" : "✅ Puffer warm") : "–") + (sa.warmwasser_laden ? " · 🚿 Warmwasser lädt" : ""));
+
+    /* Warmwasser im Schema */
+    const wwT = this.num("ww_temp");
+    const svgS = root.querySelector("svg.schema");
+    svgS.classList.toggle("no-ww", !this.id("ww_temp"));
+    root.querySelector("#wwgt").setAttribute("stop-color", tempColor(wwT));
+    root.querySelector("#wwgb").setAttribute("stop-color", tempColor(wwT - 8));
+    this._set("s-ww", Number.isFinite(wwT) ? `${fmt(wwT, 1)} °C` : "–");
+    this._set("s-ww-st", sa.warmwasser_laden ? "⚡ lädt" : this._settings.ww_aktiv ? `Soll ${fmt(this.num("ww_soll"))} °C` : "Vorrang aus");
+    root.querySelector("#ww-grp").classList.toggle("active", !!sa.warmwasser_laden);
 
     // Leistungsring
     const frac = Number.isFinite(leistung) ? Math.min(1, Math.max(0, leistung / maxW)) : 0;
@@ -749,9 +840,9 @@ class S21HeizungPanel extends HTMLElement {
     this._set("m-uptime", this._uptime());
 
     /* Einstellungen */
-    NUMBER_ROLES.forEach(([role]) => {
+    this.shadowRoot.querySelectorAll(".setting[data-role]").forEach((box) => {
+      const role = box.dataset.role;
       const s = this.st(role);
-      const box = this.shadowRoot.querySelector(`.setting[data-role="${role}"]`);
       box.classList.toggle("missing", !s);
       if (!s || this._dragging[role]) return;
       const inp = box.querySelector("input");
@@ -776,7 +867,7 @@ class S21HeizungPanel extends HTMLElement {
     this._renderBilanz();
     this._renderPrognose({ oben, unten, aus, kuehler });
     this._renderHealth({ minerOn, pumpOn, heiss, kalt });
-    const sig = ["status", "miner_switch", "kuehlpumpe", "regler", "modus", "heizbedarf"]
+    const sig = ["status", "miner_switch", "kuehlpumpe", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"]
       .map((r) => (this.st(r) ? this.st(r).state : ""))
       .join("|");
     if (this._eventsSig && sig !== this._eventsSig) {
@@ -873,6 +964,18 @@ class S21HeizungPanel extends HTMLElement {
     });
     this._modeHist = ((res && res[id]) || []).map((p) => [((p.lu ?? p.lc) || 0) * 1000, p.s]);
     this._modeHistAt = Date.now();
+    const wid = this.id("ww_ventil");
+    this._wwHist = null;
+    if (wid) {
+      const r2 = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(), entity_ids: [wid], minimal_response: true, no_attributes: true });
+      this._wwHist = ((r2 && r2[wid]) || []).map((p) => [((p.lu ?? p.lc) || 0) * 1000, p.s]);
+    }
+  }
+
+  _wwAt(t) {
+    if (!this._wwHist) return false;
+    if (t >= this._modeHistAt) return this.on("ww_ventil");
+    return this._valueAt(this._wwHist, t) === "on";
   }
 
   _kuehlerAt(t) {
@@ -939,7 +1042,7 @@ class S21HeizungPanel extends HTMLElement {
     const pv = new Map((pArr || []).map((p) => [this._ts(p.start), p.mean]));
     return mArr.map((p) => {
       const t = this._ts(p.start);
-      return { t, h, M: p.mean, X: pv.get(t), k: this._kuehlerAt(t) };
+      return { t, h, M: p.mean, X: pv.get(t), k: this._kuehlerAt(t), w: this._wwAt(t) };
     });
   }
 
@@ -961,10 +1064,11 @@ class S21HeizungPanel extends HTMLElement {
 
   _agg(recs, from = -Infinity, to = Infinity) {
     if (!recs) return null;
-    const acc = { total: 0, grid: 0, pv: 0, unknown: 0, kuehler: 0, hours: 0, n: 0 };
+    const acc = { total: 0, grid: 0, pv: 0, unknown: 0, kuehler: 0, ww: 0, hours: 0, n: 0 };
     recs.forEach((r) => {
       if (r.t >= from && r.t < to) {
         this._split(r.M, r.X, r.h, acc, r.k);
+        if (r.w && !r.k) acc.ww += (Math.max(0, r.M || 0) * r.h) / 1000;
         acc.n++;
       }
     });
@@ -975,7 +1079,7 @@ class S21HeizungPanel extends HTMLElement {
     if (!this._hist || !this.id("leistung") || !this._hist[this.id("leistung")]) return null;
     const lp = this._hist[this.id("leistung")];
     const pp = (this.id("pv") && this._hist[this.id("pv")]) || null;
-    const acc = { total: 0, grid: 0, pv: 0, unknown: 0, kuehler: 0, hours: 0, n: 1 };
+    const acc = { total: 0, grid: 0, pv: 0, unknown: 0, kuehler: 0, ww: 0, hours: 0, n: 1 };
     for (let t = start; t < Date.now(); t += 60000)
       this._split(this._valueAt(lp, t), pp ? this._valueAt(pp, t) : NaN, 1 / 60, acc, this._kuehlerAt(t));
     return acc;
@@ -1105,6 +1209,7 @@ class S21HeizungPanel extends HTMLElement {
         <div class="split-legend"><span><i class="pv"></i>PV ${fmt(e.pv, 1)} kWh</span><span><i class="grid-part"></i>Netz ${fmt(e.grid, 1)} kWh</span>${e.unknown > 0.05 ? `<span><i class="unk"></i>ohne PV-Daten ${fmt(e.unknown, 1)} kWh</span>` : ""}</div>
         <div class="rows">
           ${e.kuehler > 0.05 ? `<div><span>❄ Kühlerbetrieb (ohne Wärmenutzung)</span><b>${fmt(e.kuehler, 1)} kWh</b></div>` : ""}
+          ${e.ww > 0.05 ? `<div><span>🚿 davon Warmwasser</span><b>${fmt(e.ww * (this._settings.wasseranteil / 100), 1)} kWh Wärme</b></div>` : ""}
           <div><span>Stromkosten Netz</span><b>${fmt(b.netz, 2)} €</b></div>
           <div><span>Entgangene Einspeisung</span><b>${fmt(b.einsp, 2)} €</b></div>
           <div><span>Gleiche Wärme mit Öl</span><b>${fmt(b.oelL, 1)} l · ${fmt(b.oelEur, 2)} €</b></div>
@@ -1325,7 +1430,7 @@ class S21HeizungPanel extends HTMLElement {
   /* ----- Zeitleiste ----- */
   async _maybeLoadEvents() {
     if (this._eventsLoading || !this._roles || Date.now() - this._eventsAt < EVENTS_REFRESH_MS) return;
-    const roles = ["status", "miner_switch", "kuehlpumpe", "regler", "modus", "heizbedarf"];
+    const roles = ["status", "miner_switch", "kuehlpumpe", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"];
     const byId = {};
     roles.forEach((r) => {
       const id = this.id(r);
@@ -1375,6 +1480,7 @@ class S21HeizungPanel extends HTMLElement {
 
   _statusEvent(t, key) {
     if (key.includes("NOTAUS")) return { t, icon: "⛔", cls: "alarm", text: key };
+    if (key.startsWith("Hand:")) return { t, icon: "✋", cls: "", text: key };
     const m = key.match(/^(\d+)\s*W\s*[–-]\s*(.+)$/);
     if (!m) return { t, icon: "ℹ️", cls: "", text: key };
     const w = parseInt(m[1], 10);
@@ -1390,8 +1496,12 @@ class S21HeizungPanel extends HTMLElement {
         return off ? { t, icon: "⚠️", cls: "warn", text: "Miner nicht erreichbar" } : st === "on" ? { t, icon: "⛏️", cls: "ok", text: "Miner gestartet" } : { t, icon: "⏹️", cls: "idle", text: "Miner gestoppt" };
       case "kuehlpumpe":
         return off ? { t, icon: "🚨", cls: "alarm", text: "Kühlerpumpe nicht erreichbar" } : { t, icon: "💧", cls: st === "on" ? "ok" : "idle", text: `Kühlerpumpe ${st === "on" ? "an" : "aus"}` };
-      case "regler":
-        return off ? null : { t, icon: "🤖", cls: "", text: `Automatik ${st === "on" ? "an" : "aus"}` };
+      case "steuerung":
+        return off ? null : { t, icon: st === "Automatik" ? "🤖" : "✋", cls: "", text: st === "Automatik" ? "Automatik übernimmt" : "Handbetrieb" };
+      case "ww_ventil":
+        return off ? null : { t, icon: "🚿", cls: st === "on" ? "ok" : "", text: `Warmwasser-Ladung ${st === "on" ? "an" : "aus"}` };
+      case "betriebsart":
+        return off ? null : { t, icon: st === "Kühler" ? "❄️" : "🛢️", cls: "", text: `Betriebsart: ${st}` };
       case "modus":
         return off ? null : { t, icon: MODE_ICONS[st] || "🔀", cls: "", text: `Modus: ${st}` };
       case "heizbedarf":
@@ -1796,6 +1906,10 @@ class S21HeizungPanel extends HTMLElement {
       g.classList.toggle("dim", !!dim);
     };
     circ("kamin", kaminSel && kaminAktiv, !kaminDa);
+    svgA.classList.toggle("no-ww", !this.id("ww_temp"));
+    this._set("a-ww-t", Number.isFinite(this.num("ww_temp")) ? `${fmt(this.num("ww_temp"), 0)} °C` : "–");
+    root.querySelector("#awwgt").setAttribute("stop-color", tempColor(this.num("ww_temp")));
+    root.querySelector("#awwgb").setAttribute("stop-color", tempColor(this.num("ww_temp") - 8));
     // Direkter Heizkreis ohne Ölheizung
     const vlT = Number.isFinite(oVL) ? oVL : p1o;
     root.querySelector("#a-uwp").classList.toggle("spin", zirk === true);
@@ -2352,7 +2466,7 @@ const TEMPLATE = `
 
   <div class="grid top">
     <section class="card schema-card">
-      <svg class="schema" viewBox="20 0 620 330" preserveAspectRatio="xMidYMid meet">
+      <svg class="schema" viewBox="20 0 720 330" preserveAspectRatio="xMidYMid meet">
         <defs>
           <linearGradient id="tank" x1="0" y1="0" x2="0" y2="1">
             <stop id="g-top" offset="0%" stop-color="#e5534b"/>
@@ -2396,6 +2510,16 @@ const TEMPLATE = `
         </g>
         <text x="395" y="310" text-anchor="middle" class="lbl dim">Kühlerpumpe <tspan data-k="s-pumpe"></tspan></text>
 
+        <!-- Warmwasser -->
+        <defs><linearGradient id="wwg" x1="0" y1="0" x2="0" y2="1"><stop id="wwgt" offset="0%" stop-color="#e5534b"/><stop id="wwgb" offset="100%" stop-color="#f0a020"/></linearGradient></defs>
+        <g id="ww-grp" class="ww-part">
+          <path d="M610,110 H645" class="pipe thin"/>
+          <rect x="645" y="50" width="80" height="130" rx="18" fill="url(#wwg)" class="tank ww-tank"/>
+          <text x="685" y="38" text-anchor="middle" class="lbl dim">🚿 Warmwasser</text>
+          <text x="685" y="122" text-anchor="middle" class="lbl on-tank" data-k="s-ww">–</text>
+          <text x="685" y="205" text-anchor="middle" class="lbl small" data-k="s-ww-st"></text>
+        </g>
+
         <!-- Notkühler -->
         <g id="cooler">
           <rect x="470" y="110" width="140" height="190" rx="18" class="cooler-box"/>
@@ -2432,10 +2556,22 @@ const TEMPLATE = `
         </svg>
       </div>
       <div class="bedarf" data-k="bedarf">–</div>
-      <div class="toggles">
-        <button class="toggle" data-k="regler"><span class="knob"></span><span data-k="regler-txt">–</span></button>
-        <button class="toggle" data-k="miner-btn"><span class="knob"></span><span data-k="miner-txt">–</span></button>
+      <div class="seg-group two" data-k="steu">
+        <button class="seg" data-steu="Automatik"><span>🤖</span>Automatik</button>
+        <button class="seg" data-steu="Hand"><span>✋</span>Hand</button>
       </div>
+      <div class="hand" data-k="hand">
+        <div class="hand-row">
+          <button class="big go" data-k="h-start">▶ Starten</button>
+          <button class="big halt" data-k="h-stop">■ Stoppen</button>
+        </div>
+        <div class="setting" data-role="hand_watt">
+          <div class="setting-head"><span>Leistung im Handbetrieb</span><b data-v="hand_watt">–</b></div>
+          <input type="range" data-r="hand_watt">
+        </div>
+      </div>
+      <div class="phase" data-k="phase"></div>
+      <div class="vorheiz" data-k="vorheiz"></div>
       <div class="seg-group two" data-k="betrieb">
         <button class="seg" data-betrieb="Puffer"><span>🛢️</span>Puffer</button>
         <button class="seg" data-betrieb="Kühler"><span>❄️</span>Kühler</button>
@@ -2457,6 +2593,7 @@ const TEMPLATE = `
     <div class="heat-stat"><span>Puffer netto</span><b data-k="w-net">–</b><small data-k="w-net-src"></small></div>
     <div class="heat-stat"><span>Voll in</span><b data-k="w-full">–</b><small data-k="w-full-src"></small></div>
     <div class="heat-stat"><span>Gespeichert</span><b data-k="w-stored">–</b><small data-k="w-stored-src"></small></div>
+    <div class="heat-stat"><span>Reicht bis</span><b data-k="w-reicht">–</b><small data-k="w-reicht-src"></small></div>
   </section>
 
   <div class="grid two">
@@ -2571,6 +2708,13 @@ const TEMPLATE = `
         <text x="505" y="238" text-anchor="middle" class="lbl-big on-tank" data-k="a-p1-f">–</text>
         <text x="505" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p1-u">–</text>
         <text x="430" y="445" text-anchor="middle" class="lbl small dim">parallel</text>
+        <g class="ww-part" data-k="a-ww">
+          <defs><linearGradient id="awwg" x1="0" y1="0" x2="0" y2="1"><stop id="awwgt" offset="0%" stop-color="#e5534b"/><stop id="awwgb" offset="100%" stop-color="#f0a020"/></linearGradient></defs>
+          <path d="M560,235 H580" class="pipe thin"/>
+          <rect x="580" y="185" width="56" height="100" rx="14" fill="url(#awwg)" class="tank ww-tank"/>
+          <text x="608" y="177" text-anchor="middle" class="lbl small dim">🚿 WW</text>
+          <text x="608" y="240" text-anchor="middle" class="lbl small on-tank" data-k="a-ww-t">–</text>
+        </g>
         <!-- Öl -->
         <g id="a-oel" class="dev oel-part">
           <rect x="640" y="40" width="140" height="120" rx="18" class="box"/>
@@ -2907,7 +3051,8 @@ input[type=range] { width: 100%; accent-color: var(--s21-orange); }
 /* Wärme */
 .lbl-kw { font-size: 18px; font-weight: 700; fill: var(--s21-orange); }
 .heat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; background: linear-gradient(135deg, rgba(240,138,36,.12), rgba(229,83,75,.06)), var(--card-background-color, #fff); }
-@media (max-width: 900px) { .heat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .heat { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .heat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .heat-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .heat-stat span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
 .heat-stat b { font-size: 30px; font-weight: 800; white-space: nowrap; }
@@ -3064,6 +3209,23 @@ g.spin > .pump-body { stroke: #4a90e2; }
 .sel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sel-row button { border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--secondary-text-color); padding: 7px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: line-through; opacity: .7; }
 .sel-row button.on { border-color: var(--s21-orange); color: var(--primary-text-color); text-decoration: none; opacity: 1; box-shadow: 0 0 0 1px var(--s21-orange) inset; }
+
+/* Hand / Automatik */
+.hand { display: none; flex-direction: column; gap: 10px; background: var(--secondary-background-color, #f5f5f5); border-radius: 14px; padding: 12px; }
+.hand.show { display: flex; }
+.hand-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big { border: none; border-radius: 12px; padding: 14px 10px; font-size: 16px; font-weight: 700; color: #fff; }
+.big.go { background: var(--s21-ok); }
+.big.halt { background: var(--s21-alarm); }
+.phase { text-align: center; font-size: 14px; color: var(--secondary-text-color); min-height: 18px; }
+.vorheiz { text-align: center; font-size: 13px; font-weight: 600; color: #4a90e2; }
+.vorheiz:empty { display: none; }
+svg.no-ww .ww-part { display: none; }
+#ww-grp.active .ww-tank { filter: url(#glow); stroke: var(--s21-orange); stroke-width: 3; }
+.heat { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .heat { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .heat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.heat-stat small.hint { color: #e5534b; font-weight: 700; }
 
 /* Mining */
 .scatter .dot { fill: var(--s21-orange); opacity: .35; }

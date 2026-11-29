@@ -1,72 +1,144 @@
-# S21 Heizung für Home Assistant
+# 🔥 S21 Heizung – Heizen mit dem Antminer S21 in Home Assistant
 
-Eigene Vollbild-Seite in der Home-Assistant-Seitenleiste für eine Heizung mit einem Antminer S21 (Braiins OS, Wasserkühlung, Pufferspeicher), dazu Kamin, Ölheizung und Heizkreis.
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+[![Prüfen](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml/badge.svg)](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml)
 
-## Reiter
+Eine Home-Assistant-Integration, die einen **wassergekühlten Antminer S21** (Braiins OS) zur **Heizung** macht. Sie läuft mit Pufferspeicher, PV-Überschuss, Kamin, Ölheizung und Warmwasser. Dazu gehört eine eigene Vollbild-Seite in der Seitenleiste. Alle Sensoren, Grenzwerte und Abläufe stellst du **direkt auf der Seite** ein, ohne YAML.
 
-**🔥 Übersicht**
-- Anlagenschema mit PV, Miner, Kühlkreis und Puffer. Im Kühlerbetrieb zeigt es den Notkühler.
-- Leistungsring, Schalter für Automatik und Miner, Betriebsart **Puffer / Kühler** (für von Hand umgestellte Hähne; die Integration stellt dafür `select.s21_heizung_betriebsart` bereit), drei Regel-Modi
-- Wärme in den Puffer: gemessen oder geschätzt, Puffer netto, „voll in …“, gespeicherte kWh
-- Bilanz für heute, Monat (mit Kalender) und 12 Monate, PV-Prognose, Miner-Gesundheit mit Wartungszähler, Zeitleiste
-- Verläufe über 24 h, 7 Tage oder 30 Tage
+![Übersicht](docs/uebersicht.png)
 
-**🏠 Anlage**
-- Gesamtschema: Kamin, Miner, beide Puffer, Ölheizung, Heizkörper, Dreiwegeventil, mit Fluss-Animation je Kreis
-- **Kamin und Ölheizung an-/abwählbar** (Schalter oben auf der Seite oder in den Einstellungen)
-- **Ölbrenner über die Stromaufnahme (Shelly):** Brenner an/aus, Laufzeit, Liter, Kosten und Wärme für heute und diesen Monat (geschätzt über die Düsengröße)
-- Aktive Wärmequellen, gespeicherte Energie
-- Wärmepreis je kWh: Holz, Öl, Miner nach Bitcoin-Ertrag, Netzstrom
-- Heute und diesen Monat erzeugt: Miner und Kamin
-- Temperaturen des Heizsystems über 24 h
+> Die Bilder zeigen Beispieldaten.
 
-**⛏️ Mining**
-- Hashrate, Effizienz, Leistung und Board-Temperaturen über 7 oder 30 Tage
-- Effizienzkurve mit „Sweet Spot“ (J/TH je Leistung)
-- Hashboards im Detail (Hashrate, Temperatur, Frequenz, Spannung, Chips), Lüfter, Pool
+---
 
-**📊 Auswertung**
-- Amortisation: Investition, Vorteil seit Inbetriebnahme, voraussichtliches Datum
-- Monatsbalken (Wärme aus PV, Netz und Kühlerbetrieb) mit Vorteil je Monat
-- Heizperioden Juli bis Juni im Vergleich
-- **Monatsbericht als PDF** (Druckdialog → „Als PDF speichern“)
+## Was die Integration kann
 
-**⚙️ Einstellungen**
-- Regel-Grenzwerte als Schieberegler
-- Preise (Strom, Öl, Holz), Anlage, Gesundheit, Investitionen, Inbetriebnahme
-- **Push-Nachrichten** auf das Handy bei Notaus, Pumpenausfall oder Miner offline, mit den Knöpfen „Pumpe einschalten“ und „Miner stoppen“ in der Nachricht, dazu eine Testnachricht
-- **Alle Sensoren zuordnen**, mit Live-Wert und Prüfung. Optionale Felder bleiben leer, wenn du sie nicht hast.
+### Regelung
+- **Automatik oder Hand.** Im Automatikbetrieb regelt die Integration Start, Stopp und Leistung selbst. Im Handbetrieb startest und stoppst du per Knopf auf der Seite.
+- **Fester Start- und Stoppablauf:**
+  - **Start:** Erst laufen die Umwälzpumpen an, gleichzeitig oder nacheinander. Nach einer einstellbaren Vorlaufzeit startet der Miner.
+  - **Stopp:** Erst geht der Miner aus. Die Pumpen laufen nach und schalten dann ab.
+- **Drei Modi:**
+  - **Nur PV-Überschuss**
+  - **PV + Wärmevorrang:** Bei kaltem Puffer läuft der Miner mit einer Mindestleistung, notfalls mit Netzstrom.
+  - **Nur Wärme**
+- **PV-Prognose:** Kommt heute noch genug Sonne, heizt der Miner morgens nicht mit Netzstrom vor.
+- **Vorheizen nach Wetterbericht:** Bei einer kalten Nacht oder wenig Sonne am nächsten Tag darf der Puffer tagsüber höher geladen werden.
+- **Warmwasser-Vorrang:** Erst wird der Warmwasserspeicher bis zur Solltemperatur geladen, dann der Puffer.
+- **Betriebsart Puffer / Kühler** für von Hand umgestellte Hähne. Im Kühlerbetrieb läuft der Miner nur mit PV.
 
-Oben rechts: **⛶ Wandansicht** (Vollbild für ein Tablet) und **✎** (Sensoren zuordnen).
+### Sicherheit
+Die Sicherheitsprüfungen laufen immer, auch im Handbetrieb:
+- **Notaus**, wenn das Wasser zu heiß ist, die Kühlerpumpe aus oder nicht erreichbar ist oder ein Temperaturfühler ausfällt.
+- **Startsperre**, solange das Wasser zu heiß ist.
+- **Push-Nachricht aufs Handy** mit den Knöpfen „Pumpe einschalten“ und „Miner stoppen“.
 
-Die Regelung steckt im Paket `packages/s21_heizung.yaml`, die Integration liefert Oberfläche, Auswertung und Push-Nachrichten.
+### Seite in Home Assistant
+
+| | |
+|---|---|
+| **🔥 Übersicht:** Schema mit PV, Miner, Puffer, Warmwasser und Notkühler, Leistungsring, Hand/Automatik, Bilanz mit Kalender, PV-Prognose, Miner-Gesundheit, Zeitleiste, „Puffer reicht bis …“ | ![](docs/hand.png) |
+| **🏠 Anlage:** Kamin, Miner, zwei Puffer, Warmwasser, Ölheizung oder Umwälzpumpe, Dreiwegeventil, Wärmepreis je kWh, Ölverbrauch über die Stromaufnahme | ![](docs/anlage.png) |
+| **⛏️ Mining:** Hashrate, Effizienz, Temperaturen über 7 oder 30 Tage, Effizienzkurve mit Sweet Spot, Hashboards, Lüfter | ![](docs/mining.png) |
+| **📊 Auswertung:** Amortisation, Monate, Heizperioden, Monatsbericht als PDF | ![](docs/auswertung.png) |
+| **⚙️ Einstellungen:** alle Grenzwerte, Pumpen-Ablauf, Preise, Push-Nachrichten, Sensor-Zuordnung | ![](docs/einstellungen.png) |
+| **⛶ Wandansicht** für ein Tablet | ![](docs/wandansicht.png) |
+
+Hell und dunkel, Handy und Tablet: ![](docs/dunkel.png)
+
+---
 
 ## Voraussetzungen
 
-- Home Assistant 2024.12 oder neuer
-- [hass-miner](https://github.com/Schnitzel/hass-miner) für den S21
-- Das Paket `packages/s21_heizung.yaml` unter `/config/packages/`, dazu in der `configuration.yaml`:
-  ```yaml
-  homeassistant:
-    packages: !include_dir_named packages
-  ```
-- Für Push-Nachrichten die Home-Assistant-App auf dem Handy (Dienst `notify.mobile_app_…`)
+- Home Assistant **2024.12** oder neuer
+- [HACS](https://hacs.xyz)
+- [hass-miner](https://github.com/Schnitzel/hass-miner), eingerichtet für den S21 (Braiins OS oder VNish)
+- Schaltbare Kühlerpumpe (z. B. Shelly) und Temperaturfühler am Wasserkreis des Miners
+- Optional:
+  - Netz- oder PV-Sensor für den Überschuss
+  - Forecast.Solar für die Prognose
+  - eine Wetter-Entität
+  - Kamin-Regler (z. B. Resol über VBus)
+  - Shelly an der Ölheizung
+  - Warmwasser-Fühler mit Ladeventil
+  - Home-Assistant-App für Push-Nachrichten
 
-## Installation über HACS
+---
 
-1. HACS → ⋮ → **Benutzerdefinierte Repositories** → URL dieses Repositorys, Typ **Integration**
-2. **S21 Heizung** herunterladen und Home Assistant neu starten
-3. Einstellungen → Geräte & Dienste → **Integration hinzufügen** → „S21 Heizung“
-4. In der Seitenleiste **S21 Heizung** öffnen → **⚙️ Einstellungen** → Sensoren zuordnen und speichern
+## Installation
 
-## Hinweise
+1. **HACS → ⋮ → Benutzerdefinierte Repositories**
+   URL `https://github.com/chrissi9290/Antminer-Heizung`, Typ **Integration** → Hinzufügen
+2. **S21 Heizung** suchen → **Herunterladen**
+3. **Home Assistant neu starten**
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „S21 Heizung“**
+5. In der Seitenleiste erscheint **S21 Heizung**.
 
-- **PV-Überschuss:** Dein Netz-/PV-Sensor wird im Paket eingetragen (negativ = Überschuss). Das Paket liefert `sensor.s21_pv_uberschuss` (positiv = Überschuss), und diesen Sensor ordnest du auf der Seite zu.
-- **Statistiken:** Bilanz, Kalender, Mining-Verläufe und Amortisation nutzen die Langzeit-Statistiken von Home Assistant. Die Sensoren brauchen dafür `state_class: measurement`; hass-miner- und Shelly-Sensoren haben das.
-- **Kamin-Wärme:** Mit einem Wärmemengen-Sensor in kWh (z. B. vom Resol-Regler) zeigt die Seite die Kamin-Wärme pro Tag und Monat sowie den Holzverbrauch.
-- **Dreiwegeventil:** Als Cover gilt „zu“ = Puffer im System. Als Schalter gilt „an“ = Puffer im System. Mit „Ventil umgekehrt“ lässt sich das tauschen.
-- **Bitcoin-Ertrag:** Er ist geschätzt aus Energie, Effizienz und Netzwerk-Schwierigkeit (3,125 BTC pro Block, ohne Gebühren). Kurs und Schwierigkeit holt der Browser stündlich von mempool.space.
-- **Wärmeleistung:** Mit einem optionalen Durchflusssensor wird sie gemessen, sonst als Anteil der Miner-Leistung geschätzt (Standard 90 %).
-- **Wartungszähler:** Er startet, sobald du einmal „Wartung erledigt“ tippst.
-- **Amortisation:** Sie schwankt mit der Jahreszeit. Die Seite zeigt zwei Hochrechnungen, einmal nach dem Tempo der letzten 30 Tage und einmal nach dem Schnitt seit Start.
-- **Ölverbrauch:** Er wird geschätzt. Der Brenner gilt als „an“, sobald die Stromaufnahme in der Mitte zwischen Stillstand und Betrieb liegt (Standard 10 W / 180 W). Liter = Laufzeit × Düsendurchsatz (Standard 2,0 l/h). Am besten trägst du die Werte vom Typenschild der Düse und deine gemessenen Watt in den Einstellungen ein.
+## Einrichtung Schritt für Schritt
+
+Alles passiert auf der Seite unter **⚙️ Einstellungen**.
+
+1. **Sensoren zuordnen** (ganz unten). Tipp die Entity-ID ein oder wähl sie aus der Liste. Rechts siehst du sofort den aktuellen Wert: grün heißt passt, rot heißt nicht gefunden.
+   - **Miner-Kreis & Puffer:** Puffer oben und unten, Wasser 1 und 2, Miner-Leistung, Kühlerpumpe
+   - **Netz-/PV-Sensor:** dein Zähler, so wie er misst. Die Integration erzeugt daraus `sensor.s21_heizung_pv_ueberschuss` (positiv = Überschuss).
+   - **Miner (hass-miner):** Schalter, Power Limit, Hashrate und so weiter
+   - **Pumpen & Wetter:** 2. Umwälzpumpe, Wetter-Entität
+   - Optional: Kamin, Ölheizung, Warmwasser, PV-Prognose, Hausspeicher
+   - **Speichern**
+2. **Anlage:** Bei „Netzsensor: Überschuss ist negativ“ den Haken setzen, wenn dein Zähler Einspeisung negativ meldet. Dazu Puffervolumen, Kamin und Ölheizung an oder ab.
+3. **Regelung & Pumpen-Ablauf:** Vorlaufzeit (Standard 30 s), Nachlaufzeit (180 s), ob die 2. Pumpe mitläuft und ob beide Pumpen gleichzeitig starten.
+4. **Grenzwerte** (Schieberegler oben): Mindest- und Maximalleistung, Puffer aus und ein, Notaus-Wassertemperatur, Leistung im Handbetrieb, Warmwasser-Soll.
+5. **Preise und Investition** für Bilanz und Amortisation.
+6. **Push-Nachrichten:** dein Handy auswählen, dann **„Testnachricht senden“**.
+7. Auf der **Übersicht** **🤖 Automatik** wählen, oder **✋ Hand** und **▶ Starten**.
+
+### Umstieg vom alten YAML-Paket (`s21_heizung.yaml`)
+
+Ab Version 1.0 steckt die Regelung in der Integration.
+- Grenzwerte, Modus und Betriebsart übernimmt sie beim ersten Start aus dem Paket.
+- Die alten Paket-Automationen schaltet sie automatisch ab.
+- Danach kannst du `packages/s21_heizung.yaml` löschen und Home Assistant neu starten.
+
+## Eigene Entitäten der Integration
+
+| Entität | Zweck |
+|---|---|
+| `select.s21_heizung_steuerung` | Automatik / Hand |
+| `select.s21_heizung_modus` | Nur PV-Überschuss / PV + Wärmevorrang / Nur Wärme |
+| `select.s21_heizung_betriebsart` | Puffer / Kühler |
+| `number.s21_heizung_*` | Grenzwerte (Leistung, Puffer, Notaus, Warmwasser …) |
+| `sensor.s21_heizung_status` | Was die Regelung gerade tut (Attribute: Phase, Ziel, Grund …) |
+| `sensor.s21_heizung_pv_ueberschuss` | PV-Überschuss, positiv |
+| `binary_sensor.s21_heizung_heizbedarf` | Heizbedarf des Puffers |
+| Dienst `s21_heizung.start` / `s21_heizung.stop` | Start/Stopp mit Pumpen-Ablauf (Handbetrieb) |
+
+Damit lässt sich die Heizung auch in eigenen Automationen, Dashboards oder per Sprache steuern.
+
+## Wie gerechnet wird
+
+- **Wärme:** Sie wird geschätzt aus der Miner-Leistung mal Anteil ins Wasser (Standard 90 %). Mit einem Durchflusssensor wird sie gemessen.
+- **Puffer netto / reicht bis:** aus dem Temperaturverlauf, mit 1,163 Wh pro Liter und Kelvin
+- **Bilanz:** aus den Langzeit-Statistiken von Home Assistant. Der Netzanteil zählt nur, wenn Strom bezogen wird. Strom aus dem Hausspeicher zählt als PV.
+- **Öl:** Die Brennerlaufzeit kommt aus der Stromaufnahme. Liter = Laufzeit × Düsendurchsatz.
+- **Bitcoin-Ertrag:** geschätzt aus Energie, Effizienz und Netzwerk-Schwierigkeit (3,125 BTC pro Block, ohne Gebühren). Kurs und Schwierigkeit kommen von mempool.space.
+
+## Sicherheit
+
+> ⚠️ Die Integration ersetzt keine hardwareseitige Absicherung.
+
+Ein wassergekühlter Miner braucht zusätzlich:
+- einen Strömungs- oder Temperaturwächter direkt am Miner
+- die Abschaltung in Braiins OS (Chip-Temperatur)
+- ein Sicherheitsventil und einen Ausgleichsbehälter im Wasserkreis
+
+Die Software-Notabschaltung hängt davon ab, dass Home Assistant, WLAN und die Shellys laufen.
+
+Hinweis für Deutschland: Steuerbare Verbraucher über 4,2 kW fallen unter § 14a EnWG. Der S21 lässt sich hier auf 3,5 kW begrenzen.
+
+## Haftungsausschluss
+
+Nutzung auf eigene Gefahr. Keine Gewähr für Schäden an Hardware, Anlage oder Gebäude. Arbeiten an Heizung und Elektrik nur durch Fachleute.
+
+## Lizenz
+
+[MIT](LICENSE)
