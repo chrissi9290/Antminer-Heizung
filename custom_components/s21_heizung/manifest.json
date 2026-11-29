@@ -8,10 +8,10 @@
     "frontend",
     "panel_custom"
   ],
-  "documentation": "https://github.com/chrissi9290/s21-heizung",
+  "documentation": "https://github.com/DEIN-NAME/s21-heizung",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/chrissi9290/s21-heizung/issues",
+  "issue_tracker": "https://github.com/DEIN-NAME/s21-heizung/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.5.0"
 }
