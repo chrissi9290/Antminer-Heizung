@@ -1,0 +1,17 @@
+{
+  "domain": "s21_heizung",
+  "name": "S21 Heizung",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "frontend",
+    "panel_custom"
+  ],
+  "documentation": "https://github.com/DEIN-NAME/s21-heizung",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/DEIN-NAME/s21-heizung/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
