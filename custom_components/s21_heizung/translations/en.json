@@ -1,0 +1,128 @@
+{
+  "title": "S21 Heizung",
+  "config": {
+    "step": {
+      "anlage": {
+        "title": "System",
+        "description": "Temperature sensors, power meter, pumps and valve. Leave fields empty you don't have.",
+        "data": {
+          "puffer_oben": "Buffer top",
+          "puffer_unten": "Buffer bottom",
+          "wasser1": "Miner water 1",
+          "wasser2": "Miner water 2",
+          "leistung": "Miner power (measured)",
+          "pv": "PV surplus (W, positive = surplus)",
+          "kuehlpumpe": "Cooler pump",
+          "zirkpumpe": "Circulation pump",
+          "ventil": "3-way valve (closed = buffer in system)"
+        }
+      },
+      "miner": {
+        "title": "Miner (hass-miner)",
+        "description": "Entities from hass-miner. Suggestions are guesses – check your entity list.",
+        "data": {
+          "miner_switch": "Miner on/off",
+          "power_limit": "Power limit",
+          "hashrate": "Hashrate",
+          "expected_hashrate": "Expected hashrate",
+          "efficiency": "Efficiency",
+          "avg_temp": "Average temperature",
+          "fluid_temp": "Fluid temperature",
+          "board1_temp": "Board 1 temperature",
+          "board2_temp": "Board 2 temperature",
+          "board3_temp": "Board 3 temperature",
+          "board1_hash": "Board 1 hashrate",
+          "board2_hash": "Board 2 hashrate",
+          "board3_hash": "Board 3 hashrate",
+          "chips": "Active chips",
+          "pool": "Pool",
+          "accepted": "Accepted shares",
+          "rejected": "Rejected shares",
+          "uptime": "Uptime"
+        }
+      },
+      "steuerung": {
+        "title": "Control (package s21_heizung.yaml)",
+        "description": "Helpers from the s21_heizung.yaml package (control and settings).",
+        "data": {
+          "regler": "Controller active",
+          "modus": "Mode",
+          "status": "Status",
+          "heizbedarf": "Heat demand",
+          "min_watt": "Minimum power",
+          "max_watt": "Maximum power",
+          "puffer_aus": "Off at buffer bottom",
+          "puffer_ein": "On at buffer bottom",
+          "vorrang_unter": "Heat priority below (buffer top)",
+          "vorrang_watt": "Power at heat priority",
+          "wasser_max": "Emergency stop water temperature",
+          "standardwerte": "Defaults script"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "S21 Heizung is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "anlage": {
+        "title": "System",
+        "description": "Temperature sensors, power meter, pumps and valve. Leave fields empty you don't have.",
+        "data": {
+          "puffer_oben": "Buffer top",
+          "puffer_unten": "Buffer bottom",
+          "wasser1": "Miner water 1",
+          "wasser2": "Miner water 2",
+          "leistung": "Miner power (measured)",
+          "pv": "PV surplus (W, positive = surplus)",
+          "kuehlpumpe": "Cooler pump",
+          "zirkpumpe": "Circulation pump",
+          "ventil": "3-way valve (closed = buffer in system)"
+        }
+      },
+      "miner": {
+        "title": "Miner (hass-miner)",
+        "description": "Entities from hass-miner. Suggestions are guesses – check your entity list.",
+        "data": {
+          "miner_switch": "Miner on/off",
+          "power_limit": "Power limit",
+          "hashrate": "Hashrate",
+          "expected_hashrate": "Expected hashrate",
+          "efficiency": "Efficiency",
+          "avg_temp": "Average temperature",
+          "fluid_temp": "Fluid temperature",
+          "board1_temp": "Board 1 temperature",
+          "board2_temp": "Board 2 temperature",
+          "board3_temp": "Board 3 temperature",
+          "board1_hash": "Board 1 hashrate",
+          "board2_hash": "Board 2 hashrate",
+          "board3_hash": "Board 3 hashrate",
+          "chips": "Active chips",
+          "pool": "Pool",
+          "accepted": "Accepted shares",
+          "rejected": "Rejected shares",
+          "uptime": "Uptime"
+        }
+      },
+      "steuerung": {
+        "title": "Control (package s21_heizung.yaml)",
+        "description": "Helpers from the s21_heizung.yaml package (control and settings).",
+        "data": {
+          "regler": "Controller active",
+          "modus": "Mode",
+          "status": "Status",
+          "heizbedarf": "Heat demand",
+          "min_watt": "Minimum power",
+          "max_watt": "Maximum power",
+          "puffer_aus": "Off at buffer bottom",
+          "puffer_ein": "On at buffer bottom",
+          "vorrang_unter": "Heat priority below (buffer top)",
+          "vorrang_watt": "Power at heat priority",
+          "wasser_max": "Emergency stop water temperature",
+          "standardwerte": "Defaults script"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "title": "S21 Heizung",
+  "config": {
+    "step": {
+      "anlage": {
+        "title": "Anlage",
+        "description": "Temperaturfühler, Leistungsmesser, Pumpen und Ventil deiner Anlage. Felder, die du nicht hast, leer lassen.",
+        "data": {
+          "puffer_oben": "Puffer oben",
+          "puffer_unten": "Puffer unten",
+          "wasser1": "Wasser Miner 1",
+          "wasser2": "Wasser Miner 2",
+          "leistung": "Miner-Leistung (gemessen)",
+          "pv": "PV-Überschuss (W, positiv = Überschuss)",
+          "kuehlpumpe": "Kühlerpumpe",
+          "zirkpumpe": "Zirkulationspumpe",
+          "ventil": "Dreiwegeventil (zu = Puffer im System)"
+        }
+      },
+      "miner": {
+        "title": "Miner (hass-miner)",
+        "description": "Entitäten aus hass-miner. Die Vorschläge sind geraten – bitte mit deiner Entitätenliste abgleichen.",
+        "data": {
+          "miner_switch": "Miner an/aus",
+          "power_limit": "Leistungsziel (Power Limit)",
+          "hashrate": "Hashrate",
+          "expected_hashrate": "Soll-Hashrate",
+          "efficiency": "Effizienz",
+          "avg_temp": "Ø Temperatur",
+          "fluid_temp": "Kühlmittel laut Miner",
+          "board1_temp": "Board 1 Temperatur",
+          "board2_temp": "Board 2 Temperatur",
+          "board3_temp": "Board 3 Temperatur",
+          "board1_hash": "Board 1 Hashrate",
+          "board2_hash": "Board 2 Hashrate",
+          "board3_hash": "Board 3 Hashrate",
+          "chips": "Aktive Chips",
+          "pool": "Pool",
+          "accepted": "Shares angenommen",
+          "rejected": "Shares abgelehnt",
+          "uptime": "Laufzeit"
+        }
+      },
+      "steuerung": {
+        "title": "Steuerung (Paket s21_heizung.yaml)",
+        "description": "Helfer aus dem Paket s21_heizung.yaml (Regelung und Einstellungen).",
+        "data": {
+          "regler": "Regler aktiv",
+          "modus": "Modus",
+          "status": "Status",
+          "heizbedarf": "Heizbedarf",
+          "min_watt": "Mindestleistung",
+          "max_watt": "Maximalleistung",
+          "puffer_aus": "Aus bei Puffer unten",
+          "puffer_ein": "Ein bei Puffer unten",
+          "vorrang_unter": "Wärmevorrang unter (Puffer oben)",
+          "vorrang_watt": "Leistung bei Wärmevorrang",
+          "wasser_max": "Notaus Wassertemperatur",
+          "standardwerte": "Skript Standardwerte"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "S21 Heizung ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "anlage": {
+        "title": "Anlage",
+        "description": "Temperaturfühler, Leistungsmesser, Pumpen und Ventil deiner Anlage. Felder, die du nicht hast, leer lassen.",
+        "data": {
+          "puffer_oben": "Puffer oben",
+          "puffer_unten": "Puffer unten",
+          "wasser1": "Wasser Miner 1",
+          "wasser2": "Wasser Miner 2",
+          "leistung": "Miner-Leistung (gemessen)",
+          "pv": "PV-Überschuss (W, positiv = Überschuss)",
+          "kuehlpumpe": "Kühlerpumpe",
+          "zirkpumpe": "Zirkulationspumpe",
+          "ventil": "Dreiwegeventil (zu = Puffer im System)"
+        }
+      },
+      "miner": {
+        "title": "Miner (hass-miner)",
+        "description": "Entitäten aus hass-miner. Die Vorschläge sind geraten – bitte mit deiner Entitätenliste abgleichen.",
+        "data": {
+          "miner_switch": "Miner an/aus",
+          "power_limit": "Leistungsziel (Power Limit)",
+          "hashrate": "Hashrate",
+          "expected_hashrate": "Soll-Hashrate",
+          "efficiency": "Effizienz",
+          "avg_temp": "Ø Temperatur",
+          "fluid_temp": "Kühlmittel laut Miner",
+          "board1_temp": "Board 1 Temperatur",
+          "board2_temp": "Board 2 Temperatur",
+          "board3_temp": "Board 3 Temperatur",
+          "board1_hash": "Board 1 Hashrate",
+          "board2_hash": "Board 2 Hashrate",
+          "board3_hash": "Board 3 Hashrate",
+          "chips": "Aktive Chips",
+          "pool": "Pool",
+          "accepted": "Shares angenommen",
+          "rejected": "Shares abgelehnt",
+          "uptime": "Laufzeit"
+        }
+      },
+      "steuerung": {
+        "title": "Steuerung (Paket s21_heizung.yaml)",
+        "description": "Helfer aus dem Paket s21_heizung.yaml (Regelung und Einstellungen).",
+        "data": {
+          "regler": "Regler aktiv",
+          "modus": "Modus",
+          "status": "Status",
+          "heizbedarf": "Heizbedarf",
+          "min_watt": "Mindestleistung",
+          "max_watt": "Maximalleistung",
+          "puffer_aus": "Aus bei Puffer unten",
+          "puffer_ein": "Ein bei Puffer unten",
+          "vorrang_unter": "Wärmevorrang unter (Puffer oben)",
+          "vorrang_watt": "Leistung bei Wärmevorrang",
+          "wasser_max": "Notaus Wassertemperatur",
+          "standardwerte": "Skript Standardwerte"
+        }
+      }
+    }
+  }
+}
