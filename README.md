@@ -6,7 +6,7 @@ Eigene Vollbild-Seite in der Home-Assistant-Seitenleiste für eine Heizung mit e
 
 **🔥 Übersicht**
 - Anlagenschema mit PV, Miner, Kühlkreis und Puffer. Im Kühlerbetrieb zeigt es den Notkühler.
-- Leistungsring, Schalter für Automatik und Miner, Betriebsart **Puffer / Kühler** (für von Hand umgestellte Hähne), drei Regel-Modi
+- Leistungsring, Schalter für Automatik und Miner, Betriebsart **Puffer / Kühler** (für von Hand umgestellte Hähne; die Integration stellt dafür `select.s21_heizung_betriebsart` bereit), drei Regel-Modi
 - Wärme in den Puffer: gemessen oder geschätzt, Puffer netto, „voll in …“, gespeicherte kWh
 - Bilanz für heute, Monat (mit Kalender) und 12 Monate, PV-Prognose, Miner-Gesundheit mit Wartungszähler, Zeitleiste
 - Verläufe über 24 h, 7 Tage oder 30 Tage

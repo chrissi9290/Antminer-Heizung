@@ -1,7 +1,7 @@
 """Konstanten für die S21-Heizung-Integration."""
 
 DOMAIN = "s21_heizung"
-VERSION = "0.7.0"
+VERSION = "0.8.1"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -76,7 +76,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
     "steuerung": [
         ("regler", "input_boolean.s21_regler_aktiv", ["input_boolean"], "Regler aktiv", "Controller active"),
         ("modus", "input_select.s21_modus", ["input_select"], "Modus", "Mode"),
-        ("betriebsart", "input_select.s21_betriebsart", ["input_select"], "Betriebsart Puffer/Kühler", "Operating mode"),
+        ("betriebsart", "select.s21_heizung_betriebsart", ["select", "input_select"], "Betriebsart Puffer/Kühler (von der Integration)", "Operating mode"),
         ("prognose_schwelle", "input_number.s21_prognose_schwelle", ["input_number"], "Wärmevorrang aussetzen ab Prognose", "Suspend heat priority from forecast"),
         ("status", "input_text.s21_status", ["input_text"], "Status", "Status"),
         ("heizbedarf", "binary_sensor.s21_heizbedarf", ["binary_sensor"], "Heizbedarf", "Heat demand"),
@@ -146,3 +146,6 @@ SETTINGS_TEXT = {"notify_dienst"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
+BETRIEBSART_ENTITY_ID = "select.s21_heizung_betriebsart"
+BETRIEBSART_OPTIONS = ["Puffer", "Kühler"]
+OLD_BETRIEBSART_IDS = ["input_select.s21_betriebsart"]

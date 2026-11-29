@@ -29,7 +29,8 @@
 #     mindestens die Vorrang-Leistung (dann auch mit Netzstrom).
 #   - Modus "Nur Wärme": volle Leistung bis Puffer voll, egal woher der Strom kommt.
 #   - Leistungsänderung alle 10 Minuten; Sicherheitsabschaltungen sofort.
-#   - Betriebsart "Kühler" (Hähne von Hand umgestellt): Puffer wird ignoriert,
+#   - Betriebsart "Kühler" (Hähne von Hand umgestellt, Schalter auf der Seite bzw.
+#     select.s21_heizung_betriebsart von der Integration): Puffer wird ignoriert,
 #     Miner läuft nur mit PV-Überschuss, Abwärme geht in den Notkühler.
 #   - PV-Prognose (optional, z. B. Forecast.Solar): Ist für heute noch mindestens
 #     "Prognose-Schwelle" kWh zu erwarten, wird der Wärmevorrang mit Netzstrom ausgesetzt.
@@ -50,13 +51,6 @@ input_select:
       - Nur PV-Überschuss
       - PV + Wärmevorrang
       - Nur Wärme
-
-  s21_betriebsart:
-    name: S21 Betriebsart
-    icon: mdi:valve
-    options:
-      - Puffer
-      - Kühler
 
 input_number:
   s21_min_watt:
@@ -189,7 +183,7 @@ automation:
       - trigger: state
         entity_id: input_select.s21_modus
       - trigger: state
-        entity_id: input_select.s21_betriebsart
+        entity_id: select.s21_heizung_betriebsart
       - trigger: state
         entity_id: binary_sensor.s21_heizbedarf
         to: ["on", "off"]
@@ -214,7 +208,7 @@ automation:
       vor_w: "{{ states('input_number.s21_vorrang_watt') | float(2000) }}"
       wmax: "{{ states('input_number.s21_wasser_max') | float(68) }}"
       modus: "{{ states('input_select.s21_modus') }}"
-      kuehler: "{{ is_state('input_select.s21_betriebsart', 'Kühler') }}"
+      kuehler: "{{ is_state('select.s21_heizung_betriebsart', 'Kühler') }}"
       prognose: "{{ states('sensor.energy_production_today_remaining') }}"
       schwelle: "{{ states('input_number.s21_prognose_schwelle') | float(0) }}"
       bedarf: "{{ is_state('binary_sensor.s21_heizbedarf', 'on') }}"

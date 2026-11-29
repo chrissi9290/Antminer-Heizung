@@ -17,8 +17,10 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
 from .const import (
+    BETRIEBSART_ENTITY_ID,
     DOMAIN,
     GROUPS,
+    OLD_BETRIEBSART_IDS,
     OLD_PV_TEMPLATE_IDS,
     PANEL_COMPONENT,
     PANEL_ICON,
@@ -36,7 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 
 ROLE_KEYS = {key for roles in GROUPS.values() for key, *_ in roles}
 SETTINGS_KEY = "_settings"
-PLATFORMS = ["sensor"]
+PLATFORMS = ["sensor", "select"]
 OFF_STATES = ("unavailable", "unknown")
 
 
@@ -58,6 +60,9 @@ def _entities(entry: ConfigEntry) -> dict[str, str]:
         # Bisher war hier der Roh-Sensor eingetragen -> als Netzsensor übernehmen
         merged["netz"] = pv
         merged["pv"] = PV_SENSOR_ENTITY_ID
+    # Umstellung ab 0.8: Betriebsart kommt vom eigenen Auswahl-Schalter der Integration.
+    if merged.get("betriebsart") in OLD_BETRIEBSART_IDS:
+        merged["betriebsart"] = BETRIEBSART_ENTITY_ID
     return {k: v for k, v in merged.items() if v}
 
 

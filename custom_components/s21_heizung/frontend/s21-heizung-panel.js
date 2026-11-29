@@ -2,7 +2,7 @@
  * S21 Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "0.7.0";
+const PANEL_VERSION = "0.8.1";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -455,16 +455,16 @@ class S21HeizungPanel extends HTMLElement {
     this.$("betrieb").querySelectorAll("button").forEach((b) =>
       b.addEventListener("click", () => {
         const id = this.id("betriebsart");
-        if (!id) return alert("Betriebsart ist nicht zugeordnet.\n\n⚙️ Einstellungen → Sensoren zuordnen → Steuerung → „Betriebsart Puffer/Kühler“: input_select.s21_betriebsart eintragen und speichern.");
+        if (!id) return alert("Betriebsart ist nicht zugeordnet.\n\n⚙️ Einstellungen → Sensoren zuordnen → Steuerung → „Betriebsart Puffer/Kühler“: select.s21_heizung_betriebsart eintragen und speichern.");
         if (!this._hass.states[id])
-          return alert(`${id} gibt es in Home Assistant noch nicht.\n\nBitte die aktuelle s21_heizung.yaml nach /config/packages/ kopieren und Home Assistant neu starten.`);
+          return alert(`${id} gibt es in Home Assistant noch nicht.\n\nBitte die Integration aktualisieren (HACS) und Home Assistant neu starten.`);
         const cur = this.st("betriebsart") && this.st("betriebsart").state;
         const target = b.dataset.betrieb;
         if (cur === target) return;
         const frage = target === "Kühler"
           ? "Hähne auf KÜHLER umgestellt?\n\nDer Puffer wird dann nicht mehr beheizt, der Miner läuft nur noch mit PV-Überschuss."
           : "Hähne auf PUFFER umgestellt?\n\nDer Miner heizt dann wieder den Puffer.";
-        if (confirm(frage)) this.call("input_select", "select_option", { entity_id: id, option: target });
+        if (confirm(frage)) this.call(id.split(".")[0], "select_option", { entity_id: id, option: target });
       })
     );
     this.$("wartung-btn").addEventListener("click", () => {
@@ -1796,6 +1796,16 @@ class S21HeizungPanel extends HTMLElement {
       g.classList.toggle("dim", !!dim);
     };
     circ("kamin", kaminSel && kaminAktiv, !kaminDa);
+    // Direkter Heizkreis ohne Ölheizung
+    const vlT = Number.isFinite(oVL) ? oVL : p1o;
+    root.querySelector("#a-uwp").classList.toggle("spin", zirk === true);
+    this._set("a-uwp-st", zirk === null ? "" : zirk ? "an" : "aus");
+    this._set("a-d-vl-t", Number.isFinite(vlT) ? `${fmt(vlT, 1)} °C` : "");
+    this._set("a-d-rl-t", Number.isFinite(oRL) ? `${fmt(oRL, 1)} °C` : "");
+    root.querySelector("#a-d-vl").style.stroke = tempColor(vlT);
+    root.querySelector("#a-d-rl").style.stroke = tempColor(oRL);
+    circ("direkt-vl", !oelSel && zirk === true);
+    circ("direkt-rl", !oelSel && zirk === true);
     circ("miner", minerOn && this.on("kuehlpumpe") && !kuehler, kuehler);
     circ("heiz", zirk === true);
     circ("v-puffer", zirk === true && drin === true, drin === false);
@@ -1812,6 +1822,7 @@ class S21HeizungPanel extends HTMLElement {
       kaminSel && tile("🔥", "Kamin", !kaminDa ? "–" : kaminAktiv ? "liefert" : "aus", Number.isFinite(kH) && Number.isFinite(kK) ? `${fmt(kH, 1)} → ${fmt(kK, 1)} °C` : kaminDa ? "" : "unter ⚙ zuordnen", kaminAktiv),
       tile("⛏️", "Miner", minerOn ? (heat ? `${fmt(heat.kw, 1)} kW` : `${fmt(leistung)} W`) : "aus", kuehler ? "Kühlerbetrieb – keine Wärme" : minerOn ? "heizt Puffer 2" : "", minerOn && !kuehler),
       oelSel && tile("🛢️", "Öl", brenner === true ? "Brenner an" : brenner === false ? "Brenner aus" : drin === true ? "Reserve" : drin === false ? "regulär" : "–", [Number.isFinite(oW) ? `${fmt(oW)} W` : "", drin === true ? "Heizkreis aus dem Puffer" : drin === false ? "Puffer getrennt" : ""].filter(Boolean).join(" · "), brenner === true),
+      !oelSel && tile("🔄", "Heizkreis", zirk === null ? "–" : zirk ? "Pumpe an" : "Pumpe aus", [Number.isFinite(vlT) ? `Vorlauf ${fmt(vlT, 1)} °C` : "", Number.isFinite(oRL) ? `Rücklauf ${fmt(oRL, 1)} °C` : ""].filter(Boolean).join(" · ") || "direkt aus dem Puffer", zirk === true),
       tile("🔋", "Puffer gesamt", Number.isFinite(stored) ? `${fmt(stored, 1)} kWh` : "–", hasP1 ? `${fmt(V)} l, über 20 °C` : `${fmt(V)} l, Puffer 1 geschätzt`, false),
     ].filter(Boolean);
     const tilesHtml = tiles.join("");
@@ -2515,17 +2526,17 @@ const TEMPLATE = `
           <path id="a-m-cold" d="M300,395 H210" class="pipe"/><path d="M300,395 H210" class="flowline"/>
         </g>
         <path d="M410,90 H450 M410,390 H450" class="pipe thin"/>
-        <g class="circ" data-circ="puffer-oel">
+        <g class="circ oel-part" data-circ="puffer-oel">
           <path id="a-p-oel" d="M560,75 H640" class="pipe"/><path d="M560,75 H640" class="flowline"/>
         </g>
-        <g class="circ" data-circ="heiz">
+        <g class="circ oel-part" data-circ="heiz">
           <path id="a-oel-rad" d="M780,90 H845 V120" class="pipe"/><path d="M780,90 H845 V120" class="flowline"/>
           <path id="a-rad-v" d="M845,330 V380 H710 V345" class="pipe"/><path d="M845,330 V380 H710 V345" class="flowline"/>
         </g>
-        <g class="circ" data-circ="v-puffer">
+        <g class="circ oel-part" data-circ="v-puffer">
           <path id="a-v-p" d="M695,330 H600 V400 H560" class="pipe"/><path d="M695,330 H600 V400 H560" class="flowline"/>
         </g>
-        <g class="circ" data-circ="v-oel">
+        <g class="circ oel-part" data-circ="v-oel">
           <path id="a-v-oel" d="M710,315 V160" class="pipe"/><path d="M710,315 V160" class="flowline"/>
         </g>
         <!-- Kamin -->
@@ -2567,18 +2578,27 @@ const TEMPLATE = `
           <text x="656" y="104" class="lbl-big" data-k="a-o-st">–</text>
           <text x="656" y="134" class="lbl dim" data-k="a-o-sub"></text>
         </g>
-        <text x="600" y="66" text-anchor="middle" class="lbl small" data-k="a-o-vl"></text>
+        <text x="600" y="66" text-anchor="middle" class="lbl small oel-part" data-k="a-o-vl"></text>
         <!-- Heizkörper -->
         <g id="a-rad" class="dev">
           <rect x="800" y="120" width="90" height="210" rx="14" class="box"/>
           ${Array.from({ length: 6 }, (_, i) => `<rect x="${812 + i * 12}" y="140" width="7" height="170" rx="3" class="rib"/>`).join("")}
           <text x="845" y="350" text-anchor="middle" class="lbl small dim">Heizkörper</text>
         </g>
-        <g id="a-zirk" transform="translate(812,90)"><circle r="13" class="pump-body"/><g class="impeller"><path d="M0,-9 L2.5,0 L0,9 L-2.5,0Z M-9,0 L0,2.5 L9,0 L0,-2.5Z"/></g></g>
-        <text x="845" y="400" text-anchor="middle" class="lbl small" data-k="a-o-rl"></text>
+        <g id="a-zirk" class="oel-part" transform="translate(812,90)"><circle r="13" class="pump-body"/><g class="impeller"><path d="M0,-9 L2.5,0 L0,9 L-2.5,0Z M-9,0 L0,2.5 L9,0 L0,-2.5Z"/></g></g>
+        <text x="845" y="400" text-anchor="middle" class="lbl small oel-part" data-k="a-o-rl"></text>
         <!-- Ventil -->
-        <g id="a-ventil" transform="translate(710,330)"><path d="M-14,-10 L0,0 L-14,10Z M14,-10 L0,0 L14,10Z M-10,-14 L0,0 L10,-14Z" class="valve"/><circle r="4" class="valve-c"/></g>
-        <text x="710" y="300" text-anchor="end" class="lbl small" data-k="a-v-txt" transform="translate(-14,0)"></text>
+        <g id="a-ventil" class="oel-part" transform="translate(710,330)"><path d="M-14,-10 L0,0 L-14,10Z M14,-10 L0,0 L14,10Z M-10,-14 L0,0 L10,-14Z" class="valve"/><circle r="4" class="valve-c"/></g>
+        <text x="710" y="300" text-anchor="end" class="lbl small oel-part" data-k="a-v-txt" transform="translate(-14,0)"></text>
+        <!-- Ohne Ölheizung: Puffer -> Umwälzpumpe -> Heizkörper -> Puffer -->
+        <g class="noel-part">
+          <g class="circ" data-circ="direkt-vl"><path id="a-d-vl" d="M560,75 H845 V120" class="pipe"/><path d="M560,75 H845 V120" class="flowline"/></g>
+          <g class="circ" data-circ="direkt-rl"><path id="a-d-rl" d="M845,330 V400 H560" class="pipe"/><path d="M845,330 V400 H560" class="flowline"/></g>
+          <g id="a-uwp" transform="translate(700,75)"><circle r="18" class="pump-body"/><g class="impeller"><path d="M0,-12 L3,0 L0,12 L-3,0Z M-12,0 L0,3 L12,0 L0,-3Z"/></g></g>
+          <text x="700" y="118" text-anchor="middle" class="lbl small">Umwälzpumpe <tspan data-k="a-uwp-st"></tspan></text>
+          <text x="615" y="62" text-anchor="middle" class="lbl small" data-k="a-d-vl-t"></text>
+          <text x="700" y="422" text-anchor="middle" class="lbl small" data-k="a-d-rl-t"></text>
+        </g>
         <text x="880" y="30" text-anchor="end" class="lbl" data-k="a-aussen"></text>
       </svg>
     </section>
@@ -3037,7 +3057,10 @@ svg.kuehler.flow .cfan-blade { animation: spin .8s linear infinite; }
 .pr-bar div.neg { background: var(--s21-ok); }
 
 .anlage-svg.no-kamin .kamin-part { display: none; }
-.anlage-svg.no-oel .oel-part { opacity: .25; }
+.anlage-svg.no-oel .oel-part { display: none; }
+.anlage-svg:not(.no-oel) .noel-part { display: none; }
+g.spin > .impeller { animation: spin .9s linear infinite; }
+g.spin > .pump-body { stroke: #4a90e2; }
 .sel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sel-row button { border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--secondary-text-color); padding: 7px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: line-through; opacity: .7; }
 .sel-row button.on { border-color: var(--s21-orange); color: var(--primary-text-color); text-decoration: none; opacity: 1; box-shadow: 0 0 0 1px var(--s21-orange) inset; }
