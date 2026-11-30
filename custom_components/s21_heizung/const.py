@@ -1,7 +1,7 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.4.2"
+VERSION = "1.4.4"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -22,7 +22,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("netz", "", ["sensor"], "Netz-/PV-Sensor (Rohwert in W oder kW)", "Grid/PV sensor (raw, W or kW)"),
         ("pv", "sensor.s21_heizung_pv_ueberschuss", ["sensor"], "PV-Überschuss (positiv, von der Integration berechnet)", "PV surplus (positive, computed)"),
         ("durchfluss", "", ["sensor"], "Durchfluss Miner-Kreis (optional, l/min oder l/h)", "Flow miner loop (optional)"),
-        ("kuehlpumpe", "switch.shelly1pm_e89f6d866c0e", ["switch"], "Kühlerpumpe", "Cooler pump"),
+        ("kuehlpumpe", "switch.shelly1pm_e89f6d866c0e", ["switch"], "Umwälzpumpe Miner (läuft im Pufferbetrieb)", "Cooler pump"),
     ],
     "heizung": [
         ("puffer1_oben", "", ["sensor"], "Puffer 1 oben (optional)", "Buffer 1 top (optional)"),
@@ -93,7 +93,8 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("ww_ventil", "", ["switch", "input_boolean"], "Warmwasser Ladeventil / -pumpe (Miner → Warmwasser)", "Hot water charging valve/pump"),
     ],
     "pumpen": [
-        ("pumpe2", "switch.shellyplugmg3_70af09e48ebc", ["switch", "input_boolean"], "2. Umwälzpumpe (startet mit dem Miner)", "2nd circulation pump"),
+        ("pumpe2", "switch.shellyplugmg3_70af09e48ebc", ["switch", "input_boolean"], "Pumpe Wärmetauscher → Puffer (läuft im Pufferbetrieb)", "Heat exchanger pump to buffer"),
+        ("pumpe_kuehler", "", ["switch", "input_boolean"], "Umwälzpumpe Notkühler (läuft im Kühlerbetrieb, statt der beiden anderen)", "Emergency cooler pump"),
         ("wetter", "", ["weather"], "Wetter (für Vorheizen)", "Weather (for pre-heating)"),
     ],
     "steuerung": [
@@ -189,8 +190,8 @@ SETTINGS: dict[str, float | str] = {
     "push_erfolge": 1.0,  # Push bei neuen Erfolgen
     # Regelung und Ablauf
     "regel_intervall_min": 10.0,  # Minuten zwischen Leistungsänderungen (Automatik)
-    "pumpe2_mit": 1.0,  # 2. Umwälzpumpe mit dem Miner starten
-    "pumpe2_aus": 1.0,  # 2. Umwälzpumpe nach dem Miner wieder ausschalten
+    "pumpe2_mit": 1.0,  # Wärmetauscher-Pumpe im Pufferbetrieb mit dem Miner starten
+    "pumpe2_aus": 1.0,  # Wärmetauscher-Pumpe nach dem Nachlauf wieder ausschalten
     "pumpen_gleichzeitig": 1.0,  # beide Pumpen gleichzeitig (sonst nacheinander)
     "pumpen_abstand_s": 10.0,  # s zwischen den Pumpen, wenn nacheinander
     "pumpen_vorlauf_s": 30.0,  # s Pumpen laufen, bevor der Miner startet

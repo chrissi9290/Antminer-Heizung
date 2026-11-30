@@ -210,7 +210,46 @@ class PyasicClient:
         except Exception as err:  # noqa: BLE001
             self.miner = None
             raise BraiinsError(f"Miner {self.ip} antwortet nicht ({err})") from err
-        return umsetzen(auswerten(d), m)
+        res = umsetzen(auswerten(d), m)
+        boards = res.get("boards") or []
+        if boards and any(b.get("freq") is None or b.get("volt") is None for b in boards):
+            await self._board_extra(m, boards)
+        return res
+
+    async def _board_extra(self, m: Any, boards: list[dict[str, Any]]) -> None:
+        """Frequenz und Spannung je Board nachladen, wenn pyasic sie nicht liefert (Braiins OS)."""
+        web = getattr(m, "web", None)
+        fn = getattr(web, "get_hashboards", None)
+        if fn is None:
+            return
+        try:
+            raw = await asyncio.wait_for(fn(), timeout=10)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Antminer Heizung: Board-Details von %s nicht lesbar: %s", self.ip, err)
+            return
+        liste = raw.get("hashboards") if isinstance(raw, dict) else raw
+        if not isinstance(liste, list):
+            return
+
+        def tief(d: Any, namen: tuple[str, ...], feld: str) -> float | None:
+            for n in namen:
+                v = d.get(n) if isinstance(d, dict) else None
+                if isinstance(v, dict):
+                    v = v.get(feld)
+                val = _num(v)
+                if val is not None:
+                    return val
+            return None
+
+        for i, b in enumerate(liste):
+            if not isinstance(b, dict) or i >= len(boards):
+                continue
+            f = tief(b, ("current_frequency", "currentFrequency", "frequency"), "hertz")
+            v = tief(b, ("current_voltage", "currentVoltage", "voltage"), "volt")
+            if f is not None and boards[i].get("freq") is None:
+                boards[i]["freq"] = round(f / 1e6, 1) if f > 1e5 else round(f, 1)
+            if v is not None and boards[i].get("volt") is None:
+                boards[i]["volt"] = round(v, 2)
 
     async def _cmd(self, name: str, *args: Any) -> None:
         from .braiins import BraiinsError

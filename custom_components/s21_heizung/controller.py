@@ -189,6 +189,7 @@ class Controller:
         self._last_weather = 0.0
         self._last_suggest_check = 0.0
         self._pv_high_since: float | None = None
+        self._mode_changed_at = 0.0
         self._last_suggest: dict[str, float] = {}
         self.netzwerk = Netzwerk(hass)
         self.ertrag: dict[str, Any] = {}
@@ -390,11 +391,37 @@ class Controller:
         if eid:
             await self.call(eid.split(".")[0], "turn_on" if on else "turn_off", eid)
 
+    def kuehler_pumpe(self) -> bool:
+        """Kühlerbetrieb mit eigener Notkühler-Pumpe?"""
+        return self.kuehler() and bool(self.ent("pumpe_kuehler"))
+
+    def main_pump(self) -> str:
+        """Die Pumpe, ohne die der Miner nicht laufen darf."""
+        return "pumpe_kuehler" if self.kuehler_pumpe() else "kuehlpumpe"
+
     def pumps(self) -> list[str]:
+        """Pumpen der aktuellen Betriebsart: Puffer = Miner- + Wärmetauscher-Pumpe, Kühler = Notkühler-Pumpe."""
+        if self.kuehler_pumpe():
+            return ["pumpe_kuehler"]
         roles = ["kuehlpumpe"]
         if self.cfg("pumpe2_mit") and self.ent("pumpe2") and self.ent("pumpe2") != self.ent("kuehlpumpe"):
             roles.append("pumpe2")
         return roles
+
+    def other_pumps(self) -> list[str]:
+        """Pumpen der anderen Betriebsart – sollen aus sein."""
+        alle = ["kuehlpumpe", "pumpe2", "pumpe_kuehler"] if self.ent("pumpe_kuehler") else []
+        aktiv = {self.ent(p) for p in self.pumps()}
+        return [p for p in alle if self.ent(p) and self.ent(p) not in aktiv and not (p == "pumpe2" and not self.cfg("pumpe2_aus"))]
+
+    async def pumpen_umschalten(self) -> None:
+        """Betriebsart gewechselt: erst die neuen Pumpen an, dann die alten aus."""
+        for p in self.pumps():
+            await self.switch(p, True)
+        await asyncio.sleep(3)
+        for p in self.other_pumps():
+            await self.switch(p, False)
+        self._pump_bad_since = None
 
     # ---------------------------------------------------------------- Ablauf Start / Stopp
     def run(self, coro: Any) -> None:
@@ -409,6 +436,8 @@ class Controller:
             self.ziel = watt
             self.publish()
             pumps = self.pumps()
+            for p in self.other_pumps():
+                await self.switch(p, False)
             if self.cfg("pumpen_gleichzeitig"):
                 await asyncio.gather(*(self.switch(p, True) for p in pumps))
             else:
@@ -417,8 +446,8 @@ class Controller:
                         await asyncio.sleep(float(self.cfg("pumpen_abstand_s") or 0))
                     await self.switch(p, True)
             await asyncio.sleep(float(self.cfg("pumpen_vorlauf_s") or 0))
-            if self.s("kuehlpumpe") != "on":
-                await self.trip("Kühlerpumpe startet nicht")
+            if self.s(self.main_pump()) != "on":
+                await self.trip("Notkühler-Pumpe startet nicht" if self.main_pump() == "pumpe_kuehler" else "Kühlerpumpe startet nicht")
                 return
             self.phase = "laeuft"
             await self.apply_plan(watt, stagger=True)
@@ -438,8 +467,9 @@ class Controller:
             if self.running():
                 return
             await self.switch("kuehlpumpe", False)
-            if "pumpe2" in self.pumps() and self.cfg("pumpe2_aus"):
+            if self.ent("pumpe2") and self.cfg("pumpe2_aus"):
                 await self.switch("pumpe2", False)
+            await self.switch("pumpe_kuehler", False)
             self.phase = "aus"
         except asyncio.CancelledError:
             raise
@@ -517,6 +547,9 @@ class Controller:
 
     async def mode_changed(self) -> None:
         self.next_auto = 0
+        self._mode_changed_at = time.monotonic()
+        if self.phase in ("laeuft", "vorlauf", "nachlauf", "notaus"):
+            await self.pumpen_umschalten()
         if self.mode() == "Automatik":
             await self.auto()
         self.publish()
@@ -530,7 +563,8 @@ class Controller:
             self.test.abbrechen(f"Notaus: {reason}")
         first = self.notaus != reason or self.phase != "notaus"
         await self.all_miners_off()
-        await self.switch("kuehlpumpe", True)
+        for p in self.pumps():
+            await self.switch(p, True)
         self.phase = "notaus"
         self.ziel = 0
         if first:
@@ -556,11 +590,14 @@ class Controller:
                 return
         else:
             self._sensor_bad_since = None
-        pump = self.s("kuehlpumpe")
+        mp = self.main_pump()
+        name = "Notkühler-Pumpe" if mp == "pumpe_kuehler" else "Kühlerpumpe"
+        pump = self.s(mp)
         if running and self.phase != "vorlauf" and pump != "on":
             self._pump_bad_since = self._pump_bad_since or now
-            if now - self._pump_bad_since >= 5 or pump in OFF or pump is None:
-                await self.trip("Kühlerpumpe aus, obwohl der Miner läuft" if pump == "off" else "Kühlerpumpe nicht erreichbar")
+            frist = 15 if now - self._mode_changed_at < 30 else 5
+            if now - self._pump_bad_since >= frist or pump in OFF or pump is None:
+                await self.trip(f"{name} aus, obwohl der Miner läuft" if pump == "off" else f"{name} nicht erreichbar")
                 return
         else:
             self._pump_bad_since = None

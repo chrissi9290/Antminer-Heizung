@@ -184,6 +184,12 @@ Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne K
 
 ## Änderungen
 
+**1.4.4**
+- Pumpen je Betriebsart: im Pufferbetrieb laufen Miner-Pumpe und Wärmetauscher-Pumpe, im Kühlerbetrieb nur die Notkühler-Pumpe. Beim Umschalten wechselt die Integration die Pumpen selbst (erst die neue an, dann die alten aus); Notaus und Pumpenüberwachung prüfen immer die Pumpe der aktiven Betriebsart
+
+**1.4.3**
+- Direktverbindung: Frequenz und Spannung je Hashboard werden bei Braiins OS zusätzlich direkt vom Miner gelesen
+
 **1.4.2**
 - Sensoren automatisch suchen: Beim Öffnen der Zuordnung schlägt die Seite passende Sensoren für leere Felder vor (Puffer, Wasser, Netz, Kamin/Resol, Ölheizung, Ventil, Pumpen, Außentemperatur, Wetter, PV-Prognose, Hausspeicher, Warmwasser, hass-miner). Vorschläge sind orange markiert und werden erst mit „Speichern“ übernommen
 

@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.4.2";
+const PANEL_VERSION = "1.4.4";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -95,7 +95,8 @@ const AUTO_RULES = {
   leistung: { must: [["miner", "s21", "antminer", "zyber", "mining"]], plus: ["leistung", "power", "watt"], units: ["W", "kW"], not: ["limit", "ziel", "target", "s21_heizung_miner_leistung", "s21_heizung_pv"] },
   netz: { must: [["netz", "grid", "bezug", "einspeis", "zaehler", "meter", "hausanschluss", "consumption", "import", "export"]], plus: ["leistung", "power", "aktuell", "total"], units: ["W", "kW"], not: ["miner", "s21", "pv_", "solar", "produktion", "production", "batter", "akku", "s21_heizung"] },
   durchfluss: { must: [["durchfluss", "flow", "volumenstrom"]], units: ["L/min", "l/min", "L/h", "l/h", "m³/h"] },
-  kuehlpumpe: { must: [["pumpe", "pump"], ["kuehl", "miner", "s21", "cooling", "hydro"]], domains: ["switch"] },
+  kuehlpumpe: { must: [["pumpe", "pump"], ["kuehl", "miner", "s21", "cooling", "hydro"]], domains: ["switch"], not: ["notkuehl", "waermetauscher", "lian"] },
+  pumpe_kuehler: { must: [["notkuehl", "kuehler_pumpe", "radiator", "lian", "aussenkuehl", "trockenkuehl"]], domains: ["switch"] },
   kamin_temp: { must: [["kamin", "ofen", "holz", "kessel", "resol", "vbus", "deltatherm", "fk"], ["kessel", "temp", "temperatur", "sensor_1", "s1"]], plus: ["kessel"], units: T_C, not: ["ruecklauf", "vorlauf", "puffer"] },
   kamin_heiss: { must: [["kamin", "ofen", "holz", "resol", "vbus"], ["heiss", "hot", "ruecklauf", "zum_puffer"]], units: T_C },
   kamin_kalt: { must: [["kamin", "ofen", "holz", "resol", "vbus"], ["kalt", "cold", "vorlauf", "vom_puffer"]], units: T_C },
@@ -107,7 +108,7 @@ const AUTO_RULES = {
   oel_brenner: { must: [["brenner", "burner"]], domains: ["binary_sensor", "switch"] },
   ventil: { must: [["ventil", "valve", "dreiwege", "3wege", "3_wege", "mischer"]], domains: ["cover", "switch"], not: ["warmwasser", "ww_"] },
   zirkpumpe: { must: [["zirk", "umwaelz", "heizkreis", "circulation", "heizungspumpe"]], domains: ["switch"] },
-  pumpe2: { must: [["zirk", "umwaelz", "pumpe2", "pumpe_2", "circulation", "heizkreis"]], domains: ["switch"] },
+  pumpe2: { must: [["waermetauscher", "tauscher", "wt_pumpe", "pumpe2", "pumpe_2", "puffer_pumpe", "pufferpumpe", "ladepumpe"]], domains: ["switch"] },
   aussentemp: { must: [["aussen", "outdoor", "outside", "draussen", "aussentemperatur"]], units: T_C, alsoWeather: true },
   pv_prognose_rest: { must: [["remaining", "rest", "verbleibend", "noch"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
   pv_prognose_morgen: { must: [["tomorrow", "morgen"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
@@ -152,8 +153,8 @@ const SETTINGS_FIELDS = [
   ["Regelung & Pumpen-Ablauf", "regel_intervall_min", "Leistung anpassen alle (Automatik)", "min", 1],
   ["Regelung & Pumpen-Ablauf", "pumpen_vorlauf_s", "Pumpen laufen vor dem Miner-Start", "s", 5],
   ["Regelung & Pumpen-Ablauf", "pumpen_nachlauf_s", "Pumpen laufen nach dem Stopp nach", "s", 10],
-  ["Regelung & Pumpen-Ablauf", "pumpe2_mit", "2. Umwälzpumpe mit dem Miner starten", "", 1, "bool"],
-  ["Regelung & Pumpen-Ablauf", "pumpe2_aus", "2. Umwälzpumpe nach dem Nachlauf ausschalten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpe2_mit", "Wärmetauscher-Pumpe im Pufferbetrieb mit dem Miner starten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpe2_aus", "Wärmetauscher-Pumpe nach dem Nachlauf ausschalten", "", 1, "bool"],
   ["Regelung & Pumpen-Ablauf", "pumpen_gleichzeitig", "Beide Pumpen gleichzeitig starten", "", 1, "bool"],
   ["Regelung & Pumpen-Ablauf", "pumpen_abstand_s", "Abstand zwischen den Pumpen (wenn nacheinander)", "s", 1],
   ["Warmwasser", "ww_aktiv", "Warmwasser-Vorrang aktiv", "", 1, "bool"],
@@ -677,6 +678,10 @@ class S21HeizungPanel extends HTMLElement {
     if (role === "leistung" && this._minerN() > 1) return "sensor.s21_heizung_miner_leistung";
     return this._cfg[role];
   }
+  _mainPump() {
+    const k = this.st("betriebsart");
+    return k && k.state === "Kühler" && this.id("pumpe_kuehler") ? "pumpe_kuehler" : "kuehlpumpe";
+  }
   _minerN() {
     return Math.max(1, Math.min(4, Math.round(Number(this._settings && this._settings.miner_anzahl) || 1)));
   }
@@ -983,7 +988,8 @@ class S21HeizungPanel extends HTMLElement {
     const aus = Number.isFinite(this.num("puffer_aus")) ? this.num("puffer_aus") : 58;
     const minerOn = this.on("miner_switch") || leistung > 200;
     this._set("s-mlbl", this._minerN() > 1 ? `${this._minerN()} ANTMINER` : "ANTMINER");
-    const pumpOn = this.on("kuehlpumpe");
+    const mp = this._mainPump();
+    const pumpOn = this.on(mp);
     const steuerung = this.st("steuerung") ? this.st("steuerung").state : "";
     const autoOn = steuerung === "Automatik";
     const sa = (this.st("status") && this.st("status").attributes) || {};
@@ -1013,7 +1019,7 @@ class S21HeizungPanel extends HTMLElement {
     /* Alarme */
     const alarms = [];
     if (status.includes("NOTAUS")) alarms.push(status);
-    if (this.id("kuehlpumpe") && !this.avail("kuehlpumpe") && leistung > 200)
+    if (this.id(mp) && !this.avail(mp) && leistung > 200)
       alarms.push("Kühlerpumpe nicht erreichbar, obwohl der Miner Strom zieht – sofort prüfen!");
     if (Number.isFinite(heiss) && Number.isFinite(this.num("wasser_max")) && heiss >= this.num("wasser_max") - 3)
       alarms.push(`Wasser ${fmt(heiss, 1)} °C – nahe an der Notaus-Grenze (${fmt(this.num("wasser_max"))} °C)`);
@@ -1043,10 +1049,10 @@ class S21HeizungPanel extends HTMLElement {
       b.classList.toggle("sel", !!this.st("betriebsart") && b.dataset.betrieb === this.st("betriebsart").state)
     );
     root.querySelector("#pump").classList.toggle("spin", pumpOn);
-    root.querySelector("#pump").classList.toggle("dead", !!this.id("kuehlpumpe") && !this.avail("kuehlpumpe"));
+    root.querySelector("#pump").classList.toggle("dead", !!this.id(mp) && !this.avail(mp));
     root.querySelector("#miner-box").classList.toggle("active", minerOn);
     root.querySelector("#sun").classList.toggle("bright", pv > 300);
-    this._set("s-pumpe", !this.id("kuehlpumpe") ? "" : !this.avail("kuehlpumpe") ? "offline" : pumpOn ? "an" : "aus");
+    this._set("s-pumpe", !this.id(mp) ? "" : !this.avail(mp) ? "offline" : `${mp === "pumpe_kuehler" ? "Notkühler" : "Miner"} ${pumpOn ? "an" : "aus"}`);
 
     /* Wärme */
     const heat = this._heatNow(leistung, heiss, kalt);
@@ -1231,7 +1237,7 @@ class S21HeizungPanel extends HTMLElement {
     this._renderTest();
     this._renderPrognose({ oben, unten, aus, kuehler });
     this._renderHealth({ minerOn, pumpOn, heiss, kalt });
-    const sig = ["status", "miner_switch", "kuehlpumpe", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"]
+    const sig = ["status", "miner_switch", "kuehlpumpe", "pumpe_kuehler", "pumpe2", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"]
       .map((r) => (this.st(r) ? this.st(r).state : ""))
       .join("|");
     if (this._eventsSig && sig !== this._eventsSig) {
@@ -1680,10 +1686,13 @@ class S21HeizungPanel extends HTMLElement {
       add(q <= 1 ? "ok" : q <= 3 ? "warn" : "bad", "Abgelehnte Shares", `${fmt(q, 2)} %`);
     } else add("na", "Abgelehnte Shares", "keine Daten");
 
-    if (!this.id("kuehlpumpe")) add("na", "Kühlerpumpe", "nicht zugeordnet");
-    else if (!this.avail("kuehlpumpe")) add("bad", "Kühlerpumpe", "nicht erreichbar");
-    else if (minerOn && !pumpOn) add("bad", "Kühlerpumpe", "aus, obwohl der Miner läuft");
-    else add("ok", "Kühlerpumpe", pumpOn ? "läuft" : "aus (Miner steht)");
+    const mpk = this._mainPump();
+    const mpn = mpk === "pumpe_kuehler" ? "Notkühler-Pumpe" : "Kühlerpumpe";
+    const mpOn = this.on(mpk);
+    if (!this.id(mpk)) add("na", mpn, "nicht zugeordnet");
+    else if (!this.avail(mpk)) add("bad", mpn, "nicht erreichbar");
+    else if (minerOn && !mpOn) add("bad", mpn, "aus, obwohl der Miner läuft");
+    else add("ok", mpn, mpOn ? "läuft" : "aus (Miner steht)");
 
     if (minerOn && Number.isFinite(heiss - kalt)) {
       const d = heiss - kalt;
@@ -2192,7 +2201,7 @@ class S21HeizungPanel extends HTMLElement {
   /* ----- Zeitleiste ----- */
   async _maybeLoadEvents() {
     if (this._eventsLoading || !this._roles || Date.now() - this._eventsAt < EVENTS_REFRESH_MS) return;
-    const roles = ["status", "miner_switch", "kuehlpumpe", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"];
+    const roles = ["status", "miner_switch", "kuehlpumpe", "pumpe_kuehler", "pumpe2", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"];
     const byId = {};
     roles.forEach((r) => {
       const id = this.id(r);
@@ -2257,7 +2266,11 @@ class S21HeizungPanel extends HTMLElement {
       case "miner_switch":
         return off ? { t, icon: "⚠️", cls: "warn", text: "Miner nicht erreichbar" } : st === "on" ? { t, icon: "⛏️", cls: "ok", text: "Miner gestartet" } : { t, icon: "⏹️", cls: "idle", text: "Miner gestoppt" };
       case "kuehlpumpe":
-        return off ? { t, icon: "🚨", cls: "alarm", text: "Kühlerpumpe nicht erreichbar" } : { t, icon: "💧", cls: st === "on" ? "ok" : "idle", text: `Kühlerpumpe ${st === "on" ? "an" : "aus"}` };
+      case "pumpe_kuehler":
+      case "pumpe2": {
+        const n = { kuehlpumpe: "Miner-Pumpe", pumpe_kuehler: "Notkühler-Pumpe", pumpe2: "Wärmetauscher-Pumpe" }[role];
+        return off ? { t, icon: "🚨", cls: role === this._mainPump() ? "alarm" : "warn", text: `${n} nicht erreichbar` } : { t, icon: "💧", cls: st === "on" ? "ok" : "idle", text: `${n} ${st === "on" ? "an" : "aus"}` };
+      }
       case "steuerung":
         return off ? null : { t, icon: st === "Automatik" ? "🤖" : "✋", cls: "", text: st === "Automatik" ? "Automatik übernimmt" : "Handbetrieb" };
       case "ww_ventil":
@@ -2682,7 +2695,7 @@ class S21HeizungPanel extends HTMLElement {
     root.querySelector("#a-d-rl").style.stroke = tempColor(oRL);
     circ("direkt-vl", !oelSel && zirk === true);
     circ("direkt-rl", !oelSel && zirk === true);
-    circ("miner", minerOn && this.on("kuehlpumpe") && !kuehler, kuehler);
+    circ("miner", minerOn && this.on(this._mainPump()) && !kuehler, kuehler);
     circ("heiz", zirk === true);
     circ("v-puffer", zirk === true && drin === true, drin === false);
     circ("puffer-oel", zirk === true && drin === true, drin === false);
@@ -3328,7 +3341,7 @@ const TEMPLATE = `
           <circle r="17" class="pump-body"/>
           <g class="impeller"><path d="M0,-11 L3,0 L0,11 L-3,0Z M-11,0 L0,3 L11,0 L0,-3Z"/></g>
         </g>
-        <text x="395" y="310" text-anchor="middle" class="lbl dim">Kühlerpumpe <tspan data-k="s-pumpe"></tspan></text>
+        <text x="395" y="310" text-anchor="middle" class="lbl dim">Pumpe <tspan data-k="s-pumpe"></tspan></text>
 
         <!-- Warmwasser -->
         <defs><linearGradient id="wwg" x1="0" y1="0" x2="0" y2="1"><stop id="wwgt" offset="0%" stop-color="#e5534b"/><stop id="wwgb" offset="100%" stop-color="#f0a020"/></linearGradient></defs>

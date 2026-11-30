@@ -137,7 +137,7 @@ class Notifier:
     def start(self) -> None:
         self.stop()
         ents = _entities(self.entry)
-        watch = [ents[r] for r in ("status", "kuehlpumpe", *self._miner_roles()) if r in ents]
+        watch = [ents[r] for r in ("status", "kuehlpumpe", "pumpe_kuehler", *self._miner_roles()) if ents.get(r)]
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_state))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._on_action))
@@ -183,12 +183,14 @@ class Notifier:
                         {"action": "S21_MINER_STOP", "title": "Miner stoppen"},
                     ],
                 )
-        elif entity_id == ents.get("kuehlpumpe") and cfg.get("push_pumpe"):
-            if new.state in OFF_STATES and power > 200:
+        elif entity_id in (ents.get("kuehlpumpe"), ents.get("pumpe_kuehler")) and cfg.get("push_pumpe"):
+            pname = "Notkühler-Pumpe" if entity_id == ents.get("pumpe_kuehler") else "Kühlerpumpe"
+            aktiv = ctrl.main_pump() if ctrl else "kuehlpumpe"
+            if new.state in OFF_STATES and power > 200 and ents.get(aktiv) == entity_id:
                 self._send(
                     "pumpe",
-                    "🚨 Kühlerpumpe nicht erreichbar",
-                    f"Der Miner zieht {power:.0f} W, die Kühlerpumpe meldet sich nicht.",
+                    f"🚨 {pname} nicht erreichbar",
+                    f"Der Miner zieht {power:.0f} W, die {pname} meldet sich nicht.",
                     [
                         {"action": "S21_MINER_STOP", "title": "Miner stoppen"},
                         {"action": "S21_PUMPE_AN", "title": "Pumpe einschalten"},
@@ -246,9 +248,12 @@ class Notifier:
     def _on_action(self, event: Event) -> None:
         action = event.data.get("action")
         ents = _entities(self.entry)
-        if action == "S21_PUMPE_AN" and ents.get("kuehlpumpe"):
+        ctrl0 = self.hass.data.get(DOMAIN, {}).get("controller")
+        pump_role = ctrl0.main_pump() if ctrl0 else "kuehlpumpe"
+        if action == "S21_PUMPE_AN" and ents.get(pump_role):
+            eid = ents[pump_role]
             self.hass.async_create_task(
-                self.hass.services.async_call("switch", "turn_on", {"entity_id": ents["kuehlpumpe"]})
+                self.hass.services.async_call(eid.split(".")[0], "turn_on", {"entity_id": eid})
             )
         elif action == "S21_MINER_STOP":
             ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
