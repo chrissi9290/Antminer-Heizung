@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.5.0";
+const PANEL_VERSION = "1.6.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -112,6 +112,7 @@ const AUTO_RULES = {
   aussentemp: { must: [["aussen", "outdoor", "outside", "draussen", "aussentemperatur"]], units: T_C, alsoWeather: true },
   pv_prognose_rest: { must: [["remaining", "rest", "verbleibend", "noch"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
   pv_prognose_morgen: { must: [["tomorrow", "morgen"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
+  strompreis_dyn: { must: [["price", "preis", "tibber", "nordpool", "nord_pool", "epex", "awattar", "energi_data", "spot", "tarif"]], plus: ["electricity", "strom", "current", "aktuell", "kwh", "spot", "market"], units: ["EUR/kWh", "€/kWh", "ct/kWh", "Cent/kWh", "EUR/MWh", "€/MWh"], not: ["gas", "fuel", "benzin", "diesel", "btc", "bitcoin", "kurs"] },
   speicher_soc: { must: [["soc", "state_of_charge", "ladestand", "ladezustand", "batterie", "battery", "akku", "speicher"]], plus: ["soc", "state_of_charge", "ladestand", "speicher", "wechselrichter", "inverter"], units: ["%"], not: ["phone", "handy", "iphone", "pixel", "galaxy", "tablet", "ipad", "watch", "uhr", "sensor_battery", "_battery_level", "fernbedienung", "remote", "tuer", "fenster", "thermostat", "rauch"] },
   speicher_leistung: { must: [["batterie", "battery", "akku", "speicher"], ["leistung", "power", "laden", "charge"]], units: ["W", "kW"], not: ["phone", "handy"] },
   ww_temp: { must: [["warmwasser", "dhw", "hot_water", "trinkwasser", "brauchwasser", "boiler", "ww"]], units: T_C, not: ["kamin", "miner"] },
@@ -428,6 +429,7 @@ class S21HeizungPanel extends HTMLElement {
       this._direkt = r.braiins || {};
       this._buildSettingsForm();
       if (this._loFill) this._loFill();
+      this._dyFill();
       this._renderDirekt();
     } catch (e) {
       console.warn("Antminer Heizung: Zuordnung konnte nicht geladen werden", e);
@@ -906,6 +908,15 @@ class S21HeizungPanel extends HTMLElement {
     this.$("lb-et-open").addEventListener("click", () => this.$("et-open").click());
     /* Fahrplan */
     this.$("fp-neu").addEventListener("click", () => this._loadFahrplan(true));
+    this.$("fpo-open").addEventListener("click", () => this._setView("fahrplan"));
+    this.$("dy-save").addEventListener("click", async () => {
+      const num = (k) => Math.max(0, parseFloat(String(this.$(k).value).replace(",", ".")) || 0);
+      const ok = await this._putSettings({ dyn_steuern: this.$("dy-an").checked ? 1 : 0, dyn_billig_ct: num("dy-billig"), dyn_billig_stunden: Math.min(24, Math.round(num("dy-n"))), dyn_teuer_ct: num("dy-teuer") });
+      const m = this.$("dy-msg");
+      m.textContent = ok ? "✓ Gespeichert – Plan wird neu gerechnet" : "Speichern fehlgeschlagen";
+      m.className = `ed-msg ${ok ? "ok" : "bad"}`;
+      if (ok) this._loadFahrplan(true);
+    });
     /* Braiins direkt: LED, Neustart (Delegation) */
     this.$("lb-bx").addEventListener("click", async (ev) => {
       const b = ev.target.closest("[data-bx]");
@@ -1008,7 +1019,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "anlage", "mining", "auswertung", "labor", "settings"];
+    const valid = ["overview", "fahrplan", "anlage", "mining", "auswertung", "labor", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -1292,7 +1303,8 @@ class S21HeizungPanel extends HTMLElement {
       this._renderLabor();
       this._loadDirektInfo();
     }
-    if (this._view === "overview") this._maybeFahrplan();
+    if (this._view === "overview" || this._view === "fahrplan") this._maybeFahrplan();
+    if (this._view === "fahrplan") this._renderPreisBadge();
 
     /* Bilanz, Prognose, Gesundheit, Zeitleiste */
     this._renderBilanz();
@@ -2234,12 +2246,15 @@ class S21HeizungPanel extends HTMLElement {
 
   _renderFahrplan() {
     const fp = this._fp;
-    const box = this.$("fp-chart");
-    if (!box || !fp) return;
+    if (!fp) return;
     const badge = this.$("fp-badge");
+    const obadge = this.$("fpo-badge");
+    const box = this.$("fp-chart");
     if (!fp.ok || !(fp.stunden || []).length) {
-      box.innerHTML = `<p class="dim">${escapeHtml(fp.grund || "Noch kein Fahrplan.")}</p>`;
-      badge.textContent = "–";
+      const t = `<p class="dim">${escapeHtml(fp.grund || "Noch kein Fahrplan.")}</p>`;
+      if (box) box.innerHTML = t;
+      this.$("fpo-sum").innerHTML = t;
+      badge.textContent = obadge.textContent = "–";
       return;
     }
     const st = fp.stunden;
@@ -2247,63 +2262,67 @@ class S21HeizungPanel extends HTMLElement {
     const hm = (iso) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
     const heuteKey = new Date(st[0].t).toDateString();
     const wann = (iso) => (new Date(iso).toDateString() === heuteKey ? `heute ${hm(iso)}` : `${wd(iso)} ${hm(iso)}`);
-    badge.textContent = fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
-    badge.className = `badge ${fp.kamin_ab ? "warn" : "ok"}`;
-    /* Zusammenfassung */
+    const bt = fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
+    badge.textContent = obadge.textContent = bt;
+    badge.className = obadge.className = `badge ${fp.kamin_ab ? "warn" : "ok"}`;
+    /* Zusammenfassung (Übersicht + Seite) */
     const tage = fp.tage || {};
     const keys = Object.keys(tage).sort();
-    const preis = Number(this._settings.strompreis) || 0;
     const tile = (lbl, k) => {
       const t = tage[k] || {};
-      return `<div class="gw-stat"><span>${lbl}</span><b>${fmt(t.stunden || 0, 1)} h</b><small>${fmt(t.miner_kwh || 0, 1)} kWh Miner${t.netz_kwh > 0.05 ? ` · ${fmt(t.netz_kwh, 1)} kWh Netz ≈ ${fmt(t.netz_kwh * preis, 2)} €` : " · nur PV"}</small></div>`;
+      return `<div class="gw-stat"><span>${lbl}</span><b>${fmt(t.stunden || 0, 1)} h</b><small>${fmt(t.miner_kwh || 0, 1)} kWh Miner${t.netz_kwh > 0.05 ? ` · ${fmt(t.netz_kwh, 1)} kWh Netz ≈ ${fmt(t.netz_eur != null ? t.netz_eur : t.netz_kwh * (Number(this._settings.strompreis) || 0), 2)} €` : " · nur PV"}</small></div>`;
     };
     const sum =
       (keys[0] ? tile("Heute noch", keys[0]) : "") +
       (keys[1] ? tile("Morgen", keys[1]) : "") +
       `<div class="gw-stat"><span>Puffer voll</span><b>${fp.voll_um ? wann(fp.voll_um) : "–"}</b><small>${fp.voll_um ? "Miner regelt dann ab" : "wird bis morgen nicht voll"}</small></div>` +
       `<div class="gw-stat"><span>Kamin / Öl nötig</span><b>${fp.kamin_ab ? wann(fp.kamin_ab) : "nicht nötig"}</b><small>${fp.kamin_ab ? `Puffer oben unter ${fmt(this._settings.puffer_min_nutz)} °C` : "bis Mitternacht morgen"}</small></div>`;
-    if (this.$("fp-sum").innerHTML !== sum) this.$("fp-sum").innerHTML = sum;
+    ["fp-sum", "fpo-sum"].forEach((k) => {
+      const el = this.$(k);
+      if (el && el.innerHTML !== sum) el.innerHTML = sum;
+    });
+    if (!box) return;
     /* Diagramm */
-    const W = 760, H = 210, L = 34, R = 34, T = 12, B = 26;
+    const hatPreis = st.some((x) => x.preis != null);
+    const W = 760, L = 34, R = 34, T = 12, B = 24, PH = hatPreis ? 64 : 0;
+    const H = 220 + PH;
+    const yb = H - B - PH - (hatPreis ? 14 : 0); /* Grundlinie Leistung */
     const n = st.length;
     const bw = (W - L - R) / n;
     const maxW = Math.max(1000, ...st.map((x) => Math.max(x.w, x.pv)));
-    const y = (w) => T + (H - T - B) * (1 - w / maxW);
+    const y = (w) => T + (yb - T) * (1 - w / maxW);
     const temps = st.map((x) => x.oben);
     const tMin = Math.floor(Math.min(20, ...temps) / 5) * 5;
     const tMax = Math.ceil(Math.max(70, ...temps) / 5) * 5;
-    const yt = (t) => T + (H - T - B) * (1 - (t - tMin) / (tMax - tMin));
+    const yt = (t) => T + (yb - T) * (1 - (t - tMin) / (tMax - tMin));
     let svg = "";
     for (let g = 0; g <= 4; g++) {
-      const yy = T + ((H - T - B) * g) / 4;
+      const yy = T + ((yb - T) * g) / 4;
       svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="grid"/>`;
       svg += `<text x="${L - 4}" y="${yy + 4}" text-anchor="end" class="axis">${fmt((maxW * (4 - g)) / 4 / 1000, 1)}</text>`;
       svg += `<text x="${W - R + 4}" y="${yy + 4}" class="axis">${fmt(tMax - ((tMax - tMin) * g) / 4)}°</text>`;
     }
-    svg += `<text x="${L - 4}" y="${H - 6}" text-anchor="end" class="axis">kW</text>`;
-    /* PV-Fläche */
+    svg += `<text x="${L - 4}" y="${yb + 14}" text-anchor="end" class="axis">kW</text>`;
+    /* Preis-Klassen als Hintergrund */
+    st.forEach((x, k) => {
+      if (x.klasse) svg += `<rect x="${L + k * bw}" y="${T}" width="${bw}" height="${yb - T}" class="fp-k-${x.klasse}"/>`;
+    });
     let pvPath = `M${L},${y(0)}`;
     st.forEach((x, k) => (pvPath += ` L${L + k * bw + bw / 2},${y(x.pv)}`));
     pvPath += ` L${L + (n - 1) * bw + bw / 2},${y(0)} Z`;
     svg += `<path d="${pvPath}" class="fp-pv"/>`;
-    /* Balken */
+    const tip = (x) => `${wann(x.t)}: ${x.w ? `${fmt(x.w)} W${x.netz ? ` (davon ${fmt(x.netz)} W Netz)` : ""}` : "Miner aus"} · PV ${fmt(x.pv)} W${x.preis != null ? ` · ${fmt(x.preis, 1)} ct/kWh` : ""} · Puffer oben ${fmt(x.oben, 1)} °C${x.aussen != null ? ` · außen ${fmt(x.aussen)} °C` : ""} · ${x.grund}`;
     st.forEach((x, k) => {
       const x0 = L + k * bw + 1;
       const d = new Date(x.t);
       if (x.w > 0) {
         const pvTeil = Math.max(0, x.w - x.netz);
-        svg += `<g><title>${hm(x.t)}: ${fmt(x.w)} W${x.netz ? ` (davon ${fmt(x.netz)} W Netz)` : ""} · PV ${fmt(x.pv)} W · Puffer oben ${fmt(x.oben, 1)} °C${x.aussen != null ? ` · außen ${fmt(x.aussen)} °C` : ""} · ${escapeHtml(x.grund)}</title>
-          <rect x="${x0}" y="${y(pvTeil)}" width="${Math.max(1, bw - 2)}" height="${y(0) - y(pvTeil)}" class="fp-b"/>
-          ${x.netz ? `<rect x="${x0}" y="${y(x.w)}" width="${Math.max(1, bw - 2)}" height="${y(pvTeil) - y(x.w)}" class="fp-bn"/>` : ""}</g>`;
-      } else {
-        svg += `<rect x="${x0}" y="${T}" width="${Math.max(1, bw - 2)}" height="${H - T - B}" class="fp-hit"><title>${hm(x.t)}: Miner aus – ${escapeHtml(x.grund)} · PV ${fmt(x.pv)} W · Puffer oben ${fmt(x.oben, 1)} °C</title></rect>`;
+        svg += `<rect x="${x0}" y="${y(pvTeil)}" width="${Math.max(1, bw - 2)}" height="${y(0) - y(pvTeil)}" class="fp-b"/>`;
+        if (x.netz) svg += `<rect x="${x0}" y="${y(x.w)}" width="${Math.max(1, bw - 2)}" height="${y(pvTeil) - y(x.w)}" class="fp-bn"/>`;
       }
-      if (d.getHours() === 0 && d.getMinutes() === 0 && k > 0) {
-        svg += `<line x1="${L + k * bw}" x2="${L + k * bw}" y1="${T}" y2="${H - B}" class="fp-mid"/><text x="${L + k * bw + 4}" y="${T + 10}" class="axis">morgen</text>`;
-      }
+      if (d.getHours() === 0 && d.getMinutes() === 0 && k > 0) svg += `<line x1="${L + k * bw}" x2="${L + k * bw}" y1="${T}" y2="${H - B}" class="fp-mid"/><text x="${L + k * bw + 4}" y="${T + 10}" class="axis">morgen</text>`;
       if (d.getHours() % 3 === 0 && d.getMinutes() === 0) svg += `<text x="${L + k * bw}" y="${H - 8}" text-anchor="middle" class="axis">${d.getHours()}</text>`;
     });
-    /* Puffer-Linie */
     svg += `<polyline points="${st.map((x, k) => `${L + k * bw + bw / 2},${yt(x.oben)}`).join(" ")}" class="fp-t"/>`;
     const leer = Number(this._settings.puffer_min_nutz) || 35;
     if (leer >= tMin && leer <= tMax) svg += `<line x1="${L}" x2="${W - R}" y1="${yt(leer)}" y2="${yt(leer)}" class="fp-leer"/>`;
@@ -2311,17 +2330,101 @@ class S21HeizungPanel extends HTMLElement {
       const k = st.findIndex((x) => x.t === iso);
       if (k < 0) return "";
       const xx = L + k * bw + bw / 2;
-      return `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" class="${cls}"/><text x="${xx + 3}" y="${T + 22}" class="axis ${cls}">${txt}</text>`;
+      return `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${yb}" class="${cls}"/><text x="${xx + 3}" y="${T + 22}" class="axis ${cls}">${txt}</text>`;
     };
     if (fp.voll_um) svg += mark(fp.voll_um, "voll", "fp-mv");
     if (fp.kamin_ab) svg += mark(fp.kamin_ab, "Kamin", "fp-mk");
+    /* Preis-Streifen */
+    if (hatPreis) {
+      const ps = st.map((x) => x.preis).filter((p) => p != null);
+      const pMax = Math.max(1, ...ps);
+      const pMin = Math.min(0, ...ps);
+      const p0 = H - B - 4;
+      const yp = (p) => p0 - (PH - 6) * ((p - pMin) / (pMax - pMin));
+      svg += `<text x="${L - 4}" y="${p0}" text-anchor="end" class="axis">${fmt(pMin)}</text><text x="${L - 4}" y="${p0 - PH + 18}" text-anchor="end" class="axis">${fmt(pMax)}</text><text x="${W - R + 4}" y="${p0 - PH + 18}" class="axis">ct/kWh</text>`;
+      st.forEach((x, k) => {
+        if (x.preis == null) return;
+        const top = yp(Math.max(x.preis, pMin));
+        svg += `<rect x="${L + k * bw + 1}" y="${Math.min(top, yp(0))}" width="${Math.max(1, bw - 2)}" height="${Math.max(1, Math.abs(yp(0) - top))}" class="fp-p ${x.klasse ? "fp-p-" + x.klasse : ""}"/>`;
+      });
+    }
+    /* Hover-Flächen zuletzt, damit sie oben liegen */
+    st.forEach((x, k) => (svg += `<rect x="${L + k * bw}" y="${T}" width="${bw}" height="${H - B - T}" class="fp-hit"><title>${escapeHtml(tip(x))}</title></rect>`));
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg fp-svg" role="img" aria-label="Fahrplan heute und morgen">${svg}</svg>`;
+    this.$("fp-leg-p").hidden = !hatPreis;
     const notes = [];
     if (!fp.gelernt) notes.push("Abkühlung noch nicht gelernt – gerechnet mit 0,8 K/h");
     if (fp.pv_fehlt) notes.push("keine PV-Prognose zugeordnet – ohne Sonne gerechnet");
     if (fp.modus && fp.modus !== "Automatik") notes.push(`Steuerung steht auf „${fp.modus}“ – der Plan zeigt, was die Automatik täte`);
-    notes.push(`gerechnet ${hm(fp.berechnet)} aus PV-Prognose, Wettervorhersage, Pufferstand und gelernter Abkühlung`);
+    notes.push(`gerechnet ${hm(fp.berechnet)} aus PV-Prognose, Wettervorhersage, Pufferstand${fp.dyn ? ", Strompreisen" : ""} und gelernter Abkühlung`);
     this._set("fp-note", notes.join(" · ") + ".");
+    /* Strompreis-Karte */
+    this._renderPreis(fp, wann);
+    /* Stundentabelle */
+    const rows = st
+      .map((x) => {
+        const d = new Date(x.t);
+        const neuerTag = d.getHours() === 0 && d.getMinutes() === 0;
+        return `${neuerTag ? `<tr class="fp-day"><td colspan="8">${d.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit" })}</td></tr>` : ""}<tr class="${x.w ? "on" : ""}">
+          <td>${hm(x.t)}</td><td><b>${x.w ? fmt(x.w) + " W" : "–"}</b></td><td>${fmt(x.pv)} W</td><td class="${x.netz ? "netz" : ""}">${x.netz ? fmt(x.netz) + " W" : "–"}</td>
+          <td class="${x.klasse ? "pk-" + x.klasse : ""}">${x.preis != null ? fmt(x.preis, 1) : "–"}</td><td>${fmt(x.oben, 1)} °C</td><td>${x.aussen != null ? fmt(x.aussen) + " °C" : "–"}</td><td class="dim">${escapeHtml(x.grund)}</td></tr>`;
+      })
+      .join("");
+    const tab = `<table class="btable fp-tab"><tr><th>Zeit</th><th>Miner</th><th>PV</th><th>Netz</th><th>ct/kWh</th><th>Puffer oben</th><th>Außen</th><th>Warum</th></tr>${rows}</table>`;
+    const tb = this.$("fp-tab");
+    if (tb && tb.innerHTML !== tab) tb.innerHTML = tab;
+  }
+
+  _dyFill() {
+    const st = this._settings || {};
+    if (!this.$("dy-an")) return;
+    this.$("dy-an").checked = !!Number(st.dyn_steuern);
+    this.$("dy-billig").value = Number(st.dyn_billig_ct) || 0;
+    this.$("dy-n").value = Number(st.dyn_billig_stunden) || 0;
+    this.$("dy-teuer").value = Number(st.dyn_teuer_ct) || 0;
+  }
+
+  _renderPreisBadge() {
+    const sa = (this.st("status") || {}).attributes || {};
+    const b = this.$("fp-pr-badge");
+    if (!b) return;
+    const p = Number(sa.strompreis_jetzt);
+    const k = sa.strompreis_klasse || "";
+    b.textContent = Number.isFinite(p) ? `${fmt(p * 100, 1)} ct${k === "billig" ? " · günstig" : k === "teuer" ? " · teuer" : ""}${sa.strompreis_dyn ? "" : " · fest"}` : "–";
+    b.className = `badge ${k === "billig" ? "ok" : k === "teuer" ? "warn" : ""}`;
+  }
+
+  _renderPreis(fp, wann) {
+    const box = this.$("fp-preis");
+    if (!box) return;
+    const st = fp.stunden || [];
+    const hat = st.some((x) => x.preis != null);
+    const jetzt = Number(fp.preis_jetzt);
+    let html;
+    if (!this._cfg || !this._cfg.strompreis_dyn) {
+      html = `<p>Kein dynamischer Tarif zugeordnet – gerechnet wird mit dem festen Strompreis von <b>${fmt(Number(this._settings.strompreis) * 100, 1)} ct/kWh</b>.</p>
+        <p class="dim small">Hast du Tibber, aWATTar, Nord Pool, EPEX Spot oder einen anderen Börsenstrom-Tarif? Ordne unter Einstellungen → Sensoren zuordnen „Dynamischer Strompreis“ den Preis-Sensor zu. Unterstützt werden Sensoren mit Preisliste in den Attributen (Nord Pool, EPEX Spot, Energi Data Service, aWATTar u. a.) und Tibber über dessen Dienst.</p>`;
+    } else if (!hat) {
+      html = `<p>Tarif-Sensor <b>${escapeHtml(this._cfg.strompreis_dyn)}</b> ist zugeordnet, aber er liefert keine Preisliste für die nächsten Stunden. Jetzt: <b>${Number.isFinite(jetzt) ? fmt(jetzt * 100, 1) + " ct/kWh" : "–"}</b>.</p><p class="dim small">Die Integration braucht die Preise je Stunde in den Attributen (z. B. raw_today/raw_tomorrow, data, prices). Bei Tibber muss die offizielle Tibber-Integration installiert sein.</p>`;
+    } else {
+      const mit = st.filter((x) => x.preis != null);
+      const tagOf = (x) => new Date(x.t).toDateString();
+      const tage = [...new Set(mit.map(tagOf))];
+      const zeilen = tage
+        .map((t, i) => {
+          const a = mit.filter((x) => tagOf(x) === t);
+          const min = a.reduce((m, x) => (x.preis < m.preis ? x : m), a[0]);
+          const max = a.reduce((m, x) => (x.preis > m.preis ? x : m), a[0]);
+          const avg = a.reduce((s, x) => s + x.preis, 0) / a.length;
+          return `<tr><td>${i === 0 ? "Heute (ab jetzt)" : "Morgen"}</td><td><b class="pk-billig">${fmt(min.preis, 1)}</b> <small class="dim">${wann(min.t)}</small></td><td><b class="pk-teuer">${fmt(max.preis, 1)}</b> <small class="dim">${wann(max.t)}</small></td><td>${fmt(avg, 1)}</td></tr>`;
+        })
+        .join("");
+      const morgenFehlt = tage.length < 2 ? `<p class="dim small">Die Preise für morgen kommen meist ab etwa 13 Uhr – bis dahin rechnet der Plan für morgen mit dem festen Preis.</p>` : "";
+      html = `<div class="gw-stats"><div class="gw-stat"><span>Jetzt</span><b>${fmt(jetzt * 100, 1)} ct</b><small>${escapeHtml(fp.preis_quelle || "")} · ${escapeHtml(this._cfg.strompreis_dyn)}</small></div>
+        <div class="gw-stat"><span>Steuerung nach Preis</span><b>${fp.dyn_steuern ? "an" : "aus"}</b><small>${fp.dyn_steuern ? "grün = Puffer günstig laden, rot = nur PV" : "Preise werden nur für Kosten und Gewinn genutzt"}</small></div></div>
+        <table class="btable"><tr><th></th><th>günstigste Stunde (ct)</th><th>teuerste Stunde (ct)</th><th>Ø ct</th></tr>${zeilen}</table>${morgenFehlt}`;
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
   }
 
   /* ----- Teilen-Bild ----- */
@@ -3729,6 +3832,7 @@ const TEMPLATE = `
 </div>
 <nav class="nav" data-k="nav">
   <button data-view="overview">🔥 Übersicht</button>
+  <button data-view="fahrplan">📅 Fahrplan</button>
   <button data-view="anlage">🏠 Anlage</button>
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
@@ -3884,12 +3988,9 @@ const TEMPLATE = `
     <div class="gw-legend"><span><i class="e"></i>Ertrag</span><span><i class="g"></i>nach Netzstrom</span><span class="dim">je Stunde · letzte 24 h</span></div>
   </section>
 
-  <section class="card fahrplan">
-    <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
-    <div class="fp-sum" data-k="fp-sum"></div>
-    <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
-    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span></div>
-    <p class="dim small" data-k="fp-note"></p>
+  <section class="card fahrplan-mini">
+    <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fpo-badge">–</span><button class="primary small" data-k="fpo-open">📅 Fahrplan öffnen</button></div>
+    <div class="fp-sum" data-k="fpo-sum"><p class="dim">Wird gerechnet …</p></div>
   </section>
 
   <div class="grid two">
@@ -3934,6 +4035,39 @@ const TEMPLATE = `
     </section>
   </div>
 
+  </div>
+
+  <!-- ===================== FAHRPLAN ===================== -->
+  <div class="view" data-view="fahrplan">
+  <section class="card fahrplan">
+    <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
+    <div class="fp-sum" data-k="fp-sum"></div>
+    <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
+    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span><span data-k="fp-leg-p" hidden><i class="fp-pb"></i>Strompreis · <i class="fp-pg"></i>günstig · <i class="fp-pr"></i>teuer</span></div>
+    <p class="dim small" data-k="fp-note"></p>
+  </section>
+
+    <div class="grid two">
+      <section class="card">
+        <div class="card-head"><h3>Strompreis</h3><span class="badge" data-k="fp-pr-badge">–</span></div>
+        <div data-k="fp-preis"></div>
+      </section>
+      <section class="card">
+        <h3>Nach Strompreis steuern</h3>
+        <div class="lo-form fp-form">
+          <label class="chk wide"><input type="checkbox" data-k="dy-an"> Miner nach Strompreis steuern (Automatik)</label>
+          <label>Günstig unter<span class="u"><input type="number" min="0" step="0.5" data-k="dy-billig"> ct/kWh</span></label>
+          <label>oder die günstigsten<span class="u"><input type="number" min="0" max="24" step="1" data-k="dy-n"> Stunden/Tag</span></label>
+          <label>Teuer ab<span class="u"><input type="number" min="0" step="0.5" data-k="dy-teuer"> ct/kWh</span></label>
+          <div class="lo-save"><button class="primary small" data-k="dy-save">Speichern</button><span class="ed-msg" data-k="dy-msg"></span></div>
+        </div>
+        <p class="dim small"><b>Günstig:</b> Der Miner lädt den Puffer mit Netzstrom bis kurz unter die Abschalttemperatur – auch wenn er noch nicht kalt ist. <b>Teuer:</b> kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert (Kamin und Öl bleiben die Reserve). 0 = aus. Alle Sicherheitsgrenzen, Kamin-Stopp und Netzbezug-Grenze gelten weiter.</p>
+      </section>
+    </div>
+    <section class="card">
+      <h3>Stunde für Stunde</h3>
+      <div class="fp-tab-wrap" data-k="fp-tab"></div>
+    </section>
   </div>
 
   <!-- ===================== ANLAGE ===================== -->
@@ -4585,6 +4719,21 @@ button.danger { color: var(--s21-alarm); }
 .bx-err li { padding: 8px 10px; border-radius: 10px; background: rgba(240,138,36,.10); word-break: normal; }
 .fp-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 10px; }
 @media (max-width: 900px) { .fp-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fp-svg .fp-k-billig { fill: rgba(67,160,71,.10); } .fp-svg .fp-k-teuer { fill: rgba(226,87,76,.08); }
+.fp-svg .fp-p { fill: #8b93a3; opacity: .75; } .fp-svg .fp-p-billig { fill: #43a047; opacity: 1; } .fp-svg .fp-p-teuer { fill: #e2574c; opacity: 1; }
+.gw-legend i.fp-pb { background: #8b93a3; } .gw-legend i.fp-pg { background: #43a047; } .gw-legend i.fp-pr { background: #e2574c; }
+.pk-billig { color: #2e7d32; font-weight: 700; } .pk-teuer { color: #d84336; font-weight: 700; }
+.fp-tab-wrap { overflow-x: auto; }
+.fp-tab td, .fp-tab th { white-space: nowrap; font-size: 13px; }
+.fp-tab td:last-child, .fp-tab th:last-child { white-space: normal; min-width: 180px; text-align: left; }
+.fp-tab tr.fp-day td { font-weight: 700; padding-top: 14px; border-bottom: 2px solid var(--divider-color, rgba(127,127,127,.3)); }
+.fp-tab tr.on td:nth-child(2) { color: var(--s21-orange); }
+.fp-tab td.netz { color: #d84336; }
+.fp-form .u { display: flex; align-items: center; gap: 6px; } .fp-form .u input { width: 90px; }
+.fp-form label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--primary-text-color); font-weight: 600; }
+.fp-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fp-form label.wide { grid-column: span 2; }
+@media (max-width: 700px) { .fp-form { grid-template-columns: 1fr; } .fp-form label.wide { grid-column: auto; } }
+.fahrplan-mini .card-head button { margin-left: 8px; }
 .fp-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 700px) { .fp-svg { min-width: 680px; } }
 .fp-svg .fp-b { fill: var(--s21-orange); } .fp-svg .fp-bn { fill: #e2574c; }

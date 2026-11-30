@@ -471,8 +471,9 @@ async def ws_fahrplan(hass: HomeAssistant, connection: websocket_api.ActiveConne
         connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
     if msg.get("neu") or not ctrl.fahrplan:
+        await ctrl.preise_laden(sofort=True)
         await ctrl.fahrplan_rechnen(sofort=True)
-    connection.send_result(msg["id"], ctrl.fahrplan)
+    connection.send_result(msg["id"], {**ctrl.fahrplan, "preis_quelle": ctrl._preise_quelle, "preis_jetzt": ctrl.aktueller_preis(), "dyn_steuern": bool(ctrl.cfg("dyn_steuern"))})
 
 
 @websocket_api.websocket_command(

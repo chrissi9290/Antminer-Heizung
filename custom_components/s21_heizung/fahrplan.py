@@ -49,6 +49,9 @@ def simulieren(
     leer: float,
     waerme_anteil: float = 0.9,
     sonne: dict[str, tuple[float, float]] | None = None,
+    preis: Callable[[datetime], float | None] | None = None,
+    preis_modus: Callable[[datetime], str] | None = None,
+    festpreis: float = 0.0,
 ) -> dict[str, Any]:
     """Bis Mitternacht morgen in Stundenschritten rechnen."""
     sonne = sonne or {}
@@ -106,6 +109,9 @@ def simulieren(
                 "speicher_aktiv": False,
             }
         )
+        p_h = preis(t) if preis else None
+        i["preis"] = p_h
+        i["preis_modus"] = preis_modus(t) if preis_modus else ""
         if not erst:
             i["kamin_an"] = False
             i["vorheizen"] = False
@@ -123,9 +129,10 @@ def simulieren(
         oben = min(wmax, oben + zu - ab)
         unten = min(wmax, unten + zu - ab)
         netz = max(0.0, w - max(0.0, pv_w - grundlast))
-        s = summe.setdefault(tag, {"miner_kwh": 0.0, "netz_kwh": 0.0, "pv_kwh": 0.0, "stunden": 0.0})
+        s = summe.setdefault(tag, {"miner_kwh": 0.0, "netz_kwh": 0.0, "pv_kwh": 0.0, "stunden": 0.0, "netz_eur": 0.0})
         s["miner_kwh"] += w * dauer / 1000
         s["netz_kwh"] += netz * dauer / 1000
+        s["netz_eur"] += netz * dauer / 1000 * (p_h if p_h is not None else festpreis)
         s["pv_kwh"] += pv_kwh
         if w > 0:
             s["stunden"] += dauer
@@ -143,6 +150,8 @@ def simulieren(
                 "unten": round(unten, 1),
                 "aussen": round(aussen, 1) if aussen is not None else None,
                 "grund": d.get("grund", ""),
+                "preis": round(p_h * 100, 1) if p_h is not None else None,
+                "klasse": i["preis_modus"],
             }
         )
         t = naechste
@@ -155,5 +164,6 @@ def simulieren(
         "tage": {k: {a: round(b, 2) for a, b in v.items()} for k, v in summe.items()},
         "gelernt": gelernt,
         "pv_fehlt": pv_rest is None and pv_morgen is None,
+        "dyn": preis is not None,
         "berechnet": jetzt.isoformat(),
     }

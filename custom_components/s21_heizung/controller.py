@@ -72,7 +72,11 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     if max(w) >= i["wmax"]:
         out["grund"] = "Wasser zu heiß"
         return out
-    if not kuehler and not hb and not ww:
+    pm = i.get("preis_modus") or ""
+    preis = i.get("preis")
+    ct = f" ({preis * 100:.0f} ct)" if preis is not None else ""
+    billig_laden = pm == "billig" and not kuehler and unten is not None and unten < aus - 2
+    if not kuehler and not hb and not ww and not billig_laden:
         out["grund"] = "Puffer voll" + (" und Warmwasser warm" if i.get("ww_aktiv") and i.get("ww_moeglich") else "")
         return out
 
@@ -102,6 +106,10 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
 
     if kuehler:
         z, g = pvw, "Kühlerbetrieb, nur PV"
+    elif pm == "teuer" and not ww:
+        z, g = pvw, f"Strom teuer{ct} – nur PV"
+    elif billig_laden or (pm == "billig" and hb):
+        z, g = cap, f"Günstiger Strom{ct}"
     elif modus == "Nur Wärme":
         z, g = cap, "Nur Wärme"
     elif modus == "PV + Wärmevorrang" and vorrang and not sonne:
@@ -124,6 +132,8 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
             out["grund"] = "Hausspeicher lädt zuerst" + (f" ({soc:.0f} %)" if soc is not None else "")
         elif netz_max > 0 and cap < i["minw"]:
             out["grund"] = "Netzbezug-Grenze erreicht"
+        elif pm == "teuer":
+            out["grund"] = f"Strom teuer{ct} – warte auf PV oder günstige Stunde"
         elif vorrang and sonne and modus == "PV + Wärmevorrang":
             out["grund"] = f"Warte auf Sonne (Prognose {prog:.0f} kWh)"
         else:
@@ -207,6 +217,10 @@ class Controller:
         self._wetter_h: list[tuple[Any, float]] = []
         self._wetter_at = -1e9
         self.lotto: Any = None
+        self.preise: dict[Any, float] = {}
+        self.preis_klasse: dict[Any, str] = {}
+        self._preise_at = -1e9
+        self._preise_quelle = ""
 
     # ---------------------------------------------------------------- Lesen
     def ent(self, role: str) -> str | None:
@@ -370,6 +384,7 @@ class Controller:
             await self.netzwerk.aktualisieren()
             self.calc_ertrag()
             self.learn()
+            await self.preise_laden()
             await self.fahrplan_rechnen()
             if self.lotto:
                 await self.lotto.tick()
@@ -657,6 +672,8 @@ class Controller:
             "akku_w": self.akku_w(),
             "netz_max": float(cfg.get("netz_max_w") or 0),
             "kamin_stop": bool(cfg.get("kamin_stoppt_miner")) and bool(cfg.get("kamin_aktiv")),
+            "preis": self.preis_um(dt_util.now()),
+            "preis_modus": self.preis_modus_um(dt_util.now()),
             "kamin_an": self.kamin_an(),
             "sweet_w": float(cfg.get("sweet_spot_w") or 0),
             "effizienz": bool(cfg.get("effizienz_aktiv")) and self.profil_aktiv() != "Turbo",
@@ -728,6 +745,68 @@ class Controller:
         self.vorheizen = bool(reasons) and 8 <= hour < 18
         self.vorheiz_grund = ", ".join(reasons)
 
+    # ---------------------------------------------------------------- Dynamischer Strompreis
+    async def preise_laden(self, sofort: bool = False) -> None:
+        if not sofort and time.monotonic() - self._preise_at < 900:
+            return
+        self._preise_at = time.monotonic()
+        from .tarif import aus_attributen, einordnen, je_stunde
+
+        eid = self.ent("strompreis_dyn")
+        st = self.hass.states.get(eid) if eid else None
+        if not st:
+            self.preise, self.preis_klasse, self._preise_quelle = {}, {}, ""
+            return
+        parse = lambda x: dt_util.parse_datetime(x)  # noqa: E731
+        werte = aus_attributen(dict(st.attributes), parse)
+        quelle = "Attribute"
+        if not werte and self.hass.services.has_service("tibber", "get_prices"):
+            try:
+                heute = dt_util.start_of_local_day()
+                resp = await self.hass.services.async_call(
+                    "tibber", "get_prices",
+                    {"start": heute.isoformat(), "end": (heute + timedelta(days=2)).isoformat()},
+                    blocking=True, return_response=True,
+                )
+                homes = (resp or {}).get("prices") or {}
+                liste = next(iter(homes.values()), []) if isinstance(homes, dict) else []
+                werte = aus_attributen({"prices": liste, "unit_of_measurement": st.attributes.get("unit_of_measurement", "")}, parse)
+                quelle = "Tibber"
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Antminer Heizung: tibber.get_prices fehlgeschlagen", exc_info=True)
+        self.preise = je_stunde(werte, dt_util.as_local)
+        cfg = self._settings()
+        self.preis_klasse = einordnen(
+            self.preise,
+            float(cfg.get("dyn_billig_ct") or 0),
+            int(float(cfg.get("dyn_billig_stunden") or 0)),
+            float(cfg.get("dyn_teuer_ct") or 0),
+        )
+        self._preise_quelle = quelle if self.preise else ""
+
+    def _stunde(self, t: Any) -> Any:
+        return dt_util.as_local(t).replace(minute=0, second=0, microsecond=0)
+
+    def preis_um(self, t: Any) -> float | None:
+        p = self.preise.get(self._stunde(t))
+        if p is None and t is not None and abs((dt_util.now() - t).total_seconds()) < 3600:
+            # aktuelle Stunde fehlt in der Liste: Zustand des Sensors
+            v = self.f("strompreis_dyn")
+            if v is not None:
+                from .tarif import nach_eur_kwh
+
+                p = nach_eur_kwh([(t, v, "value")], str(self.attr("strompreis_dyn", "unit_of_measurement") or ""))[0][1]
+        return p
+
+    def preis_modus_um(self, t: Any) -> str:
+        if not self.cfg("dyn_steuern"):
+            return ""
+        return self.preis_klasse.get(self._stunde(t), "")
+
+    def aktueller_preis(self) -> float:
+        p = self.preis_um(dt_util.now()) if self.ent("strompreis_dyn") else None
+        return p if p is not None else float(self.cfg("strompreis") or 0)
+
     # ---------------------------------------------------------------- Fahrplan heute/morgen
     async def _wetter_stunden(self) -> None:
         if time.monotonic() - self._wetter_at < 3600:
@@ -795,6 +874,9 @@ class Controller:
                 float(cfg.get("puffer_min_nutz") or 35),
                 float(cfg.get("wasseranteil") or 90) / 100,
                 self._sonne(),
+                preis=self.preis_um if self.preise else None,
+                preis_modus=self.preis_modus_um,
+                festpreis=float(cfg.get("strompreis") or 0),
             )
             self.fahrplan["modus"] = self.mode()
         except Exception:  # noqa: BLE001
@@ -903,7 +985,7 @@ class Controller:
             self.total_power(),
             self.f("pv"),
             self.netzwerk.daten,
-            float(self.cfg("strompreis") or 0),
+            self.aktueller_preis(),
             float(self.cfg("pool_gebuehr") or 0),
             self.f("btc_kurs"),
         )
@@ -996,5 +1078,8 @@ class Controller:
             "hausspeicher_ok": self.speicher_ok,
             "effizienztest": self.test.status() if self.test else self.test_ergebnis,
             "fahrplan": {k: self.fahrplan.get(k) for k in ("voll_um", "kamin_ab", "berechnet")},
+            "strompreis_jetzt": round(self.aktueller_preis(), 4),
+            "strompreis_dyn": bool(self.preise),
+            "strompreis_klasse": self.preis_modus_um(dt_util.now()) if self.preise else "",
             "lotto": self.lotto.status() if self.lotto else {},
         }

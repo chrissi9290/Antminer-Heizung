@@ -1,7 +1,7 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -43,6 +43,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
     "prognose": [
         ("pv_prognose_rest", "sensor.energy_production_today_remaining", ["sensor"], "PV-Prognose heute noch (kWh)", "PV forecast remaining today (kWh)"),
         ("pv_prognose_morgen", "sensor.energy_production_tomorrow", ["sensor"], "PV-Prognose morgen (kWh)", "PV forecast tomorrow (kWh)"),
+        ("strompreis_dyn", "", ["sensor"], "Dynamischer Strompreis (optional – Tibber, Nord Pool, EPEX Spot, aWATTar …)", "Dynamic electricity price (optional)"),
         ("speicher_soc", "", ["sensor"], "Hausspeicher Ladestand (%, optional)", "Home battery SOC (%, optional)"),
         ("speicher_leistung", "", ["sensor"], "Hausspeicher Leistung (W, optional – Laden positiv)", "Home battery power (W, charge positive)"),
     ],
@@ -188,6 +189,11 @@ SETTINGS: dict[str, float | str] = {
     "miner_ips": "",  # IP-Adressen der Miner (Komma-getrennt) für miner.reboot
     "push_board": 1.0,  # Push, wenn ein Hashboard schwächelt
     "push_erfolge": 1.0,  # Push bei neuen Erfolgen
+    # Dynamischer Strompreis
+    "dyn_steuern": 0.0,  # Miner nach Strompreis steuern
+    "dyn_billig_ct": 0.0,  # ct/kWh – darunter Puffer mit Netzstrom laden, 0 = aus
+    "dyn_billig_stunden": 0.0,  # die N günstigsten Stunden je Tag laden, 0 = aus
+    "dyn_teuer_ct": 0.0,  # ct/kWh – ab hier kein Netzstrom (nur PV), 0 = aus
     # Solo-Lotto
     "solo_pool": "stratum+tcp://solo.ckpool.org:3333",
     "solo_adresse": "",  # eigene Bitcoin-Adresse für den Blockfund

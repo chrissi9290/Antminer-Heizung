@@ -172,7 +172,16 @@ Nutzung auf eigene Gefahr. Keine Gewähr für Schäden an Hardware, Anlage oder 
 
 ## Fahrplan heute & morgen
 
-Auf der Übersicht rechnet die Integration Stunde für Stunde voraus, was die Automatik tun wird: wann der Miner läuft, mit wie viel Watt, wie viel davon aus PV und wie viel aus dem Netz, wie sich der Puffer entwickelt, wann er voll ist und ab wann Kamin oder Öl nötig werden. Dafür nutzt sie dieselbe Regel-Logik wie die Automatik, die PV-Prognose für heute und morgen, die stündliche Wettervorhersage und die gelernte Abkühlung des Puffers. Neu gerechnet wird alle 15 Minuten.
+Auf der Übersicht rechnet die Integration Stunde für Stunde voraus, was die Automatik tun wird: wann der Miner läuft, mit wie viel Watt, wie viel davon aus PV und wie viel aus dem Netz, wie sich der Puffer entwickelt, wann er voll ist und ab wann Kamin oder Öl nötig werden. Dafür nutzt sie dieselbe Regel-Logik wie die Automatik, die PV-Prognose für heute und morgen, die stündliche Wettervorhersage und die gelernte Abkühlung des Puffers. Neu gerechnet wird alle 15 Minuten. Der Fahrplan hat einen eigenen Reiter mit großem Diagramm, Strompreis-Streifen und Tabelle Stunde für Stunde; die Übersicht zeigt eine Kurzfassung.
+
+### Dynamischer Strompreis
+
+Wer einen Börsenstrom-Tarif hat (Tibber, aWATTar, Nord Pool, EPEX Spot …), ordnet unter „Sensoren zuordnen“ den Preis-Sensor als **Dynamischer Strompreis** zu. Gelesen werden Preislisten aus den Attributen (raw_today/raw_tomorrow, data, prices, forecast …), bei Tibber über den Dienst `tibber.get_prices`; Viertelstundenpreise werden je Stunde gemittelt, die Einheit (€/kWh, ct/kWh, €/MWh) wird erkannt. Dann rechnen Gewinn und Fahrplan mit dem echten Preis.
+
+Optional steuert die Automatik nach Preis (Reiter Fahrplan → „Nach Strompreis steuern“):
+- **Günstig** (unter x ct oder die N günstigsten Stunden des Tages): der Puffer wird mit Netzstrom bis kurz unter die Abschalttemperatur geladen
+- **Teuer** (ab x ct): kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert, Kamin und Öl bleiben Reserve
+- Sicherheitsgrenzen, Kamin-Stopp, Netzbezug-Grenze und Kühlerbetrieb gelten weiter
 
 ## Miner direkt verbinden
 
@@ -189,6 +198,10 @@ Unter **Einstellungen › Miner verbinden** verbindet sich die Integration selbs
 Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Datenübertragung an Dritte (außer den Bitcoin-Kursdaten von mempool.space).
 
 ## Änderungen
+
+**1.6.0**
+- Fahrplan als eigener Reiter: großes Diagramm, Strompreis-Streifen, günstige/teure Stunden markiert, Tabelle Stunde für Stunde mit Begründung
+- Dynamischer Strompreis (Tibber, aWATTar, Nord Pool, EPEX Spot u. a.): echte Preise für Gewinn, Netzkosten und Fahrplan; optional Steuerung „günstig laden / teuer nur PV“
 
 **1.5.0**
 - Fahrplan heute & morgen auf der Übersicht: Laufzeiten, Leistung (PV/Netz), Pufferverlauf, „Puffer voll“ und „Kamin/Öl nötig ab“
