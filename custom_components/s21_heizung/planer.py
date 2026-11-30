@@ -171,3 +171,15 @@ def boerse(
             break
         r = sim(pf)
     return plan, r
+
+
+def ueberschuss_vorgabe(cfg: dict[str, Any], t: datetime, maxw: float, preis: float | None, mining_ct: float) -> dict[str, Any] | None:
+    """Vorgabe im Überschuss-Mining. Strombörse: Netzstrom nur, wenn er billiger ist als der Mining-Ertrag."""
+    s = str(cfg.get("fp_strategie") or "regelung")
+    if s == "manuell":
+        return vorgabe(cfg, t, maxw)
+    if s == "boerse":
+        if preis is not None and mining_ct > 0 and preis * 100 < mining_ct:
+            return {"art": "netz", "watt": maxw, "grund": f"Börse: Strom ({preis * 100:.0f} ct) billiger als Mining-Ertrag ({mining_ct:.0f} ct)"}
+        return {"art": "pv", "grund": "Fahrplan Börse: PV-Überschuss"}
+    return None  # regelung, pv, waerme → normale Überschuss-Regelung

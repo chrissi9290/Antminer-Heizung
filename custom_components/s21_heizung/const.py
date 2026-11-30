@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.0.0"
+VERSION = "2.2.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -46,6 +46,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("pv_prognose_rest", "sensor.energy_production_today_remaining", ["sensor"], "PV-Prognose heute noch (kWh)", "PV forecast remaining today (kWh)"),
         ("pv_prognose_morgen", "sensor.energy_production_tomorrow", ["sensor"], "PV-Prognose morgen (kWh)", "PV forecast tomorrow (kWh)"),
         ("strompreis_dyn", "", ["sensor"], "Dynamischer Strompreis (optional – Tibber, Nord Pool, EPEX Spot, aWATTar …)", "Dynamic electricity price (optional)"),
+        ("pv_erzeugung", "", ["sensor"], "PV-Erzeugung (W, optional – für das Energiefluss-Bild)", "PV production (W, optional)"),
         ("speicher_soc", "", ["sensor"], "Hausspeicher Ladestand (%, optional)", "Home battery SOC (%, optional)"),
         ("speicher_leistung", "", ["sensor"], "Hausspeicher Leistung (W, optional – Laden positiv)", "Home battery power (W, charge positive)"),
     ],
@@ -200,6 +201,26 @@ SETTINGS: dict[str, Any] = {
     "fp_tag_von": 6.0,  # Uhr
     "fp_tag_bis": 22.0,  # Uhr
     "fp_hyst": 5.0,  # K Hysterese beim Temperatur halten
+    # Anwendung Überschuss-Mining
+    "kuehlung": "hydro",  # hydro (Wasserkreis mit Pumpen) oder luft (luftgekühlte Miner, keine Pumpen)
+    "ueb_mittel_min": 3.0,  # PV-Überschuss über so viele Minuten mitteln (gegen Wolken-Flackern)
+    "ueb_intervall_min": 1.0,  # Leistung anpassen alle … min
+    "ueb_pause_min": 5.0,  # nach einem Stopp frühestens wieder starten nach … min
+    "ueb_stufe_hyst_w": 300.0,  # W Reserve, bevor ein Miner abgestuft wird
+    "ueb_vergleich": 1.0,  # nur minen, wenn Bitcoin je kWh mehr bringt als die Einspeisevergütung
+    "luft_max_temp": 85.0,  # °C – luftgekühlte Miner: Notaus über dieser Board-Temperatur
+    # 2.2: Überschuss-Extras, Leise, Pool
+    "ueb_akku_prognose": 1.0,  # Akku später laden, wenn die PV-Prognose ihn sicher noch füllt
+    "ueb_wolken": 1.0,  # bei Wolken stabile niedrige Leistung statt Hoch und Runter
+    "einspeise_limit_w": 0.0,  # W – Einspeisegrenze der Anlage (0 = keine), abgeregelter Strom geht an den Miner
+    "ueb_probe_w": 500.0,  # W – so weit tastet sich der Miner über die Grenze hinaus
+    "rang_effizienz": 1.0,  # effizientesten Miner zuerst starten
+    "leise_aktiv": 0.0,
+    "leise_von": 22.0,
+    "leise_bis": 7.0,
+    "leise_w": 1500.0,  # W je Miner im Leise-Modus
+    "pool_token": "",  # Braiins-Pool-Zugangstoken (nur Lesen)
+    "jahresbericht_push": 1.0,
     # Rentabilität
     "rentabel_steuern": 0.0,  # Netzstrom nur, wenn Mining + Wärme mehr wert sind als der Strom
     # Dynamischer Strompreis
@@ -240,11 +261,13 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
 BETRIEBSART_ENTITY_ID = "select.s21_heizung_betriebsart"
+ANWENDUNG_ENTITY_ID = "select.s21_heizung_anwendung"
+ANWENDUNG_OPTIONS = ["Heizung", "Überschuss-Mining"]
 BETRIEBSART_OPTIONS = ["Puffer", "Kühler"]
 OLD_BETRIEBSART_IDS = ["input_select.s21_betriebsart"]
 

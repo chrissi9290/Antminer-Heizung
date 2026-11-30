@@ -545,6 +545,29 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     connection.send_result(msg["id"], sammeln(hass, entry))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ertraege", vol.Optional("pool_neu"): bool})
+@websocket_api.async_response
+async def ws_ertraege(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Tageswerte (geschätzt aus der Hashrate) und echte Braiins-Pool-Auszahlungen – für Steuer-Liste und Pool-Vergleich."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    if msg.get("pool_neu") and ctrl.pool:
+        if await ctrl.pool.abrufen(str(ctrl.cfg("pool_token") or ""), sofort=True):
+            ctrl.save()
+    connection.send_result(
+        msg["id"],
+        {
+            "tage": ctrl.labor.tage_log(),
+            "pool": ctrl.pool.tage if ctrl.pool else {},
+            "pool_fehler": ctrl.pool.fehler if ctrl.pool else None,
+            "pool_stand": ctrl.pool.stand if ctrl.pool else None,
+            "pool_token": bool(ctrl.cfg("pool_token")),
+        },
+    )
+
+
 # ---------------------------------------------------------------- Braiins OS+ direkt
 def _braiins_conns(entry: ConfigEntry) -> dict[str, dict[str, str]]:
     return dict(entry.options.get(BRAIINS_KEY) or {})
@@ -776,7 +799,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

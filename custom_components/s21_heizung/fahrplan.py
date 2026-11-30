@@ -70,7 +70,9 @@ def simulieren(
 
     oben, unten = inp.get("oben"), inp.get("unten")
     if oben is None and unten is None:
-        return {"ok": False, "grund": "Puffer-Temperaturen fehlen"}
+        if not inp.get("kuehler"):
+            return {"ok": False, "grund": "Puffer-Temperaturen fehlen"}
+        oben = unten = 0.0  # Überschuss-Mining ohne Puffer: Temperaturen spielen keine Rolle
     oben = oben if oben is not None else unten
     unten = unten if unten is not None else oben
     wmax = inp["wmax"]

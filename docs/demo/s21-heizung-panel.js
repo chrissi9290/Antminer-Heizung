@@ -2,9 +2,27 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "2.0.0";
+const PANEL_VERSION = "2.2.0";
 
 const SETTINGS_DEFAULT = {
+  ueb_akku_prognose: 1,
+  ueb_wolken: 1,
+  einspeise_limit_w: 0,
+  ueb_probe_w: 500,
+  rang_effizienz: 1,
+  leise_aktiv: 0,
+  leise_von: 22,
+  leise_bis: 7,
+  leise_w: 1500,
+  pool_token: "",
+  jahresbericht_push: 1,
+  kuehlung: "hydro",
+  ueb_vergleich: 1,
+  ueb_mittel_min: 3,
+  ueb_intervall_min: 1,
+  ueb_pause_min: 5,
+  ueb_stufe_hyst_w: 300,
+  luft_max_temp: 85,
   strompreis: 0.26,
   einspeiseverguetung: 0.08,
   oelpreis: 1.6,
@@ -131,6 +149,7 @@ const HASSMINER = {
 };
 
 const SETTINGS_FIELDS = [
+  ["Miner", "rang_effizienz", "Effizientesten Miner zuerst starten (mehrere Miner)", "", 1, "bool"],
   ["Miner", "miner_anzahl", "Anzahl Miner im Kühlkreis (1–4)", "", 1],
   ["Miner", "miner_abstand_s", "Abstand zwischen den Miner-Starts", "s", 1],
   ["Miner", "pool_gebuehr", "Pool-Gebühr", "%", 0.1],
@@ -187,6 +206,21 @@ const SETTINGS_FIELDS = [
   ["Anlage", "grundlast_w", "Hausverbrauch tagsüber", "W", 50],
   ["Anlage", "ventil_invert", "Ventil umgekehrt (auf/an = Puffer im System)", "", 1, "bool"],
   ["Gesundheit", "chip_max", "Temperaturgrenze Miner", "°C", 1],
+  ["Überschuss-Mining", "ueb_vergleich", "Nur minen, wenn Bitcoin je kWh mehr bringt als die Einspeisevergütung", "", 1, "bool"],
+  ["Überschuss-Mining", "ueb_mittel_min", "PV-Überschuss mitteln über", "min", 1],
+  ["Überschuss-Mining", "ueb_intervall_min", "Leistung anpassen alle", "min", 0.5],
+  ["Überschuss-Mining", "ueb_pause_min", "Nach einem Stopp frühestens wieder starten nach", "min", 1],
+  ["Überschuss-Mining", "ueb_stufe_hyst_w", "Reserve, bevor ein Miner abgeschaltet wird (Stufung)", "W", 50],
+  ["Überschuss-Mining", "luft_max_temp", "Luftgekühlt: Notaus ab Board-Temperatur", "°C", 1],
+  ["Überschuss-Mining", "ueb_akku_prognose", "Akku später laden, wenn die PV-Prognose ihn heute sicher noch füllt", "", 1, "bool"],
+  ["Überschuss-Mining", "ueb_wolken", "Bei Wolken stabile Leistung halten statt Hoch und Runter", "", 1, "bool"],
+  ["Überschuss-Mining", "einspeise_limit_w", "Einspeisegrenze der Anlage (0 = keine) – abgeregelten Strom nutzen", "W", 100],
+  ["Überschuss-Mining", "ueb_probe_w", "An der Grenze herantasten in Schritten von", "W", 100],
+  ["Leise-Modus", "leise_aktiv", "Leise-Modus: Leistung zu festen Zeiten begrenzen", "", 1, "bool"],
+  ["Leise-Modus", "leise_von", "Leise von", "Uhr", 1],
+  ["Leise-Modus", "leise_bis", "Leise bis", "Uhr", 1],
+  ["Leise-Modus", "leise_w", "Höchstens je Miner", "W", 100],
+  ["Pool", "pool_token", "Braiins-Pool-Zugangstoken (nur Lesen – für Pool-Vergleich und Steuer-Liste)", "", 0, "text"],
   ["Gesundheit", "spreizung_max", "Spreizung höchstens", "K", 0.5],
   ["Gesundheit", "wartung_intervall_h", "Wartung alle", "h", 50],
   ["Investition", "invest_s21", "Miner (Kaufpreis)", "€", 10],
@@ -198,6 +232,7 @@ const SETTINGS_FIELDS = [
   ["Investition", "inbetriebnahme", "Inbetriebnahme", "", 1, "date"],
   ["Push-Nachrichten", "notify_dienst", "Handy / Dienst", "", 1, "notify"],
   ["Push-Nachrichten", "push_notaus", "Bei Notaus", "", 1, "bool"],
+  ["Push-Nachrichten", "jahresbericht_push", "Jahresbericht Anfang Januar", "", 1, "bool"],
   ["Push-Nachrichten", "push_pumpe", "Wenn Kühlerpumpe nicht erreichbar", "", 1, "bool"],
   ["Push-Nachrichten", "push_offline", "Wenn Miner 5 min offline", "", 1, "bool"],
   ["Push-Nachrichten", "push_haehne", "Vorschlag: Hähne auf Kühler / Puffer umstellen", "", 1, "bool"],
@@ -710,8 +745,10 @@ class S21HeizungPanel extends HTMLElement {
     return this._cfg[role];
   }
   _mainPump() {
+    if (this._luft()) return "";
     const k = this.st("betriebsart");
-    return k && k.state === "Kühler" && this.id("pumpe_kuehler") ? "pumpe_kuehler" : "kuehlpumpe";
+    const kuehl = this._ueb() || (k && k.state === "Kühler");
+    return kuehl && this.id("pumpe_kuehler") ? "pumpe_kuehler" : "kuehlpumpe";
   }
   _minerN() {
     return Math.max(1, Math.min(4, Math.round(Number(this._settings && this._settings.miner_anzahl) || 1)));
@@ -789,7 +826,7 @@ class S21HeizungPanel extends HTMLElement {
     const settings = this.$("settings");
     settings.innerHTML = NUMBER_ROLES.map(
       ([role, label]) => `
-      <div class="setting" data-role="${role}">
+      <div class="setting ${role === "wasser_max" ? "nur-wasser" : ["min_watt", "max_watt"].includes(role) ? "" : "nur-heizung"}" data-role="${role}">
         <div class="setting-head"><span>${label}</span><b data-v="${role}">–</b></div>
         <input type="range" data-r="${role}">
       </div>`
@@ -943,6 +980,16 @@ class S21HeizungPanel extends HTMLElement {
     this.$("demo-open").addEventListener("click", () => this._demoStart());
     this.$("demo-stop").addEventListener("click", () => this._demoStop());
     this.$("diag-btn").addEventListener("click", () => this._diagnose());
+    this.$("pv-neu").addEventListener("click", () => this._renderPool(true));
+    this.$("jb-btn").addEventListener("click", () => this._jahresbericht());
+    this.$("st-csv").addEventListener("click", () => this._steuerCsv());
+    this.$("jb-share").addEventListener("click", () => {
+      this.$("sh-modal").hidden = false;
+      this._shareDraw(`jahr:${this.$("jb-jahr").value || new Date().getFullYear()}`);
+    });
+    this._mvSetup();
+    this.$("an-seg").querySelectorAll("[data-an]").forEach((b) => b.addEventListener("click", () => this._setAnwendung(b.dataset.an)));
+    this.$("kue-seg").querySelectorAll("[data-kue]").forEach((b) => b.addEventListener("click", () => this._setKuehlung(b.dataset.kue)));
     this.$("lang-sel").value = this._lang || "de";
     if (this._lang === "en") this._applyLang();
     this.$("lang-sel").addEventListener("change", (ev) => this._setLang(ev.target.value));
@@ -1090,6 +1137,13 @@ class S21HeizungPanel extends HTMLElement {
 
   _update() {
     if (!this._built || !this._hass) return;
+    this._applyAnwendung();
+    const saL = ((this.st("status") || {}).attributes) || {};
+    if (this.$("leise-chip")) {
+      this.$("leise-chip").hidden = !saL.leise;
+      this._set("leise-chip", saL.leise ? `🌙 Leise-Modus bis ${String(Math.round(Number((this._settings || {}).leise_bis) || 7)).padStart(2, "0")}:00 – höchstens ${fmt(Number((this._settings || {}).leise_w) || 1500)} W je Miner` : "");
+    }
+    if (this._ueb() && this._view === "overview") this._renderFlow();
 
     const oben = this.num("puffer_oben");
     const unten = this.num("puffer_unten");
@@ -1113,7 +1167,7 @@ class S21HeizungPanel extends HTMLElement {
     const status = this.st("status") ? this.st("status").state : "";
     const modus = this.st("modus") ? this.st("modus").state : "";
     const bedarf = this.on("heizbedarf");
-    const kuehler = !!this.st("betriebsart") && this.st("betriebsart").state === "Kühler";
+    const kuehler = this._ueb() || (!!this.st("betriebsart") && this.st("betriebsart").state === "Kühler");
 
     // Füllgrad: 0 % bei 20 °C im Mittel, 100 % bei der Abschaltgrenze
     let fill = NaN;
@@ -1127,7 +1181,7 @@ class S21HeizungPanel extends HTMLElement {
     if (status.includes("NOTAUS")) [pillCls, pillTxt] = ["alarm", "Notaus"];
     else if (phase === "vorlauf") [pillCls, pillTxt] = ["warn", "Pumpen-Vorlauf"];
     else if (!autoOn && !minerOn) [pillCls, pillTxt] = ["idle", "Hand · aus"];
-    else if (minerOn) [pillCls, pillTxt] = ["ok", kuehler ? "Kühlerbetrieb" : "Heizt"];
+    else if (minerOn) [pillCls, pillTxt] = ["ok", this._ueb() ? "Mint mit PV" : kuehler ? "Kühlerbetrieb" : "Heizt"];
     pill.className = `pill ${pillCls}`;
     this._set("pill-text", pillTxt);
     this._set("status", status && status !== "unknown" ? status : "Noch kein Status – Regler einschalten");
@@ -1135,9 +1189,9 @@ class S21HeizungPanel extends HTMLElement {
     /* Alarme */
     const alarms = [];
     if (status.includes("NOTAUS")) alarms.push(status);
-    if (this.id(mp) && !this.avail(mp) && leistung > 200)
+    if (mp && this.id(mp) && !this.avail(mp) && leistung > 200)
       alarms.push("Kühlerpumpe nicht erreichbar, obwohl der Miner Strom zieht – sofort prüfen!");
-    if (Number.isFinite(heiss) && Number.isFinite(this.num("wasser_max")) && heiss >= this.num("wasser_max") - 3)
+    if (!this._luft() && Number.isFinite(heiss) && Number.isFinite(this.num("wasser_max")) && heiss >= this.num("wasser_max") - 3)
       alarms.push(`Wasser ${fmt(heiss, 1)} °C – nahe an der Notaus-Grenze (${fmt(this.num("wasser_max"))} °C)`);
     const alarmEl = this.$("alarms");
     const alarmHtml = alarms.map((a) => `<div class="alarm">⚠️ ${escapeHtml(a)}</div>`).join("");
@@ -1344,7 +1398,15 @@ class S21HeizungPanel extends HTMLElement {
       this._renderLernen();
     }
     if (this._view === "mining") this._renderMiningLive();
-    if (this._view === "auswertung") this._renderAuswertung();
+    if (this._view === "mining") {
+      this._renderPool();
+      this._renderMv();
+    }
+    if (this._view === "auswertung") {
+      this._jbFill();
+      this._renderAuswertung();
+      if (this._ueb()) this._renderUebAuswertung();
+    }
     if (this._view === "labor") {
       this._renderLabor();
       this._loadDirektInfo();
@@ -1750,7 +1812,8 @@ class S21HeizungPanel extends HTMLElement {
       const need = Number.isFinite(mean) ? (s.puffer_liter * WH_PER_L_K * Math.max(0, aus - mean)) / 1000 : NaN;
       const heat = frei * (s.wasseranteil / 100);
       let reicht = "";
-      if (kuehler) reicht = `❄ Kühlerbetrieb: ca. ${fmt(frei, 1)} kWh für Mining verfügbar`;
+      if (this._ueb()) reicht = `☀️ Ca. ${fmt(frei, 1)} kWh Überschuss für Mining erwartet`;
+      else if (kuehler) reicht = `❄ Kühlerbetrieb: ca. ${fmt(frei, 1)} kWh für Mining verfügbar`;
       else if (Number.isFinite(need) && need < 0.5) reicht = "✅ Puffer ist schon voll";
       else if (Number.isFinite(need)) {
         const p = Math.min(100, (heat / need) * 100);
@@ -1813,15 +1876,23 @@ class S21HeizungPanel extends HTMLElement {
     const mpk = this._mainPump();
     const mpn = mpk === "pumpe_kuehler" ? "Notkühler-Pumpe" : "Kühlerpumpe";
     const mpOn = this.on(mpk);
-    if (!this.id(mpk)) add("na", mpn, "nicht zugeordnet");
+    if (!mpk) add("ok", "Kühlung", "luftgekühlt – keine Pumpe");
+    else if (!this.id(mpk)) add("na", mpn, "nicht zugeordnet");
     else if (!this.avail(mpk)) add("bad", mpn, "nicht erreichbar");
     else if (minerOn && !mpOn) add("bad", mpn, "aus, obwohl der Miner läuft");
     else add("ok", mpn, mpOn ? "läuft" : "aus (Miner steht)");
 
-    if (minerOn && Number.isFinite(heiss - kalt)) {
+    if (this._luft()) {
+      /* luftgekühlt: keine Spreizung */
+    } else if (minerOn && Number.isFinite(heiss - kalt)) {
       const d = heiss - kalt;
       add(d <= s.spreizung_max ? "ok" : "warn", "Spreizung", d <= s.spreizung_max ? `${fmt(d, 1)} K` : `${fmt(d, 1)} K – Durchfluss zu gering?`);
     } else add("na", "Spreizung", minerOn ? "keine Daten" : "Miner läuft nicht");
+    if (this._luft()) {
+      const bt = this.num("avg_temp");
+      const g = Number(s.luft_max_temp) || 85;
+      add(!Number.isFinite(bt) ? "na" : bt < g - 5 ? "ok" : bt < g ? "warn" : "bad", "Board-Temperatur", Number.isFinite(bt) ? `${fmt(bt)} °C (Notaus ab ${fmt(g)} °C)` : "keine Daten");
+    }
 
     // Wartung: Betriebsstunden (Stunden mit > 300 W) seit der letzten Wartung
     let hours = NaN;
@@ -1866,7 +1937,8 @@ class S21HeizungPanel extends HTMLElement {
     const notifyServices = this._hass && this._hass.services && this._hass.services.notify ? Object.keys(this._hass.services.notify).sort() : [];
     SETTINGS_FIELDS.forEach(([section, k, label, unit, step, type]) => {
       if (section !== sec) {
-        html += `<div class="bz-sec">${section}</div>`;
+        const heiz = ["Kamin", "Vorheizen nach Wetter", "Warmwasser", "Ölheizung (Schätzung über Stromaufnahme)"].includes(section);
+        html += `${sec ? "</div>" : ""}<div class="bz-group ${heiz ? "nur-heizung" : section === "Überschuss-Mining" ? "nur-ueb" : ""}"><div class="bz-sec">${section}</div>`;
         sec = section;
       }
       const v = this._settings[k];
@@ -1887,7 +1959,7 @@ class S21HeizungPanel extends HTMLElement {
       else
         html += `<label>${label}<span><input type="number" min="0" step="${step}" data-set="${k}" value="${v}"> ${unit}</span></label>`;
     });
-    form.innerHTML = html;
+    form.innerHTML = html + (sec ? "</div>" : "");
   }
 
   async _putSettings(settings) {
@@ -2311,9 +2383,12 @@ class S21HeizungPanel extends HTMLElement {
     const hm = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
     const heuteKey = new Date(st[0].t).toDateString();
     const wann = (iso) => (new Date(iso).toDateString() === heuteKey ? `heute ${hm(iso)}` : `${wd(iso)} ${hm(iso)}`);
-    const bt = fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
+    const ueb = fp.anwendung === "ueberschuss";
+    const tageX = fp.tage || {};
+    const kx = Object.keys(tageX).sort();
+    const bt = ueb ? `${fmt((tageX[kx[0]] || {}).stunden || 0, 1)} h Mining heute` : fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
     badge.textContent = obadge.textContent = bt;
-    badge.className = obadge.className = `badge ${fp.kamin_ab ? "warn" : "ok"}`;
+    badge.className = obadge.className = `badge ${!ueb && fp.kamin_ab ? "warn" : "ok"}`;
     /* Zusammenfassung (Übersicht + Seite) */
     const tage = fp.tage || {};
     const keys = Object.keys(tage).sort();
@@ -2321,8 +2396,15 @@ class S21HeizungPanel extends HTMLElement {
       const t = tage[k] || {};
       return `<div class="gw-stat"><span>${lbl}</span><b>${fmt(t.stunden || 0, 1)} h</b><small>${fmt(t.miner_kwh || 0, 1)} kWh Miner${t.netz_kwh > 0.05 ? ` · ${fmt(t.netz_kwh, 1)} kWh Netz ≈ ${fmt(t.netz_eur != null ? t.netz_eur : t.netz_kwh * (Number(this._settings.strompreis) || 0), 2)} €` : " · nur PV"}</small></div>`;
     };
-    const sum =
-      (keys[0] ? tile("Heute noch", keys[0]) : "") +
+    const satsKwh = Number(((fp.rentabel || {}).sats_kwh)) || 0;
+    const einsCt = Number(fp.einspeise_ct) || 0;
+    const mkwh = keys.reduce((a, k) => a + ((tage[k] || {}).miner_kwh || 0) - ((tage[k] || {}).netz_kwh || 0), 0);
+    const sum = ueb
+      ? (keys[0] ? tile("Heute noch", keys[0]) : "") +
+        (keys[1] ? tile("Morgen", keys[1]) : "") +
+        `<div class="gw-stat"><span>Erwartete sats</span><b>${satsKwh ? fmt(keys.reduce((a, k) => a + ((tage[k] || {}).miner_kwh || 0), 0) * satsKwh) : "–"}</b><small>heute und morgen</small></div>` +
+        `<div class="gw-stat"><span>Einspeisung stattdessen</span><b>${fmt((mkwh * einsCt) / 100, 2)} €</b><small>${fmt(mkwh, 1)} kWh PV × ${fmt(einsCt, 1)} ct</small></div>`
+      : (keys[0] ? tile("Heute noch", keys[0]) : "") +
       (keys[1] ? tile("Morgen", keys[1]) : "") +
       `<div class="gw-stat"><span>Puffer voll</span><b>${fp.voll_um ? wann(fp.voll_um) : "–"}</b><small>${fp.voll_um ? "Miner regelt dann ab" : "wird bis morgen nicht voll"}</small></div>` +
       `<div class="gw-stat"><span>Kamin / Öl nötig</span><b>${fp.kamin_ab ? wann(fp.kamin_ab) : "nicht nötig"}</b><small>${fp.kamin_ab ? `Puffer oben unter ${fmt(this._settings.puffer_min_nutz)} °C` : "bis Mitternacht morgen"}</small></div>`;
@@ -2349,7 +2431,7 @@ class S21HeizungPanel extends HTMLElement {
       const yy = T + ((yb - T) * g) / 4;
       svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="grid"/>`;
       svg += `<text x="${L - 4}" y="${yy + 4}" text-anchor="end" class="axis">${fmt((maxW * (4 - g)) / 4 / 1000, 1)}</text>`;
-      svg += `<text x="${W - R + 4}" y="${yy + 4}" class="axis">${fmt(tMax - ((tMax - tMin) * g) / 4)}°</text>`;
+      if (!ueb) svg += `<text x="${W - R + 4}" y="${yy + 4}" class="axis">${fmt(tMax - ((tMax - tMin) * g) / 4)}°</text>`;
     }
     svg += `<text x="${L - 4}" y="${yb + 14}" text-anchor="end" class="axis">kW</text>`;
     /* Preis-Klassen als Hintergrund */
@@ -2372,7 +2454,7 @@ class S21HeizungPanel extends HTMLElement {
       if (d.getHours() === 0 && d.getMinutes() === 0 && k > 0) svg += `<line x1="${L + k * bw}" x2="${L + k * bw}" y1="${T}" y2="${H - B}" class="fp-mid"/><text x="${L + k * bw + 4}" y="${T + 10}" class="axis">morgen</text>`;
       if (d.getHours() % 3 === 0 && d.getMinutes() === 0) svg += `<text x="${L + k * bw}" y="${H - 8}" text-anchor="middle" class="axis">${d.getHours()}</text>`;
     });
-    svg += `<polyline points="${st.map((x, k) => `${L + k * bw + bw / 2},${yt(x.oben)}`).join(" ")}" class="fp-t"/>`;
+    if (!ueb) svg += `<polyline points="${st.map((x, k) => `${L + k * bw + bw / 2},${yt(x.oben)}`).join(" ")}" class="fp-t"/>`;
     if (st.some((x) => x.soll != null)) {
       let d = "";
       st.forEach((x, k) => {
@@ -2383,7 +2465,7 @@ class S21HeizungPanel extends HTMLElement {
       svg += `<path d="${d}" class="fp-soll"/>`;
     }
     const leer = Number(this._settings.puffer_min_nutz) || 35;
-    if (leer >= tMin && leer <= tMax) svg += `<line x1="${L}" x2="${W - R}" y1="${yt(leer)}" y2="${yt(leer)}" class="fp-leer"/>`;
+    if (!ueb && leer >= tMin && leer <= tMax) svg += `<line x1="${L}" x2="${W - R}" y1="${yt(leer)}" y2="${yt(leer)}" class="fp-leer"/>`;
     const mark = (iso, txt, cls) => {
       const k = st.findIndex((x) => x.t === iso);
       if (k < 0) return "";
@@ -2425,12 +2507,12 @@ class S21HeizungPanel extends HTMLElement {
       .map((x) => {
         const d = new Date(x.t);
         const neuerTag = d.getHours() === 0 && d.getMinutes() === 0;
-        return `${neuerTag ? `<tr class="fp-day"><td colspan="8">${d.toLocaleDateString(LOCALE, { weekday: "long", day: "2-digit", month: "2-digit" })}</td></tr>` : ""}<tr class="${x.w ? "on" : ""}">
+        return `${neuerTag ? `<tr class="fp-day"><td colspan="${ueb ? 7 : 8}">${d.toLocaleDateString(LOCALE, { weekday: "long", day: "2-digit", month: "2-digit" })}</td></tr>` : ""}<tr class="${x.w ? "on" : ""}">
           <td>${hm(x.t)}</td><td><b>${x.w ? fmt(x.w) + " W" : "–"}</b></td><td>${fmt(x.pv)} W</td><td class="${x.netz ? "netz" : ""}">${x.netz ? fmt(x.netz) + " W" : "–"}</td>
-          <td class="${x.klasse ? "pk-" + x.klasse : ""}">${x.preis != null ? fmt(x.preis, 1) : "–"}</td><td>${fmt(x.oben, 1)} °C</td><td>${x.aussen != null ? fmt(x.aussen) + " °C" : "–"}</td><td class="dim">${escapeHtml(x.grund)}</td></tr>`;
+          <td class="${x.klasse ? "pk-" + x.klasse : ""}">${x.preis != null ? fmt(x.preis, 1) : "–"}</td>${ueb ? "" : `<td>${fmt(x.oben, 1)} °C</td>`}<td>${x.aussen != null ? fmt(x.aussen) + " °C" : "–"}</td><td class="dim">${escapeHtml(x.grund)}</td></tr>`;
       })
       .join("");
-    const tab = `<table class="btable fp-tab"><tr><th>Zeit</th><th>Miner</th><th>PV</th><th>Netz</th><th>ct/kWh</th><th>Puffer oben</th><th>Außen</th><th>Warum</th></tr>${rows}</table>`;
+    const tab = `<table class="btable fp-tab"><tr><th>Zeit</th><th>Miner</th><th>PV</th><th>Netz</th><th>ct/kWh</th>${ueb ? "" : "<th>Puffer oben</th>"}<th>Außen</th><th>Warum</th></tr>${rows}</table>`;
     const tb = this.$("fp-tab");
     if (tb && tb.innerHTML !== tab) tb.innerHTML = tab;
   }
@@ -2469,6 +2551,21 @@ class S21HeizungPanel extends HTMLElement {
     b.className = `badge ${r.lohnt_heizen ? "ok" : "warn"}`;
     const max = Math.max(r.grenze_ct * 1.4, j * 1.15, 10);
     const pos = (v) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
+    if (fp.anwendung === "ueberschuss") {
+      const e = Number(fp.einspeise_ct) || 0;
+      const besser = r.mining_ct > e;
+      b.textContent = besser ? "Mining lohnt mehr" : "Einspeisen lohnt mehr";
+      b.className = `badge ${besser ? "ok" : "warn"}`;
+      const h2 = `<p class="rt-verdict ${besser ? "ok" : "bad"}">${besser ? `✅ Jede kWh PV bringt im Miner ${fmt(r.mining_ct, 1)} ct – ${fmt(r.mining_ct - e, 1)} ct mehr als die Einspeisung.` : `⚠️ Einspeisen bringt gerade ${fmt(e, 1)} ct je kWh – mehr als Mining (${fmt(r.mining_ct, 1)} ct).`}</p>
+        <div class="gw-stats">
+          <div class="gw-stat"><span>Bitcoin je kWh</span><b>${fmt(r.mining_ct, 1)} ct</b><small>${fmt(r.sats_kwh)} sats · bei ${fmt(r.jth, 1)} J/TH</small></div>
+          <div class="gw-stat"><span>Einspeisevergütung</span><b>${fmt(e, 1)} ct</b><small>aus den Einstellungen</small></div>
+          <div class="gw-stat"><span>Netzstrom lohnt unter</span><b>${fmt(r.grenze_kuehler_ct, 1)} ct</b><small>nur Mining, ohne Wärme</small></div>
+          <div class="gw-stat"><span>Hashprice</span><b>${fmt(r.hashprice_eur * 100, 2)} ct</b><small>je TH/s und Tag</small></div>
+        </div>`;
+      if (box.innerHTML !== h2) box.innerHTML = h2;
+      return;
+    }
     const html = `
       <p class="rt-verdict ${r.lohnt_heizen ? "ok" : "bad"}">${r.lohnt_immer ? "✅ Strom ist so billig, dass sich Mining sogar ohne Wärmebedarf lohnt." : r.lohnt_heizen ? `✅ Heizen mit dem Miner ist gerade günstiger als mit ${r.ersatz}.` : `⚠️ Mit Netzstrom ist ${r.ersatz} gerade günstiger – Miner am besten nur mit PV.`}</p>
       <div class="rt-scale">
@@ -2589,8 +2686,14 @@ class S21HeizungPanel extends HTMLElement {
       waerme: "Puffer oben wird auf der Soll-Temperatur gehalten (Tag/Nacht): fällt er um die Hysterese darunter, lädt der Miner, bis Puffer unten das Soll erreicht. PV-Überschuss lädt zusätzlich bis zur Abschalttemperatur.",
       manuell: "Du legst Zeitfenster fest: Miner an mit fester Leistung, aus, oder Puffer auf eine Temperatur bringen. Außerhalb der Fenster gilt, was du unten wählst.",
     };
-    this._set("fs-txt", TXT[s]);
-    this.$("fs-soll").hidden = !["boerse", "waerme"].includes(s);
+    const TXT_UEB = {
+      regelung: "Die Miner laufen mit dem PV-Überschuss – Hausspeicher zuerst, gestuft, mit Glättung gegen Wolken.",
+      pv: "Die Miner laufen mit dem PV-Überschuss – Hausspeicher zuerst, gestuft, mit Glättung gegen Wolken.",
+      boerse: "PV-Überschuss wird immer genutzt. Zusätzlich minen die Miner mit Netzstrom in Stunden, in denen der Strom billiger ist als der Bitcoin-Ertrag je kWh (z. B. bei negativen Preisen).",
+      manuell: TXT.manuell,
+    };
+    this._set("fs-txt", this._ueb() ? TXT_UEB[s] || TXT_UEB.regelung : TXT[s]);
+    this.$("fs-soll").hidden = this._ueb() || !["boerse", "waerme"].includes(s);
     this.$("fs-man").hidden = s !== "manuell";
     this.$("fs-dirty").hidden = !this._fsDirty;
     if (s === "manuell") this._fsRows();
@@ -2702,6 +2805,17 @@ class S21HeizungPanel extends HTMLElement {
 
   /* ----- Einrichtungs-Assistent ----- */
   _wzSteps() {
+    const w = this._wz || {};
+    if (w.anw === "ueberschuss") {
+      const steps = [
+        { id: "start", t: "Willkommen" },
+        { id: "miner", t: "Miner" },
+        { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["pv_erzeugung", 0], ["speicher_soc", 0], ["speicher_leistung", 0], ["pv_prognose_rest", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["speicher_prio", "bool", "Hausspeicher zuerst laden"], ["einspeiseverguetung", "num", "Einspeisevergütung", "€/kWh", 0.001], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01], ["miner_anzahl", "num", "Anzahl Miner", "", 1]], txt: "Der Netz-Sensor ist Pflicht – daraus berechnet die Integration den Überschuss. Mit Hausspeicher-Sensoren lädt der Akku zuerst. PV-Erzeugung ist optional und zeigt den Energiefluss und die Eigenverbrauchsquote." },
+      ];
+      if (w.kue !== "luft") steps.push({ id: "pumpen", t: "Wasser & Pumpen", roles: [["wasser1", 1], ["wasser2", 1], ["pumpe_kuehler", 0], ["kuehlpumpe", 0]], txt: "Hydro-Miner brauchen Wasserfühler (Vorlauf/Rücklauf) und eine Pumpe zum Kühler – ohne laufende Pumpe startet der Miner nie. Die Notkühler-Pumpe hat Vorrang, sonst wird die Miner-Pumpe genutzt." });
+      steps.push({ id: "fertig", t: "Fertig" });
+      return steps;
+    }
     return [
       { id: "start", t: "Willkommen" },
       { id: "miner", t: "Miner" },
@@ -2717,7 +2831,7 @@ class S21HeizungPanel extends HTMLElement {
     const sug = this._autoSuggest ? this._autoSuggest() : {};
     const map = {};
     (this._roles || []).forEach((r) => (map[r.key] = (this._cfg || {})[r.key] || (sug[r.key] && sug[r.key].id) || ""));
-    this._wz = { i: 0, map, sug, set: { ...this._settings } };
+    this._wz = { i: 0, map, sug, set: { ...this._settings }, anw: this._ueb() ? "ueberschuss" : "heizung", kue: (this._settings || {}).kuehlung || "hydro" };
     this.$("wz-modal").hidden = false;
     this._wzRender();
   }
@@ -2747,7 +2861,17 @@ class S21HeizungPanel extends HTMLElement {
     let html = "";
     if (st.id === "start") {
       html = `<h2>Antminer Heizung einrichten</h2>
-        <p>In sechs kurzen Schritten verbindest du Miner, Pufferspeicher, Strom und Pumpen. Passende Sensoren schlägt der Assistent selbst vor (orange markiert) – du musst sie nur prüfen.</p>
+        <p>In wenigen kurzen Schritten verbindest du Miner, Strom und – je nach Anwendung – Puffer und Pumpen. Passende Sensoren schlägt der Assistent selbst vor (orange markiert) – du musst sie nur prüfen.</p>
+        <h3 class="wz-q">Wofür nutzt du deine Miner?</h3>
+        <div class="wz-pick">
+          <button class="${w.anw === "heizung" ? "sel" : ""}" data-wzan="heizung"><span>🔥</span><b>Heizung</b><small>Der Miner heizt einen Pufferspeicher – mit PV, Kamin, Öl und Warmwasser.</small></button>
+          <button class="${w.anw === "ueberschuss" ? "sel" : ""}" data-wzan="ueberschuss"><span>☀️</span><b>Überschuss-Mining</b><small>Die Miner nutzen nur PV-Strom, der sonst eingespeist würde – ohne Heizung.</small></button>
+        </div>
+        ${w.anw === "ueberschuss" ? `<div class="wz-pick small">
+          <button class="${w.kue !== "luft" ? "sel" : ""}" data-wzkue="hydro"><span>💧</span><b>Hydro</b><small>Wasserkreis mit Pumpe und Kühler</small></button>
+          <button class="${w.kue === "luft" ? "sel" : ""}" data-wzkue="luft"><span>🌀</span><b>Luftgekühlt</b><small>keine Pumpen, kein Wasser</small></button>
+        </div>` : ""}
+        <p class="dim small">Du kannst das später jederzeit unter Einstellungen → Anwendung umstellen.</p>
         <div class="wz-lang"><span>Sprache / Language:</span><button class="${this._lang === "de" ? "sel" : ""}" data-lang="de">🇩🇪 Deutsch</button><button class="${this._lang === "en" ? "sel" : ""}" data-lang="en">🇬🇧 English</button></div>
         <div class="wz-big"><button class="primary" data-wzgo="1">Los geht's →</button><button class="ghost" data-wzdemo>🎬 Erst die Demo ansehen</button></div>
         <p class="dim small">Nichts wird geschaltet, bevor du am Ende auf „Speichern“ drückst. Den Assistenten findest du jederzeit unter Einstellungen → Hilfe.</p>`;
@@ -2761,9 +2885,10 @@ class S21HeizungPanel extends HTMLElement {
         <div data-k="wz-found"></div><p class="ed-msg" data-k="wz-msg"></p>
         <details><summary>Ich nutze hass-miner oder eigene Entitäten</summary>${this._wzRole("miner_switch", 0)}${this._wzRole("power_limit", 0)}${this._wzRole("hashrate", 0)}</details>`}`;
     } else if (st.id === "fertig") {
-      const req = ["puffer_oben", "puffer_unten", "wasser1", "netz", "kuehlpumpe"];
+      const req = w.anw === "ueberschuss" ? (w.kue === "luft" ? ["netz"] : ["netz", "wasser1", "wasser2"]) : ["puffer_oben", "puffer_unten", "wasser1", "netz", "kuehlpumpe"];
       const minerOk = Object.keys(this._direkt || {}).length || w.map.miner_switch;
       const rows = [...req.map((k) => [((this._roles || []).find((r) => r.key === k) || {}).label || k, !!(w.map[k] && this._hass.states[w.map[k]])]), ["Miner", !!minerOk]];
+      if (w.anw === "ueberschuss" && w.kue !== "luft") rows.push(["Pumpe (Notkühler oder Miner)", !!((w.map.pumpe_kuehler && this._hass.states[w.map.pumpe_kuehler]) || (w.map.kuehlpumpe && this._hass.states[w.map.kuehlpumpe]))]);
       const ok = rows.every((r) => r[1]);
       html = `<h2>${ok ? "Alles bereit 🎉" : "Fast fertig"}</h2>
         <ul class="wz-check">${rows.map(([l, v]) => `<li class="${v ? "ok" : "bad"}">${v ? "✓" : "✗"} ${escapeHtml(l)}</li>`).join("")}</ul>
@@ -2829,7 +2954,13 @@ class S21HeizungPanel extends HTMLElement {
           m.className = `ed-msg ${c}`;
         }
       };
-      if (t.dataset.lang) {
+      if (t.dataset.wzan) {
+        this._wz.anw = t.dataset.wzan;
+        this._wzRender();
+      } else if (t.dataset.wzkue) {
+        this._wz.kue = t.dataset.wzkue;
+        this._wzRender();
+      } else if (t.dataset.lang) {
         this._setLang(t.dataset.lang);
         this._wzRender();
       } else if (t.dataset.wzgo) {
@@ -2880,8 +3011,10 @@ class S21HeizungPanel extends HTMLElement {
             const r = await this._hass.callWS({ type: "s21_heizung/set_entities", entities });
             this._cfg = r.entities || this._cfg;
           }
-          const keys = ["netz_negativ", "strompreis", "puffer_liter", "kamin_aktiv", "oel_aktiv"];
-          await this._putSettings(Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])));
+          const keys = ["netz_negativ", "strompreis", "puffer_liter", "kamin_aktiv", "oel_aktiv", "einspeiseverguetung", "speicher_prio", "miner_anzahl"];
+          await this._putSettings({ ...Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])), kuehlung: this._wz.kue || "hydro" });
+          await this._hass.callService("select", "select_option", { entity_id: "select.s21_heizung_anwendung", option: this._wz.anw === "ueberschuss" ? "Überschuss-Mining" : "Heizung" });
+          this._lastUeb = null;
           if (t.dataset.wzsave === "auto") {
             const id = this.id("steuerung") || "select.s21_heizung_steuerung";
             await this._hass.callService("select", "select_option", { entity_id: id, option: "Automatik" });
@@ -2910,7 +3043,8 @@ class S21HeizungPanel extends HTMLElement {
       skip = localStorage.getItem("s21_wz_skip") === "1";
     } catch (e) {}
     const c = this._cfg || {};
-    const fehlt = ["puffer_oben", "kuehlpumpe"].some((k) => !c[k]) || (!c.miner_switch && !Object.keys(this._direkt || {}).length);
+    const keinMiner = !c.miner_switch && !Object.keys(this._direkt || {}).length;
+    const fehlt = this._ueb() ? !c.netz || keinMiner : ["puffer_oben", "kuehlpumpe"].some((k) => !c[k]) || keinMiner;
     if (fehlt && !skip && this.$("wz-modal").hidden) this._wzOpen();
   }
 
@@ -3084,6 +3218,392 @@ class S21HeizungPanel extends HTMLElement {
     }
   }
 
+  /* ----- Überschuss-Mining ----- */
+  _ueb() {
+    const sa = ((this.st("status") || {}).attributes) || {};
+    if (sa.anwendung) return sa.anwendung === "ueberschuss";
+    const a = this._hass && this._hass.states["select.s21_heizung_anwendung"];
+    return !!a && a.state === "Überschuss-Mining";
+  }
+
+  _luft() {
+    return this._ueb() && ((this._settings || {}).kuehlung || "hydro") === "luft";
+  }
+
+  _applyAnwendung() {
+    const ueb = this._ueb();
+    const luft = this._luft();
+    if (this._lastUeb === `${ueb}${luft}`) return;
+    this._lastUeb = `${ueb}${luft}`;
+    this.classList.toggle("ueb", ueb);
+    this.classList.toggle("luft", luft);
+    if (ueb && this._view === "anlage") this._setView("overview");
+    this.$("an-seg") && this.$("an-seg").querySelectorAll("[data-an]").forEach((b) => b.classList.toggle("sel", b.dataset.an === (ueb ? "ueberschuss" : "heizung")));
+    this.$("kue-seg") && this.$("kue-seg").querySelectorAll("[data-kue]").forEach((b) => b.classList.toggle("sel", b.dataset.kue === ((this._settings || {}).kuehlung || "hydro")));
+  }
+
+  async _setAnwendung(an) {
+    await this._hass.callService("select", "select_option", { entity_id: "select.s21_heizung_anwendung", option: an === "ueberschuss" ? "Überschuss-Mining" : "Heizung" });
+    this._lastUeb = null;
+    this._fpAt = 0;
+    setTimeout(() => {
+      this._applyAnwendung();
+      this._update();
+      this._loadFahrplan(true);
+    }, 600);
+  }
+
+  async _setKuehlung(k) {
+    await this._putSettings({ kuehlung: k });
+    this._lastUeb = null;
+    this._applyAnwendung();
+    this._update();
+  }
+
+  _netzImport() {
+    const s = this.st("netz");
+    let v = s ? parseFloat(s.state) : NaN;
+    if (!Number.isFinite(v)) return NaN;
+    const u = String((s.attributes || {}).unit_of_measurement || "").toLowerCase();
+    if (u === "kw") v *= 1000;
+    return Number((this._settings || {}).netz_negativ) ? v : -v; /* positiv = Bezug, negativ = Einspeisung */
+  }
+
+  _renderFlow() {
+    const ml = this._hass.states["sensor.s21_heizung_miner_leistung"];
+    const miner = ml && Number.isFinite(parseFloat(ml.state)) ? parseFloat(ml.state) : this.num("leistung");
+    const netz = this._netzImport();
+    const pvGen = this.num("pv_erzeugung");
+    const akku = this.num("speicher_leistung");
+    const soc = this.num("speicher_soc");
+    const imp = Number.isFinite(netz) ? Math.max(0, netz) : NaN;
+    const exp = Number.isFinite(netz) ? Math.max(0, -netz) : NaN;
+    const haus = Number.isFinite(pvGen) && Number.isFinite(netz) ? pvGen + netz - (Number.isFinite(miner) ? miner : 0) - (Number.isFinite(akku) ? akku : 0) : NaN;
+    const kw = (w) => (!Number.isFinite(w) ? "–" : Math.abs(w) >= 1000 ? `${fmt(w / 1000, 1)} kW` : `${fmt(w)} W`);
+    this._set("fl-pv", kw(pvGen));
+    this._set("fl-haus", kw(haus));
+    this._set("fl-miner", kw(miner));
+    this._set("fl-netz", !Number.isFinite(netz) ? "–" : exp > 30 ? kw(exp) : kw(imp));
+    this._set("fl-netz-l", !Number.isFinite(netz) ? "Netz" : exp > 30 ? "Einspeisung" : "Netzbezug");
+    this._set("fl-akku", Number.isFinite(soc) ? `${fmt(soc)} %` : kw(akku));
+    this._set("fl-akku-l", !Number.isFinite(akku) ? "Akku" : akku > 30 ? "Akku lädt" : akku < -30 ? "Akku entlädt" : "Akku");
+    this._set("fl-hash", Number.isFinite(this.num("hashrate")) ? `${fmt(this.num("hashrate"), 1)} TH/s` : "");
+    const card = this.$("flow-card");
+    if (card) {
+      card.classList.toggle("akku", Number.isFinite(akku) || Number.isFinite(soc));
+      const on = (k, b) => card.querySelector(`[data-fl="${k}"]`) && card.querySelector(`[data-fl="${k}"]`).classList.toggle("on", !!b);
+      on("pv", pvGen > 30 || (!Number.isFinite(pvGen) && miner > 200 && !(imp > 30)));
+      on("miner", miner > 30);
+      on("haus", haus > 30 || !Number.isFinite(haus));
+      on("netz", Number.isFinite(netz) && Math.abs(netz) > 30);
+      card.querySelector('[data-fl="netz"]') && card.querySelector('[data-fl="netz"]').classList.toggle("rev", imp > 30);
+      on("akku", Number.isFinite(akku) && Math.abs(akku) > 30);
+      card.querySelector('[data-fl="akku"]') && card.querySelector('[data-fl="akku"]').classList.toggle("rev", akku < -30);
+    }
+    /* Kennzahlen unter dem Bild */
+    const sa = ((this.st("status") || {}).attributes) || {};
+    const r = sa.rentabel || {};
+    const eins = Number((this._settings || {}).einspeiseverguetung) * 100;
+    this._set("k-mct", Number.isFinite(r.mining_ct) ? `${fmt(r.mining_ct, 1)} ct/kWh` : "–");
+    this._set("ub-mct", Number.isFinite(r.mining_ct) ? `${fmt(r.mining_ct, 1)} ct` : "–");
+    this._set("ub-mct-src", Number.isFinite(r.sats_kwh) ? `${fmt(r.sats_kwh)} sats je kWh` : "");
+    this._set("ub-eins", Number.isFinite(eins) ? `${fmt(eins, 1)} ct` : "–");
+    this._set("ub-eins-src", sa.einspeise_lohnt ? "⚠ Einspeisen lohnt gerade mehr" : Number.isFinite(r.mining_ct) && r.mining_ct > eins ? `✓ Mining bringt ${fmt(r.mining_ct - eins, 1)} ct mehr` : "");
+    const lab = sa.labor || {};
+    const m = (lab.monate || {})[new Date().toISOString().slice(0, 7)] || {};
+    this._set("ub-pv", `${fmt(m.pv_kwh || 0, 1)} kWh`);
+    this._set("ub-pv-src", `${fmt(m.sats || 0)} sats diesen Monat`);
+    const quote = m.strom_kwh > 0 ? (m.pv_kwh / m.strom_kwh) * 100 : NaN;
+    this._set("ub-quote", Number.isFinite(quote) ? `${fmt(quote)} %` : "–");
+    this._set("ub-quote-src", m.netz_kwh > 0.05 ? `${fmt(m.netz_kwh, 1)} kWh aus dem Netz` : "nur Sonnenstrom");
+    const mehr = (m.ertrag_eur || 0) - (m.pv_kwh || 0) * (eins / 100) - (m.netz_kwh || 0) * (Number((this._settings || {}).strompreis) || 0);
+    this._set("ub-mehr", `${mehr >= 0 ? "+" : ""}${fmt(mehr, 2)} €`);
+    const el = this.$("ub-mehr");
+    if (el) el.className = mehr >= 0 ? "pos" : "verlust";
+  }
+
+  async _renderUebAuswertung() {
+    const box = this.$("ua-body");
+    if (!box) return;
+    const sa = ((this.st("status") || {}).attributes) || {};
+    const mon = (sa.labor || {}).monate || {};
+    const st = this._settings || {};
+    const eins = Number(st.einspeiseverguetung) || 0;
+    const preis = Number(st.strompreis) || 0;
+    /* PV-Erzeugung je Monat aus der Statistik (für die Eigenverbrauchsquote) */
+    const pvId = (this._cfg || {}).pv_erzeugung;
+    if (pvId && (!this._uaPvAt || Date.now() - this._uaPvAt > 3600e3)) {
+      this._uaPvAt = Date.now();
+      try {
+        const start = new Date();
+        start.setMonth(start.getMonth() - 12, 1);
+        start.setHours(0, 0, 0, 0);
+        const s = await this._statSeries([pvId], start, "month", "mean");
+        const u = String(((this._hass.states[pvId] || {}).attributes || {}).unit_of_measurement || "W").toLowerCase();
+        this._uaPv = {};
+        (s[pvId] || []).forEach(([t, v]) => {
+          const d = new Date(t);
+          const tage = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+          this._uaPv[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`] = (v * (u === "kw" ? 1000 : 1) * 24 * tage) / 1000;
+        });
+      } catch (e) {
+        this._uaPv = {};
+      }
+    }
+    const keys = Object.keys(mon).sort().reverse().slice(0, 12);
+    if (!keys.length) {
+      box.innerHTML = `<p class="dim">Noch keine Monatswerte – sie werden ab jetzt gezählt.</p>`;
+      return;
+    }
+    let sum = { pv: 0, netz: 0, sats: 0, eur: 0, alt: 0, mehr: 0 };
+    const rows = keys
+      .map((k) => {
+        const m = mon[k];
+        const pv = m.pv_kwh || 0;
+        const netz = m.netz_kwh || 0;
+        const alt = pv * eins;
+        const mehr = (m.ertrag_eur || 0) - alt - netz * preis;
+        const gen = (this._uaPv || {})[k];
+        const quote = gen > 0 && pv <= gen * 1.05 ? (pv / gen) * 100 : NaN;
+        sum = { pv: sum.pv + pv, netz: sum.netz + netz, sats: sum.sats + (m.sats || 0), eur: sum.eur + (m.ertrag_eur || 0), alt: sum.alt + alt, mehr: sum.mehr + mehr };
+        const name = new Date(`${k}-01T12:00:00`).toLocaleDateString(LOCALE, { month: "short", year: "numeric" });
+        return `<tr><td>${name}</td><td>${fmt(pv, 1)}</td><td>${Number.isFinite(quote) ? fmt(quote) + " %" : "–"}</td><td>${fmt(netz, 1)}</td><td>${fmt(m.sats || 0)}</td><td>${pv > 0 ? fmt((m.sats || 0) / Math.max(0.01, pv + netz)) : "–"}</td><td>${fmt(m.ertrag_eur || 0, 2)} €</td><td>${fmt(alt, 2)} €</td><td class="${mehr >= 0 ? "pos" : "neg"}">${mehr >= 0 ? "+" : ""}${fmt(mehr, 2)} €</td></tr>`;
+      })
+      .join("");
+    const html = `<div class="gw-stats">
+        <div class="gw-stat"><span>PV selbst genutzt</span><b>${fmt(sum.pv, 0)} kWh</b><small>statt eingespeist</small></div>
+        <div class="gw-stat"><span>Bitcoin erminet</span><b>${fmt(sum.sats)} sats</b><small>${fmt(sum.eur, 2)} € Ertrag</small></div>
+        <div class="gw-stat"><span>Einspeisung hätte gebracht</span><b>${fmt(sum.alt, 2)} €</b><small>${fmt(eins * 100, 1)} ct/kWh</small></div>
+        <div class="gw-stat"><span>Mehrerlös durch Mining</span><b class="${sum.mehr >= 0 ? "pos" : "neg"}">${sum.mehr >= 0 ? "+" : ""}${fmt(sum.mehr, 2)} €</b><small>nach Netzstrom</small></div>
+      </div>
+      <div class="table-wrap"><table class="btable"><tr><th>Monat</th><th>PV → Miner kWh</th><th>Eigenverbrauch durch Mining</th><th>Netz kWh</th><th>sats</th><th>sats je kWh</th><th>Ertrag</th><th>Einspeisung stattdessen</th><th>Mehrerlös</th></tr>${rows}</table></div>
+      <p class="dim small">Mehrerlös = Bitcoin-Ertrag − entgangene Einspeisevergütung − Netzstrom. „Eigenverbrauch durch Mining“ = Anteil deiner PV-Erzeugung, den die Miner genutzt haben${pvId ? "" : " (dafür unter Sensoren „PV-Erzeugung“ zuordnen)"}. Monatswerte werden ab Version 2.1 gezählt.</p>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- 2.2: Erträge, Pool-Vergleich, Steuer-Liste, Jahresbericht, Miner-Vergleich ----- */
+  async _loadErtraege(poolNeu = false) {
+    if (!this._hass || this._erBusy) return this._er;
+    if (!poolNeu && this._er && Date.now() - this._erAt < 10 * 60e3) return this._er;
+    this._erBusy = true;
+    try {
+      this._er = await this._hass.callWS({ type: "s21_heizung/ertraege", pool_neu: !!poolNeu });
+      this._erAt = Date.now();
+    } catch (e) {
+      this._er = this._er || { tage: [], pool: {} };
+    }
+    this._erBusy = false;
+    return this._er;
+  }
+
+  async _renderPool(poolNeu = false) {
+    const box = this.$("pv-body");
+    if (!box) return;
+    const er = await this._loadErtraege(poolNeu);
+    const b = this.$("pv-badge");
+    if (!er.pool_token) {
+      b.textContent = "kein Token";
+      b.className = "badge";
+      box.innerHTML = `<p>Vergleicht, was dein Miner laut Hashrate verdienen müsste, mit dem, was <b>Braiins Pool</b> wirklich gutschreibt.</p>
+        <p class="dim small">So geht's: In Braiins Pool unter Einstellungen → „Access Profiles“ ein Profil mit Leserechten anlegen, den Token kopieren und unten in den Einstellungen bei „Braiins-Pool-Zugangstoken“ eintragen. Andere Pools bieten keine einheitliche Schnittstelle – dort bleibt es bei der Schätzung.</p>`;
+      return;
+    }
+    if (er.pool_fehler) {
+      b.textContent = "Fehler";
+      b.className = "badge warn";
+      box.innerHTML = `<p class="bad-line">⚠ ${escapeHtml(er.pool_fehler)}</p>`;
+      return;
+    }
+    const geschaetzt = Object.fromEntries((er.tage || []).map((x) => [x.d, x.sats]));
+    const heute = new Date().toISOString().slice(0, 10);
+    const tage = Object.keys(er.pool || {})
+      .filter((d) => d < heute && geschaetzt[d] > 0)
+      .sort()
+      .slice(-30);
+    if (!tage.length) {
+      b.textContent = "sammelt";
+      b.className = "badge";
+      box.innerHTML = `<p class="dim">Noch keine Tage mit beiden Werten. Die Schätzung wird ab Version 2.2 je Tag gespeichert; Pool-Gutschriften kommen täglich gegen 9 Uhr UTC.</p>`;
+      return;
+    }
+    const sumP = tage.reduce((a, d) => a + er.pool[d], 0);
+    const sumE = tage.reduce((a, d) => a + geschaetzt[d], 0);
+    const q = sumE > 0 ? (sumP / sumE) * 100 : NaN;
+    b.textContent = `${fmt(q)} % der Erwartung`;
+    b.className = `badge ${q >= 95 ? "ok" : q >= 85 ? "" : "warn"}`;
+    const max = Math.max(1, ...tage.map((d) => Math.max(er.pool[d], geschaetzt[d])));
+    const bars = tage
+      .map((d) => `<div class="pv-day" title="${d}: Pool ${fmt(er.pool[d])} sats · erwartet ${fmt(geschaetzt[d])} sats"><i class="e" style="height:${(geschaetzt[d] / max) * 100}%"></i><i class="p" style="height:${(er.pool[d] / max) * 100}%"></i></div>`)
+      .join("");
+    const html = `<div class="gw-stats">
+        <div class="gw-stat"><span>Pool hat gutgeschrieben</span><b>${fmt(sumP)} sats</b><small>${tage.length} Tage</small></div>
+        <div class="gw-stat"><span>Laut Hashrate erwartet</span><b>${fmt(sumE)} sats</b><small>Schätzung der Integration</small></div>
+        <div class="gw-stat"><span>Verhältnis</span><b class="${q >= 95 ? "pos" : q < 85 ? "verlust" : ""}">${fmt(q, 1)} %</b><small>${q >= 95 ? "passt" : q >= 85 ? "etwas weniger – Pool-Gebühr, Ausfälle?" : "deutlich weniger – prüfen"}</small></div>
+      </div>
+      <div class="pv-bars">${bars}</div>
+      <div class="gw-legend"><span><i class="pv-e"></i>erwartet</span><span><i class="pv-p"></i>Pool</span></div>
+      <p class="dim small">Braiins Pool zahlt nach FPPS – die Gutschrift sollte nahe an der Erwartung liegen. Größere Abweichungen deuten auf abgelehnte Shares, Verbindungsabbrüche, falsche Pool-Gebühr in den Einstellungen oder einen falschen Worker hin. Stand: ${er.pool_stand ? new Date(er.pool_stand).toLocaleString(LOCALE) : "–"}.</p>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  async _steuerCsv() {
+    const er = await this._loadErtraege(true);
+    const jahr = Number(this.$("jb-jahr").value) || new Date().getFullYear();
+    const log = Object.fromEntries((er.tage || []).map((x) => [x.d, x]));
+    const pool = er.pool || {};
+    const tage = [...new Set([...Object.keys(log), ...Object.keys(pool)])].filter((d) => d.startsWith(`${jahr}-`)).sort();
+    if (!tage.length) return alert(`Für ${jahr} gibt es noch keine Tageswerte (gezählt ab Version 2.2).`);
+    const kursFallback = Number((((this.st("status") || {}).attributes || {}).ertrag || {}).kurs) || NaN;
+    const de = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d).replace(".", ",") : "");
+    const zeilen = [["Datum", "Quelle", "sats", "BTC", "Kurs EUR/BTC", "Wert EUR", "Strom kWh"].join(";")];
+    let summe = 0;
+    tage.forEach((d) => {
+      const l = log[d] || {};
+      const istPool = pool[d] !== undefined;
+      const sats = istPool ? pool[d] : l.sats || 0;
+      const kurs = l.kurs || kursFallback;
+      const eur = (sats / 1e8) * kurs;
+      if (Number.isFinite(eur)) summe += eur;
+      zeilen.push([d.split("-").reverse().join("."), istPool ? "Braiins Pool (Gutschrift)" : "geschätzt (Hashrate)", sats, de(sats / 1e8, 8), de(kurs, 0), de(eur, 2), de(l.kwh || 0, 2)].join(";"));
+    });
+    zeilen.push(["Summe", "", "", "", "", de(summe, 2), ""].join(";"));
+    const text =
+      "﻿" +
+      zeilen.join("\r\n") +
+      "\r\n\r\nHinweis: Aufstellung aus der Antminer-Heizung-Integration, keine Steuerberatung. Wert EUR = sats × Tagesdurchschnittskurs aus den Live-Kursdaten. Für die Steuer zählen die tatsächlichen Gutschriften deines Pools – Tage ohne Pool-Daten sind Schätzungen aus der Hashrate.\r\n";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+    a.download = `Mining-Ertraege-${jahr}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  _jahrWerte(jahr) {
+    const mon = ((((this.st("status") || {}).attributes || {}).labor || {}).monate) || {};
+    const out = { monate: [] };
+    for (let m = 1; m <= 12; m++) {
+      const k = `${jahr}-${String(m).padStart(2, "0")}`;
+      const v = mon[k] || {};
+      out.monate.push({ k, ...v });
+      Object.entries(v).forEach(([a, b]) => (out[a] = (out[a] || 0) + b));
+    }
+    return out;
+  }
+
+  _jahresbericht() {
+    const jahr = Number(this.$("jb-jahr").value) || new Date().getFullYear();
+    const j = this._jahrWerte(jahr);
+    const s = this._settings || {};
+    const ueb = this._ueb();
+    const oelKwh = (Number(s.oelpreis) || 0) / ((Number(s.oel_kwh_liter) || 10) * ((Number(s.kesselwirkungsgrad) || 85) / 100));
+    const maxS = Math.max(1, ...j.monate.map((m) => m.sats || 0));
+    const bars = j.monate
+      .map((m, i) => `<rect x="${12 + i * 58}" y="${180 - ((m.sats || 0) / maxS) * 160}" width="40" height="${((m.sats || 0) / maxS) * 160}" rx="4" fill="#f08a24"/><text x="${32 + i * 58}" y="198" font-size="11" text-anchor="middle" fill="#666">${MONTHS[i].slice(0, 3)}</text>`)
+      .join("");
+    const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right"><b>${v}</b></td></tr>`;
+    const zeilen = j.monate
+      .filter((m) => m.sats || m.strom_kwh)
+      .map((m, i) => `<tr><td>${MONTHS[Number(m.k.slice(5)) - 1]}</td><td style="text-align:right">${fmt(m.sats || 0)}</td><td style="text-align:right">${fmt(m.ertrag_eur || 0, 2)} €</td><td style="text-align:right">${fmt(m.strom_kwh || 0, 0)}</td><td style="text-align:right">${fmt(m.pv_kwh || 0, 0)}</td><td style="text-align:right">${fmt(m.waerme_kwh || 0, 0)}</td><td style="text-align:right">${fmt(m.stunden || 0, 0)}</td></tr>`)
+      .join("");
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Antminer Heizung – Jahresbericht ${jahr}</title>
+<style>body{font-family:system-ui,Roboto,sans-serif;color:#222;max-width:800px;margin:30px auto;padding:0 20px}h1{margin:0;color:#e5534b}h2{font-size:15px;text-transform:uppercase;letter-spacing:.5px;color:#666;margin-top:28px}table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid #eee;font-size:13px}th{text-align:right;color:#666}th:first-child{text-align:left}.hero{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}.hero div{background:#fff4ea;border-radius:12px;padding:12px 14px}.hero span{font-size:12px;color:#666;display:block}.hero b{font-size:22px}.small{font-size:11px;color:#888}@media print{body{margin:0}}</style></head><body>
+<h1>📊 Mein Mining-Jahr ${jahr}</h1><div>Antminer Heizung · ${ueb ? "Überschuss-Mining" : "Heizung"}</div>
+<div class="hero"><div><span>Bitcoin</span><b>${fmt(j.sats || 0)} sats</b></div><div><span>Ertrag</span><b>${fmt(j.ertrag_eur || 0, 2)} €</b></div><div><span>${ueb ? "PV selbst genutzt" : "Wärme"}</span><b>${fmt(ueb ? j.pv_kwh || 0 : j.waerme_kwh || 0, 0)} kWh</b></div><div><span>Betriebsstunden</span><b>${fmt(j.stunden || 0, 0)}</b></div></div>
+<h2>sats je Monat</h2><svg viewBox="0 0 710 205" width="100%">${bars}</svg>
+<h2>Monate</h2><table><tr><th>Monat</th><th>sats</th><th>Ertrag</th><th>Strom kWh</th><th>davon PV</th><th>Wärme kWh</th><th>Stunden</th></tr>${zeilen}</table>
+<h2>Jahr</h2><table>${row("Strom gesamt", `${fmt(j.strom_kwh || 0, 0)} kWh`)}${row("davon PV", `${fmt(j.pv_kwh || 0, 0)} kWh`)}${row("davon Netz", `${fmt(j.netz_kwh || 0, 0)} kWh`)}
+${ueb ? row("Einspeisung hätte gebracht", `${fmt((j.pv_kwh || 0) * (Number(s.einspeiseverguetung) || 0), 2)} €`) : row("Öl gespart (Wärme × Ölpreis)", `${fmt((j.waerme_kwh || 0) * oelKwh, 2)} €`)}
+${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${!ueb && j.oelfrei ? row("Tage ohne Ölbrenner", fmt(j.oelfrei)) : ""}</table>
+<p class="small">Erstellt am ${new Date().toLocaleString(LOCALE)} mit Antminer Heizung v${PANEL_VERSION}. Monatswerte werden seit Version 1.5 (PV/Netz seit 2.1) gezählt. Bitcoin-Ertrag geschätzt aus Hashrate und Netzwerk-Schwierigkeit.</p>
+<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    }
+  }
+
+  _jbFill() {
+    const sel = this.$("jb-jahr");
+    if (!sel || sel.options.length) return;
+    const mon = ((((this.st("status") || {}).attributes || {}).labor || {}).monate) || {};
+    const jahre = [...new Set([new Date().getFullYear(), ...Object.keys(mon).map((k) => Number(k.slice(0, 4)))])].sort((a, b) => b - a);
+    sel.innerHTML = jahre.map((y) => `<option value="${y}">${y}</option>`).join("");
+    if (new Date().getMonth() === 0 && jahre.includes(new Date().getFullYear() - 1)) sel.value = new Date().getFullYear() - 1;
+  }
+
+  /* Miner-Vergleich */
+  _mvSetup() {
+    const P = [
+      ["Antminer S21 XP Hydro", 473, 5676],
+      ["Antminer S21+ Hydro", 395, 5925],
+      ["Antminer S21 Hydro", 335, 5360],
+      ["Antminer S21 XP", 270, 3645],
+      ["Antminer S21 Pro", 234, 3510],
+      ["Antminer S21", 200, 3500],
+      ["Antminer S19 XP Hydro", 255, 5304],
+      ["Antminer S19j Pro", 104, 3068],
+    ];
+    this._mvPresets = P;
+    const sel = this.$("mv-modell");
+    sel.innerHTML = P.map((p, i) => `<option value="${i}">${p[0]}</option>`).join("") + `<option value="eigen">Eigene Werte</option>`;
+    const fill = () => {
+      const p = P[Number(sel.value)];
+      if (p) {
+        this.$("mv-ths").value = p[1];
+        this.$("mv-w").value = p[2];
+      }
+      this._renderMv();
+    };
+    sel.addEventListener("change", fill);
+    ["mv-ths", "mv-w", "mv-preis"].forEach((k) => this.$(k).addEventListener("input", () => this._renderMv()));
+    fill();
+  }
+
+  _renderMv() {
+    const box = this.$("mv-body");
+    if (!box) return;
+    const sa = ((this.st("status") || {}).attributes) || {};
+    const mon = (sa.labor || {}).monate || {};
+    const keys = Object.keys(mon).sort().slice(-12);
+    const s = this._settings || {};
+    const ths = Number(this.$("mv-ths").value) || 0;
+    const w = Number(this.$("mv-w").value) || 0;
+    const preis = Number(this.$("mv-preis").value) || 0;
+    const jthNeu = ths > 0 ? w / ths : NaN;
+    const jthAlt = Number((sa.rentabel || {}).jth) || this.num("efficiency");
+    if (!keys.length || !Number.isFinite(jthNeu) || !Number.isFinite(jthAlt)) {
+      box.innerHTML = `<p class="dim">Es braucht mindestens einen Monat mit gezählten Werten und die Effizienz deines Miners (J/TH).</p>`;
+      return;
+    }
+    const sum = (a) => keys.reduce((x, k) => x + (mon[k][a] || 0), 0);
+    const f = 12 / keys.length;
+    const ertragAlt = sum("ertrag_eur") * f;
+    const ertragNeu = ertragAlt * (jthAlt / jthNeu);
+    const kwh = sum("strom_kwh") * f;
+    const pv = sum("pv_kwh") * f;
+    const netz = sum("netz_kwh") * f;
+    const ueb = this._ueb();
+    const oelKwh = (Number(s.oelpreis) || 0) / ((Number(s.oel_kwh_liter) || 10) * ((Number(s.kesselwirkungsgrad) || 85) / 100));
+    const nebenwert = ueb ? -(pv * (Number(s.einspeiseverguetung) || 0)) : sum("waerme_kwh") * f * oelKwh;
+    const kosten = netz * (Number(s.strompreis) || 0);
+    const gesamtNeu = ertragNeu + nebenwert - kosten;
+    const mehr = ertragNeu - ertragAlt;
+    const amEr = mehr > 0 && preis > 0 ? preis / mehr : NaN;
+    const amNeu = gesamtNeu > 0 && preis > 0 ? preis / gesamtNeu : NaN;
+    const jahre = (x) => (!Number.isFinite(x) ? "nie (bei diesen Werten)" : x > 15 ? "über 15 Jahre" : `ca. ${fmt(x, 1)} Jahre`);
+    const html = `<div class="gw-stats">
+        <div class="gw-stat"><span>Effizienz</span><b>${fmt(jthNeu, 1)} J/TH</b><small>deiner: ${fmt(jthAlt, 1)} J/TH</small></div>
+        <div class="gw-stat"><span>Bitcoin-Ertrag pro Jahr</span><b>${fmt(ertragNeu, 0)} €</b><small>deiner: ${fmt(ertragAlt, 0)} € · ${mehr >= 0 ? "+" : ""}${fmt(mehr, 0)} €</small></div>
+        <div class="gw-stat"><span>Als Ersatz amortisiert</span><b>${jahre(amEr)}</b><small>nur über den Mehrertrag</small></div>
+        <div class="gw-stat"><span>Als Erstkauf amortisiert</span><b>${jahre(amNeu)}</b><small>${ueb ? "Ertrag − Einspeisung − Netzstrom" : "Ertrag + Öl gespart − Netzstrom"}</small></div>
+      </div>
+      <p class="dim small">Gerechnet mit deiner echten Energie der letzten ${keys.length} Monate (${fmt(kwh, 0)} kWh/Jahr, davon ${fmt(pv, 0)} kWh PV) – der neue Miner bekommt also gleich viel Strom wie deiner, nur effizienter umgesetzt. Kurs und Schwierigkeit wie in diesem Zeitraum; künftig sinkt der Ertrag meist (steigende Schwierigkeit, Halving). Leistungsdaten der Modelle sind ca.-Herstellerangaben – bitte vor dem Kauf prüfen.</p>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
   /* ----- Teilen-Bild ----- */
   _shareOpen() {
     this.$("sh-modal").hidden = false;
@@ -3098,7 +3618,13 @@ class S21HeizungPanel extends HTMLElement {
     const now = new Date();
     const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     let v, titel;
-    if (mode === "gesamt") {
+    if (String(mode).startsWith("jahr")) {
+      const y = Number(String(mode).split(":")[1]) || now.getFullYear();
+      const jw = this._jahrWerte(y);
+      v = { ...jw };
+      delete v.monate;
+      titel = `Mein Mining-Jahr ${y}`;
+    } else if (mode === "gesamt") {
       v = lab.zaehler || {};
       titel = "Seit Inbetriebnahme";
       v = { ...v, oelfrei: v.oelfrei_tage };
@@ -3120,6 +3646,8 @@ class S21HeizungPanel extends HTMLElement {
       strom: v.strom_kwh || 0,
       oel_eur: (v.waerme_kwh || 0) * oelKwh,
       oelfrei: v.oelfrei,
+      pv: v.pv_kwh || 0,
+      mehr: (v.ertrag_eur || 0) - (v.pv_kwh || 0) * (Number(st.einspeiseverguetung) || 0) - (v.netz_kwh || 0) * (Number(st.strompreis) || 0),
     };
   }
 
@@ -3153,7 +3681,8 @@ class S21HeizungPanel extends HTMLElement {
     c.fillText("A N T M I N E R   H E I Z U N G", P, 120);
     c.fillStyle = "#fff";
     c.font = F(900, 92);
-    c.fillText("Mein Miner heizt.", P, 230);
+    const uebB = this._ueb();
+    c.fillText(uebB ? "Mein Miner mint." : "Mein Miner heizt.", P, 230);
     c.fillStyle = "#9aa3b2";
     c.font = F(600, 40);
     c.fillText(w.titel, P, 292);
@@ -3177,10 +3706,10 @@ class S21HeizungPanel extends HTMLElement {
     rr(P, 350, S - 2 * P, 300, 36, "rgba(240,138,36,.10)", "rgba(240,138,36,.55)");
     c.fillStyle = "#c9cfda";
     c.font = F(700, 36);
-    c.fillText("🔥  Wärme in den Puffer", P + 44, 420);
+    c.fillText(uebB ? "☀️  Sonnenstrom selbst genutzt" : "🔥  Wärme in den Puffer", P + 44, 420);
     c.fillStyle = OR;
     c.font = F(900, 150);
-    const wk = fmt(w.waerme, 0);
+    const wk = fmt(uebB ? w.pv : w.waerme, 0);
     c.fillText(wk, P + 40, 590);
     const wkW = c.measureText(wk).width;
     c.fillStyle = "#fff";
@@ -3188,12 +3717,12 @@ class S21HeizungPanel extends HTMLElement {
     c.fillText("kWh", P + 60 + wkW, 590);
     /* Kacheln */
     const tiles = [
-      ["₿", "erheizt", `${fmt(w.sats)} sats`],
-      ["🛢️", "Öl gespart", `${fmt(w.oel_eur, 0)} €`],
+      ["₿", uebB ? "ermint" : "erheizt", `${fmt(w.sats)} sats`],
+      uebB ? ["⚡", "mehr als Einspeisen", `${w.mehr >= 0 ? "+" : ""}${fmt(w.mehr, 0)} €`] : ["🛢️", "Öl gespart", `${fmt(w.oel_eur, 0)} €`],
       ["💶", "Bitcoin-Ertrag", `${fmt(w.ertrag, 2)} €`],
       ["⏱", "Laufzeit", `${fmt(w.stunden, 0)} h`],
-      ["⚡", "Strom → Wärme", `${fmt(w.strom, 0)} kWh`],
-      w.oelfrei != null && this._settings.oel_aktiv ? ["🌿", "Tage ohne Öl", `${fmt(w.oelfrei)}`] : ["📈", "nach Netzstrom", `${fmt(w.gewinn, 2)} €`],
+      ["⚡", uebB ? "Strom gesamt" : "Strom → Wärme", `${fmt(w.strom, 0)} kWh`],
+      !uebB && w.oelfrei != null && this._settings.oel_aktiv ? ["🌿", "Tage ohne Öl", `${fmt(w.oelfrei)}`] : ["📈", "nach Netzstrom", `${fmt(w.gewinn, 2)} €`],
     ];
     const tw = (S - 2 * P - 30) / 2, th = 150;
     tiles.forEach(([ic, lbl, val], k) => {
@@ -3224,7 +3753,7 @@ class S21HeizungPanel extends HTMLElement {
   _shareSave(teilen) {
     const cv = this._shareCanvas;
     if (!cv) return;
-    const name = `Antminer-Heizung-${this._shareMode === "gesamt" ? "gesamt" : new Date().toISOString().slice(0, 7)}.png`;
+    const name = `Antminer-Heizung-${this._shareMode === "gesamt" ? "gesamt" : String(this._shareMode).startsWith("jahr") ? `jahr-${String(this._shareMode).split(":")[1]}` : new Date().toISOString().slice(0, 7)}.png`;
     cv.toBlob(async (blob) => {
       if (!blob) return;
       const file = new File([blob], name, { type: "image/png" });
@@ -3844,7 +4373,7 @@ class S21HeizungPanel extends HTMLElement {
 
     // Miner
     const leistung = this.num("leistung");
-    const kuehler = !!this.st("betriebsart") && this.st("betriebsart").state === "Kühler";
+    const kuehler = this._ueb() || (!!this.st("betriebsart") && this.st("betriebsart").state === "Kühler");
     const minerOn = this.on("miner_switch") || leistung > 200;
     const w1 = this.num("wasser1");
     const w2 = this.num("wasser2");
@@ -4490,7 +5019,7 @@ const TEMPLATE = `
 <nav class="nav" data-k="nav">
   <button data-view="overview">🔥 Übersicht</button>
   <button data-view="fahrplan">📅 Fahrplan</button>
-  <button data-view="anlage">🏠 Anlage</button>
+  <button data-view="anlage" class="nur-heizung">🏠 Anlage</button>
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
   <button data-view="labor">🧪 Miner-Labor</button>
@@ -4503,7 +5032,22 @@ const TEMPLATE = `
   <div class="view" data-view="overview">
 
   <div class="grid top">
-    <section class="card schema-card">
+    <section class="card schema-card flow-card nur-ueb" data-k="flow-card">
+      <svg class="flow" viewBox="0 0 720 330" preserveAspectRatio="xMidYMid meet">
+        <path data-fl="pv" class="fl-line" d="M360 92 L360 160"/>
+        <path data-fl="haus" class="fl-line" d="M360 160 L150 160"/>
+        <path data-fl="miner" class="fl-line" d="M360 160 L360 222"/>
+        <path data-fl="netz" class="fl-line" d="M360 160 L570 160"/>
+        <path data-fl="akku" class="fl-line fl-akku" d="M360 160 L560 62"/>
+        <circle cx="360" cy="160" r="7" class="fl-hub"/>
+        <g class="fl-node"><circle cx="360" cy="52" r="40" class="fl-sun"/><text x="360" y="60" text-anchor="middle" class="fl-ico">☀️</text><text x="420" y="44" class="fl-lbl">PV</text><text x="420" y="70" class="fl-val" data-k="fl-pv">–</text></g>
+        <g class="fl-node"><rect x="40" y="120" width="110" height="80" rx="18" class="fl-box"/><text x="95" y="157" text-anchor="middle" class="fl-ico">🏠</text><text x="95" y="188" text-anchor="middle" class="fl-val sm" data-k="fl-haus">–</text><text x="95" y="226" text-anchor="middle" class="fl-lbl">Haus</text></g>
+        <g class="fl-node"><rect x="270" y="222" width="180" height="92" rx="20" class="fl-box miner"/><text x="300" y="258" class="fl-lbl">⛏️ Miner</text><text x="300" y="292" class="fl-val big" data-k="fl-miner">–</text><text x="440" y="258" text-anchor="end" class="fl-lbl sm" data-k="fl-hash"></text></g>
+        <g class="fl-node"><rect x="570" y="120" width="110" height="80" rx="18" class="fl-box"/><text x="625" y="157" text-anchor="middle" class="fl-ico">⚡</text><text x="625" y="188" text-anchor="middle" class="fl-val sm" data-k="fl-netz">–</text><text x="625" y="226" text-anchor="middle" class="fl-lbl" data-k="fl-netz-l">Netz</text></g>
+        <g class="fl-node fl-akku"><rect x="560" y="22" width="110" height="64" rx="16" class="fl-box"/><text x="590" y="62" text-anchor="middle" class="fl-ico">🔋</text><text x="640" y="61" text-anchor="middle" class="fl-val sm" data-k="fl-akku">–</text><text x="615" y="106" text-anchor="middle" class="fl-lbl sm" data-k="fl-akku-l">Akku</text></g>
+      </svg>
+    </section>
+    <section class="card schema-card nur-heizung">
       <svg class="schema" viewBox="20 0 720 330" preserveAspectRatio="xMidYMid meet">
         <defs>
           <linearGradient id="tank" x1="0" y1="0" x2="0" y2="1">
@@ -4593,7 +5137,7 @@ const TEMPLATE = `
           <text x="90" y="150" text-anchor="middle" class="ring-unit" data-k="ring-ziel">–</text>
         </svg>
       </div>
-      <div class="bedarf" data-k="bedarf">–</div>
+      <div class="bedarf nur-heizung" data-k="bedarf">–</div>
       <div class="seg-group two" data-k="steu">
         <button class="seg" data-steu="Automatik"><span>🤖</span>Automatik</button>
         <button class="seg" data-steu="Hand"><span>✋</span>Hand</button>
@@ -4609,12 +5153,13 @@ const TEMPLATE = `
         </div>
       </div>
       <div class="phase" data-k="phase"></div>
-      <div class="vorheiz" data-k="vorheiz"></div>
-      <div class="seg-group two" data-k="betrieb">
+      <div class="leise-chip" data-k="leise-chip" hidden>🌙 Leise-Modus</div>
+      <div class="vorheiz nur-heizung" data-k="vorheiz"></div>
+      <div class="seg-group two nur-heizung" data-k="betrieb">
         <button class="seg" data-betrieb="Puffer"><span>🛢️</span>Puffer</button>
         <button class="seg" data-betrieb="Kühler"><span>❄️</span>Kühler</button>
       </div>
-      <div class="seg-group" data-k="modes"></div>
+      <div class="seg-group nur-heizung" data-k="modes"></div>
     </section>
   </div>
 
@@ -4623,10 +5168,19 @@ const TEMPLATE = `
     <div class="kpi"><span>PV-Überschuss</span><b data-k="k-pv">–</b></div>
     <div class="kpi"><span>Hashrate</span><b data-k="k-hash">–</b></div>
     <div class="kpi"><span>Effizienz</span><b data-k="k-eff">–</b></div>
-    <div class="kpi"><span>Spreizung</span><b data-k="k-spreiz">–</b></div>
+    <div class="kpi nur-heizung"><span>Spreizung</span><b data-k="k-spreiz">–</b></div>
+    <div class="kpi nur-ueb"><span>Mining je kWh</span><b data-k="k-mct">–</b></div>
   </div>
 
-  <section class="card heat">
+  <section class="card heat nur-ueb">
+    <div class="heat-stat"><span>Mining bringt je kWh</span><b data-k="ub-mct">–</b><small data-k="ub-mct-src"></small></div>
+    <div class="heat-stat"><span>Einspeisevergütung</span><b data-k="ub-eins">–</b><small data-k="ub-eins-src"></small></div>
+    <div class="heat-stat"><span>PV → Miner</span><b data-k="ub-pv">–</b><small data-k="ub-pv-src"></small></div>
+    <div class="heat-stat"><span>Sonnenstrom-Anteil</span><b data-k="ub-quote">–</b><small data-k="ub-quote-src"></small></div>
+    <div class="heat-stat"><span>Mehrerlös diesen Monat</span><b data-k="ub-mehr">–</b><small>ggü. Einspeisung, nach Netzstrom</small></div>
+  </section>
+
+  <section class="card heat nur-heizung">
     <div class="heat-stat"><span data-k="w-in-lbl">In den Puffer</span><b data-k="w-in">–</b><small data-k="w-in-src"></small></div>
     <div class="heat-stat"><span>Puffer netto</span><b data-k="w-net">–</b><small data-k="w-net-src"></small></div>
     <div class="heat-stat"><span>Voll in</span><b data-k="w-full">–</b><small data-k="w-full-src"></small></div>
@@ -4652,7 +5206,7 @@ const TEMPLATE = `
   </section>
 
   <div class="grid two">
-    <section class="card">
+    <section class="card nur-heizung">
       <div class="card-head">
         <h3>Bilanz</h3>
         <div class="tabs"><button data-tab="today">Heute</button><button data-tab="month">Monat</button><button data-tab="year">12 Monate</button></div>
@@ -4687,7 +5241,7 @@ const TEMPLATE = `
       <div class="card-head"><h3>Leistung</h3><div class="tabs" data-k="range"><button data-range="24h">24 h</button><button data-range="7d">7 Tage</button><button data-range="30d">30 Tage</button></div></div>
       <div class="chart" data-k="chart-power"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div>
     </section>
-    <section class="card">
+    <section class="card nur-wasser">
       <h3>Temperaturen · <span data-k="range-lbl">24 h</span></h3>
       <div class="chart" data-k="chart-temp"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div>
     </section>
@@ -4703,7 +5257,7 @@ const TEMPLATE = `
         <button class="seg" data-fs="regelung"><span>⚙️</span>Regelung</button>
         <button class="seg" data-fs="pv"><span>☀️</span>PV</button>
         <button class="seg" data-fs="boerse"><span>💶</span>Strombörse</button>
-        <button class="seg" data-fs="waerme"><span>🔥</span>Wärmebedarf</button>
+        <button class="seg nur-heizung" data-fs="waerme"><span>🔥</span>Wärmebedarf</button>
         <button class="seg" data-fs="manuell"><span>✋</span>Manuell</button>
       </div>
       <p class="dim" data-k="fs-txt"></p>
@@ -4733,7 +5287,7 @@ const TEMPLATE = `
     <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
     <div class="fp-sum" data-k="fp-sum"></div>
     <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
-    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span><span><i class="fp-s"></i>Soll</span><span data-k="fp-leg-p" hidden><i class="fp-pb"></i>Strompreis · <i class="fp-pg"></i>günstig · <i class="fp-pr"></i>teuer</span></div>
+    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span class="nur-heizung"><i class="fp-t"></i>Puffer oben</span><span class="nur-heizung"><i class="fp-s"></i>Soll</span><span data-k="fp-leg-p" hidden><i class="fp-pb"></i>Strompreis · <i class="fp-pg"></i>günstig · <i class="fp-pr"></i>teuer</span></div>
     <p class="dim small" data-k="fp-note"></p>
   </section>
 
@@ -4742,7 +5296,7 @@ const TEMPLATE = `
         <div class="card-head"><h3>Strompreis</h3><span class="badge" data-k="fp-pr-badge">–</span></div>
         <div data-k="fp-preis"></div>
       </section>
-      <section class="card">
+      <section class="card nur-heizung">
         <h3>Preisgrenzen (Strategie Regelung)</h3>
         <div class="lo-form fp-form">
           <label class="chk wide"><input type="checkbox" data-k="dy-an"> Miner nach Strompreis steuern (Automatik)</label>
@@ -4759,9 +5313,10 @@ const TEMPLATE = `
         <div class="card-head"><h3>Lohnt sich das?</h3><span class="badge" data-k="rt-badge">–</span></div>
         <div data-k="rt-body"></div>
         <div class="ed-actions static"><label class="chk"><input type="checkbox" data-k="rt-an"> Netzstrom nur nutzen, wenn es sich lohnt</label><button class="primary small" data-k="rt-save">Speichern</button><span class="ed-msg" data-k="rt-msg"></span></div>
-        <p class="dim small">Eingeschaltet: Über der Grenze „mit Wärmebedarf“ nimmt der Miner keinen Netzstrom (Öl bzw. Holz heizt dann günstiger); unter der Grenze „lohnt immer“ lädt er den Puffer auch ohne Wärmebedarf. Gilt in den Strategien Regelung und Strombörse, mit festem und dynamischem Tarif.</p>
+        <p class="dim small nur-ueb">Eingeschaltet: Ist der Strompreis niedriger als der Bitcoin-Ertrag je kWh, minen die Miner auch mit Netzstrom (z. B. bei negativen Börsenpreisen).</p>
+        <p class="dim small nur-heizung">Eingeschaltet: Über der Grenze „mit Wärmebedarf“ nimmt der Miner keinen Netzstrom (Öl bzw. Holz heizt dann günstiger); unter der Grenze „lohnt immer“ lädt er den Puffer auch ohne Wärmebedarf. Gilt in den Strategien Regelung und Strombörse, mit festem und dynamischem Tarif.</p>
       </section>
-      <section class="card">
+      <section class="card nur-heizung">
         <div class="card-head"><h3>Wärmebedarf deines Hauses</h3><span class="badge" data-k="hw-badge">–</span></div>
         <div data-k="hw-body"></div>
       </section>
@@ -4954,23 +5509,54 @@ const TEMPLATE = `
     </section>
   </div>
 
+  <div class="grid two">
+    <section class="card">
+      <div class="card-head"><h3>Pool-Vergleich</h3><span class="badge" data-k="pv-badge">–</span><button class="ghost small" data-k="pv-neu" title="Jetzt abrufen">↻</button></div>
+      <div data-k="pv-body"><p class="dim">Wird geladen …</p></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Miner-Vergleich</h3></div>
+      <div class="mv-form">
+        <label>Modell<select data-k="mv-modell"></select></label>
+        <label>Hashrate<span class="u"><input type="number" min="1" data-k="mv-ths"> TH/s</span></label>
+        <label>Leistung<span class="u"><input type="number" min="100" step="10" data-k="mv-w"> W</span></label>
+        <label>Kaufpreis<span class="u"><input type="number" min="0" step="50" data-k="mv-preis" placeholder="z. B. 4500"> €</span></label>
+      </div>
+      <div class="mv-body" data-k="mv-body"></div>
+    </section>
+  </div>
+
   </div>
 
   <!-- ===================== AUSWERTUNG ===================== -->
   <div class="view" data-view="auswertung">
-    <section class="card amort">
+    <section class="card nur-ueb">
+      <div class="card-head"><h3>Überschuss-Mining · Bilanz</h3></div>
+      <div data-k="ua-body"><p class="dim">Wird berechnet …</p></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Jahresbericht &amp; Steuer-Liste</h3></div>
+      <div class="report-row">
+        <select data-k="jb-jahr"></select>
+        <button class="primary" data-k="jb-btn">📊 Jahresbericht als PDF</button>
+        <button class="ghost" data-k="jb-share">📸 Jahres-Teilen-Bild</button>
+        <button class="ghost" data-k="st-csv">🧾 Steuer-Liste (CSV)</button>
+      </div>
+      <p class="dim small">Die Steuer-Liste enthält jeden Tag mit sats, Tageskurs und Euro-Wert bei Zufluss – mit Braiins-Pool-Token die echten Gutschriften, sonst Schätzungen aus der Hashrate. Sie ist eine Aufstellung für dich oder deinen Steuerberater, keine Steuerberatung. Tageswerte werden ab Version 2.2 gespeichert.</p>
+    </section>
+    <section class="card amort nur-heizung">
       <div class="card-head"><h3>Amortisation</h3><span class="badge" data-k="am-badge">–</span></div>
       <div data-k="am-body"><p class="dim">Wird berechnet …</p></div>
     </section>
-    <section class="card">
+    <section class="card nur-heizung">
       <h3>Monate</h3>
       <div class="bars" data-k="au-bars"></div>
     </section>
-    <section class="card">
+    <section class="card nur-heizung">
       <h3>Heizperioden (Juli – Juni)</h3>
       <div class="table-wrap"><table class="btable" data-k="au-seasons"></table></div>
     </section>
-    <section class="card">
+    <section class="card nur-heizung">
       <h3>Bericht</h3>
       <div class="report-row">
         <select data-k="rep-month"></select>
@@ -5040,6 +5626,20 @@ const TEMPLATE = `
   </div>
 
   <div class="view" data-view="settings">
+  <section class="card an-card">
+    <div class="card-head"><h3>Anwendung</h3></div>
+    <div class="seg-group two" data-k="an-seg">
+      <button class="seg" data-an="heizung"><span>🔥</span>Heizung</button>
+      <button class="seg" data-an="ueberschuss"><span>☀️</span>Überschuss-Mining</button>
+    </div>
+    <div class="seg-group two nur-ueb" data-k="kue-seg">
+      <button class="seg" data-kue="hydro"><span>💧</span>Hydro (Wasserkreis mit Pumpen)</button>
+      <button class="seg" data-kue="luft"><span>🌀</span>Luftgekühlt (keine Pumpen)</button>
+    </div>
+    <p class="dim small nur-heizung">Heizung: Der Miner heizt den Pufferspeicher – mit PV, Wärmevorrang, Kamin, Öl und Warmwasser.</p>
+    <p class="dim small nur-ueb">Überschuss-Mining: Die Miner nutzen nur, was deine PV sonst einspeisen würde – kein Puffer nötig. Hausspeicher zuerst, mehrere Miner werden gestuft, und auf Wunsch wird nur gemint, wenn Bitcoin je kWh mehr bringt als die Einspeisevergütung. Umschalten jederzeit möglich (z. B. Winter Heizung, Sommer Überschuss) – auch per Automation über <code>select.s21_heizung_anwendung</code>.</p>
+  </section>
+
   <section class="card" data-k="settings-card">
     <h3>Einstellungen · Regelung</h3>
     <div class="settings" data-k="settings"></div>
@@ -5185,6 +5785,27 @@ const TEMPLATE = `
 
 /* ---------- Stil ---------- */
 const STYLE = `
+:host(:not(.ueb)) .nur-ueb { display: none !important; }
+:host(.ueb) .nur-heizung { display: none !important; }
+:host(.luft) .nur-wasser { display: none !important; }
+.bz-group { display: contents; }
+.heat-stat b.verlust { color: #d84336; }
+.flow-card { display: flex; align-items: center; justify-content: center; }
+svg.flow { width: 100%; height: auto; max-height: 420px; }
+.fl-line { stroke: var(--divider-color, rgba(127,127,127,.3)); stroke-width: 6; fill: none; stroke-linecap: round; }
+.fl-line.on { stroke: var(--s21-orange); stroke-dasharray: 10 12; animation: fl 1.1s linear infinite; }
+.fl-line.on.rev { animation-direction: reverse; stroke: #3b82f6; }
+@keyframes fl { to { stroke-dashoffset: -22; } }
+.fl-hub { fill: var(--s21-orange); }
+.fl-sun { fill: rgba(250,204,21,.25); stroke: #facc15; stroke-width: 3; }
+.fl-box { fill: var(--card-background-color, #fff); stroke: var(--divider-color, rgba(127,127,127,.35)); stroke-width: 2.5; }
+.fl-box.miner { stroke: var(--s21-orange); stroke-width: 3; }
+.fl-ico { font-size: 28px; }
+.fl-lbl { font-size: 16px; fill: var(--secondary-text-color); font-weight: 600; } .fl-lbl.sm { font-size: 13px; }
+.fl-val { font-size: 24px; font-weight: 800; fill: var(--primary-text-color); } .fl-val.sm { font-size: 17px; } .fl-val.big { font-size: 32px; }
+.flow-card:not(.akku) .fl-akku { display: none; }
+b.pos, td.pos { color: #2e7d32; } b.neg, td.neg { color: #d84336; }
+.an-card .seg-group { margin-bottom: 10px; }
 :host {
   --s21-orange: #f08a24;
   --s21-yellow: #f5c518;
@@ -5501,6 +6122,13 @@ label.chk { display: inline-flex; align-items: center; gap: 8px; font-weight: 60
 .wz-f.need input { border-color: #e2574c; } .wz-f.sug input { border-color: var(--s21-orange); background: rgba(240,138,36,.08); }
 .wz-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; } .wz-row input { flex: 1 1 200px; }
 .wz-big { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.wz-q { margin: 18px 0 8px; font-size: 17px; }
+.wz-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
+.wz-pick button { text-align: left; border: 2px solid var(--divider-color, rgba(127,127,127,.3)); background: transparent; color: var(--primary-text-color); border-radius: 16px; padding: 14px 16px; cursor: pointer; display: grid; grid-template-columns: 40px 1fr; grid-template-rows: auto auto; column-gap: 8px; font: inherit; }
+.wz-pick button span { grid-row: span 2; font-size: 30px; align-self: center; } .wz-pick button b { font-size: 16px; } .wz-pick button small { color: var(--secondary-text-color); }
+.wz-pick button.sel { border-color: var(--s21-orange); background: rgba(240,138,36,.08); }
+.wz-pick.small button { padding: 10px 14px; } .wz-pick.small button span { font-size: 22px; }
+@media (max-width: 600px) { .wz-pick { grid-template-columns: 1fr; } }
 .wz-lang { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .wz-lang button { border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: transparent; color: var(--primary-text-color); padding: 6px 12px; border-radius: 10px; cursor: pointer; }
 .wz-lang button.sel { border-color: var(--s21-orange); background: rgba(240,138,36,.12); font-weight: 700; }
@@ -5509,6 +6137,18 @@ label.chk { display: inline-flex; align-items: center; gap: 8px; font-weight: 60
 .wz-nav { justify-content: space-between; }
 .lang-sel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
 .lang-sel select { font: inherit; padding: 6px 8px; border-radius: 8px; }
+.leise-chip { margin: 8px auto 0; padding: 6px 12px; border-radius: 99px; background: rgba(109,40,217,.12); color: #6d28d9; font-size: 13px; font-weight: 600; text-align: center; width: fit-content; }
+.leise-chip[hidden] { display: none; }
+.pv-bars { display: flex; gap: 3px; height: 90px; align-items: flex-end; margin: 14px 0 6px; }
+.pv-day { flex: 1; height: 100%; position: relative; }
+.pv-day i { position: absolute; bottom: 0; border-radius: 2px; } .pv-day i.e { left: 0; right: 50%; background: #8b93a3; } .pv-day i.p { left: 50%; right: 0; background: var(--s21-orange); }
+.gw-legend i.pv-e { background: #8b93a3; } .gw-legend i.pv-p { background: var(--s21-orange); }
+.mv-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; margin-bottom: 14px; }
+.mv-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--secondary-text-color); }
+.mv-form input, .mv-form select { font: inherit; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); min-width: 0; width: 100%; box-sizing: border-box; }
+.mv-body .gw-stat b { font-size: 20px; white-space: normal; }
+.mv-form .u { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 900px) { .mv-form { grid-template-columns: 1fr 1fr; } }
 .fp-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 700px) { .fp-svg { min-width: 680px; } }
 .fp-svg .fp-b { fill: var(--s21-orange); } .fp-svg .fp-bn { fill: #e2574c; }

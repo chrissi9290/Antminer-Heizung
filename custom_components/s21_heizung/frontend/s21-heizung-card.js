@@ -1,9 +1,9 @@
 /* Antminer Heizung – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.2.0";
 
 const T = {
-  de: { title: "Antminer Heizung", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
-  en: { title: "Antminer Heating", oben: "top", unten: "bottom", miner: "Miner", pv: "PV surplus", hash: "Hashrate", ertrag: "Revenue", auto: "Automatic", hand: "Manual", plan: "Schedule 24 h", open: "Open", kein: "No schedule", strat: { regelung: "Control", pv: "PV", boerse: "Spot price", waerme: "Heat demand", manuell: "Manual" }, phase: { aus: "off", vorlauf: "starting", laeuft: "heating", nachlauf: "run-on", notaus: "EMERGENCY STOP" } },
+  de: { mint: "mint mit PV", title: "Antminer Heizung", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
+  en: { mint: "mining on PV", title: "Antminer Heating", oben: "top", unten: "bottom", miner: "Miner", pv: "PV surplus", hash: "Hashrate", ertrag: "Revenue", auto: "Automatic", hand: "Manual", plan: "Schedule 24 h", open: "Open", kein: "No schedule", strat: { regelung: "Control", pv: "PV", boerse: "Spot price", waerme: "Heat demand", manuell: "Manual" }, phase: { aus: "off", vorlauf: "starting", laeuft: "heating", nachlauf: "run-on", notaus: "EMERGENCY STOP" } },
 };
 
 function tempColor(t) {
@@ -119,7 +119,8 @@ class AntminerHeizungCard extends HTMLElement {
           .join("")}</div></div>`;
       } else plan = `<div class="plan dim">${t.kein}</div>`;
     }
-    const tank = `<svg viewBox="0 0 60 120" class="tank"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(oben)}"/><stop offset="1" stop-color="${tempColor(unten)}"/></linearGradient></defs><rect x="6" y="4" width="48" height="112" rx="18" fill="url(#g)" stroke="rgba(0,0,0,.15)"/></svg>`;
+    const ueb = a.anwendung === "ueberschuss";
+    const tank = ueb ? `<svg viewBox="0 0 60 120" class="tank"><circle cx="30" cy="40" r="18" fill="#facc15"/><g stroke="#facc15" stroke-width="4" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<line x1="${30 + Math.cos((d * Math.PI) / 180) * 24}" y1="${40 + Math.sin((d * Math.PI) / 180) * 24}" x2="${30 + Math.cos((d * Math.PI) / 180) * 30}" y2="${40 + Math.sin((d * Math.PI) / 180) * 30}"/>`).join("")}</g><text x="30" y="100" text-anchor="middle" font-size="22">⛏️</text></svg>` : `<svg viewBox="0 0 60 120" class="tank"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tempColor(oben)}"/><stop offset="1" stop-color="${tempColor(unten)}"/></linearGradient></defs><rect x="6" y="4" width="48" height="112" rx="18" fill="url(#g)" stroke="rgba(0,0,0,.15)"/></svg>`;
     const html = `<style>
       ha-card{padding:16px;font-family:var(--paper-font-body1_-_font-family,inherit)}
       .hd{display:flex;align-items:center;gap:8px;margin-bottom:12px}.hd h2{font-size:16px;margin:0;flex:1}
@@ -141,9 +142,9 @@ class AntminerHeizungCard extends HTMLElement {
       .dim{color:var(--secondary-text-color);font-size:12px}
     </style>
     <ha-card>
-      <div class="hd"><h2>${this._config.title || t.title}</h2><span class="pill ${phase === "laeuft" ? "on" : phase === "notaus" ? "bad" : ""}">${t.phase[phase] || phase}</span></div>
+      <div class="hd"><h2>${this._config.title || t.title}</h2><span class="pill ${phase === "laeuft" ? "on" : phase === "notaus" ? "bad" : ""}">${ueb && phase === "laeuft" ? t.mint : t.phase[phase] || phase}</span></div>
       <div class="main">
-        <div class="tankw">${tank}<div class="tl o">${this._f(oben, 0)}°</div><div class="tl u">${this._f(unten, 0)}°</div></div>
+        <div class="tankw">${tank}${ueb ? "" : `<div class="tl o">${this._f(oben, 0)}°</div><div class="tl u">${this._f(unten, 0)}°</div>`}</div>
         <div class="kp">
           <div><span>${t.miner}</span><b>${this._f(miner)} W</b></div>
           <div><span>${t.pv}</span><b>${this._f(pv)} W</b></div>

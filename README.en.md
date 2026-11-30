@@ -4,6 +4,10 @@ A Home Assistant integration that turns **water-cooled Antminers** (e.g. S21 Hyd
 
 > The page and the dashboard card are available in **German and English**. The language follows your Home Assistant language and can be changed under Settings → Help & diagnostics.
 
+## Two use cases
+- **Heating:** the miner heats a buffer tank (PV, heat priority, stove, oil, hot water).
+- **Surplus mining (new in 2.1):** air-cooled or hydro miners only use PV power that would otherwise be exported – battery first, staged miners, smoothing against clouds, and it only mines when bitcoin per kWh pays more than your feed-in tariff. Switch any time (Settings → Use case, the wizard, or `select.s21_heizung_anwendung`).
+
 ## Highlights
 - **Automatic or manual control** with a safe start/stop sequence (pumps first, run-on afterwards), emergency stop on hot water or failed pumps, push notifications with action buttons.
 - **Modes:** PV surplus only · PV + heat priority · heat only; buffer/cooler operating mode with automatic pump switching.

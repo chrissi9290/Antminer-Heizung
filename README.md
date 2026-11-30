@@ -9,6 +9,26 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.2
+- **Akku später laden:** Reicht die PV-Prognose sicher, um den Hausspeicher heute noch zu füllen, minen die Miner schon vormittags.
+- **Wolken-Erkennung:** Bei stark schwankender PV hält der Miner eine stabile, vorsichtige Leistung.
+- **Einspeisegrenze nutzen:** Steht die Einspeisung am Limit (z. B. 60/70 %), tastet sich der Miner an den sonst abgeregelten Strom heran.
+- **Rangfolge:** Bei mehreren Minern startet der effizienteste (J/TH) zuerst.
+- **Leise-Modus:** zu festen Zeiten höchstens x W je Miner (z. B. nachts).
+- **Pool-Vergleich (Braiins Pool):** echte Gutschriften gegen die Erwartung aus der Hashrate – mit Zugangstoken (nur Lesen).
+- **Jahresbericht** als PDF, Jahres-Teilen-Bild und Push Anfang Januar.
+- **Steuer-Liste (CSV):** jeder Tag mit sats, Tageskurs und Euro-Wert bei Zufluss – mit Pool-Token die echten Gutschriften. Eine Aufstellung, keine Steuerberatung.
+- **Miner-Vergleich:** Was hätte ein anderes Modell mit deiner echten Energie gebracht, und wann amortisiert es sich?
+
+### Neu in 2.1: Überschuss-Mining
+Beim Einrichten (und jederzeit unter Einstellungen → Anwendung) wählst du **Heizung** oder **Überschuss-Mining**:
+- Die Miner nutzen nur PV-Strom, der sonst eingespeist würde – **kein Puffer nötig**, für **luftgekühlte** Miner (ohne Pumpen, Notaus über die Board-Temperatur) und **Hydro**-Miner mit Kühler.
+- **Mining oder Einspeisen?** Gemint wird nur, wenn Bitcoin je kWh mehr bringt als deine Einspeisevergütung (abschaltbar).
+- **Hausspeicher zuerst**, **mehrere Miner werden gestuft** (laufende bleiben an, solange es reicht), PV-Überschuss wird über einige Minuten **geglättet**, nach einem Stopp gibt es eine **Pause** gegen Takten.
+- **Energiefluss-Bild** (PV, Haus, Akku, Netz, Miner) und eigene **Auswertung**: PV selbst genutzt, sats je kWh, Eigenverbrauch durch Mining, Mehrerlös gegenüber Einspeisung.
+- Strategie **Strombörse**: zusätzlich mit Netzstrom minen, wenn der Strom billiger ist als der Bitcoin-Ertrag je kWh (z. B. negative Preise).
+- Umschalten auch per Automation: `select.s21_heizung_anwendung` (`Heizung` / `Überschuss-Mining`).
+
 ### Neu in 2.0
 - **Online-Demo** zum Ausprobieren ohne Installation: `docs/demo` – auf GitHub unter Settings → Pages → „Deploy from branch“, Ordner `/docs` einschalten, dann erreichbar unter `https://chrissi9290.github.io/Antminer-Heizung/demo/` (mit `?lang=en` auf Englisch).
 - **Einrichtungs-Assistent:** Schritt für Schritt Miner, Puffer, Strom, Pumpen – passende Sensoren werden vorgeschlagen.
@@ -238,6 +258,20 @@ title: Heizung   # optional
 Neue Zähler (Langzeitstatistik): `sensor.s21_heizung_strom` (Miner-Strom), `sensor.s21_heizung_netzstrom`, `sensor.s21_heizung_pvstrom`, `sensor.s21_heizung_waerme` (Wärme ins Wasser), `sensor.s21_heizung_sats` und `sensor.s21_heizung_ertrag_gesamt` (€). Miner-Strom kannst du im Energie-Dashboard unter „Einzelne Geräte“ hinzufügen.
 
 ## Änderungen
+
+**2.2.0**
+- Überschuss-Mining: Akku später laden nach PV-Prognose, Wolken-Erkennung, Einspeisegrenze nutzen
+- Mehrere Miner: effizientester zuerst
+- Leise-Modus mit Zeitfenster und Leistungsgrenze
+- Pool-Vergleich über die Braiins-Pool-API, Tageswerte werden gespeichert
+- Jahresbericht (PDF, Teilen-Bild, Push), Steuer-Liste als CSV, Miner-Vergleich
+
+**2.1.0**
+- Neue Anwendung **Überschuss-Mining** neben Heizung, jederzeit umschaltbar (Einstellungen, Assistent oder `select.s21_heizung_anwendung`)
+- Luftgekühlte Miner ohne Pumpen und Wasserfühler (Notaus über Board-Temperatur), Hydro-Miner über den Kühler
+- Mining nur, wenn es mehr bringt als die Einspeisung; Glättung, Mindestpause, Stufung mehrerer Miner ohne Flattern
+- Energiefluss-Bild, Überschuss-Bilanz je Monat (PV → Miner, sats je kWh, Eigenverbrauch, Mehrerlös), neuer optionaler Sensor „PV-Erzeugung“
+- Assistent fragt zuerst: Heizung oder Überschuss-Mining, Hydro oder Luft
 
 **2.0.0**
 - Einrichtungs-Assistent, Demo-Modus, englische Oberfläche, Diagnose-Download

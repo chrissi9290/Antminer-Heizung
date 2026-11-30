@@ -81,7 +81,7 @@ def board_pruefen(hashes: list[float | None]) -> tuple[int | None, float | None]
     return i, (h - schnitt) / schnitt * 100
 
 
-MONAT_KEYS = ("sats", "ertrag_eur", "gewinn_eur", "stunden", "strom_kwh", "waerme_kwh")
+MONAT_KEYS = ("sats", "ertrag_eur", "gewinn_eur", "stunden", "strom_kwh", "waerme_kwh", "pv_kwh", "netz_kwh")
 
 
 class Labor:
@@ -94,6 +94,7 @@ class Labor:
         self.rekorde: dict[str, dict[str, Any]] = dict(d.get("rekorde") or {})
         self.erfolge: dict[str, str] = dict(d.get("erfolge") or {})
         self.tag: dict[str, Any] = dict(d.get("tag") or {})
+        self.log: list[dict[str, Any]] = [x for x in d.get("log") or [] if isinstance(x, dict)][-800:]
         self.monate: dict[str, dict[str, float]] = {k: {a: float(b) for a, b in v.items()} for k, v in (d.get("monate") or {}).items() if isinstance(v, dict)}
         self.wache: dict[str, Any] = {"zustand": "ok", "neustarts": list(d.get("neustarts") or [])}
         self._last = time.monotonic()
@@ -106,7 +107,7 @@ class Labor:
         self.geaendert = False
 
     def daten(self) -> dict[str, Any]:
-        return {"zaehler": self.zaehler, "rekorde": self.rekorde, "erfolge": self.erfolge, "tag": self.tag, "monate": self.monate, "neustarts": self.wache["neustarts"][-20:]}
+        return {"zaehler": self.zaehler, "rekorde": self.rekorde, "erfolge": self.erfolge, "tag": self.tag, "log": self.log[-800:], "monate": self.monate, "neustarts": self.wache["neustarts"][-20:]}
 
     # ---------------------------------------------------------------- Takt
     async def tick(self) -> None:
@@ -139,6 +140,7 @@ class Labor:
         p = c.total_power()
         if e.get("sats_h"):
             self._add("sats", e["sats_h"] * h)
+            self.tag["sats"] = self.tag.get("sats", 0.0) + e["sats_h"] * h
         if e.get("ertrag"):
             self._add("ertrag_eur", e["ertrag"] * h)
             self.tag["eur"] = self.tag.get("eur", 0.0) + e["ertrag"] * h
@@ -147,6 +149,13 @@ class Labor:
         if p > 200:
             self._add("stunden", h)
             self._add("strom_kwh", p / 1000 * h)
+            self.tag["strom"] = self.tag.get("strom", 0.0) + p / 1000 * h
+            netz_w = float(e.get("netzanteil_w") or 0)
+            pv_w = float(e.get("pv_anteil_w") if e.get("pv_anteil_w") is not None else max(0.0, p - netz_w))
+            self._add("pv_kwh", pv_w / 1000 * h)
+            self._add("netz_kwh", netz_w / 1000 * h)
+            if getattr(c, "ueberschuss", lambda: False)():
+                self._add("ueb_stunden", h)
             if not c.kuehler():
                 kwh = p * self._cfg("wasseranteil", 90) / 100 / 1000 * h
                 self._add("waerme_kwh", kwh)
@@ -187,6 +196,25 @@ class Labor:
                 m = self.monate.setdefault(d[:7], {})
                 m["oelfrei"] = m.get("oelfrei", 0.0) + 1
         self.zaehler["bester_tag_eur"] = float((self.rekorde.get("bester_tag_eur") or {}).get("wert", 0.0))
+        self.log = [x for x in self.log if x.get("d") != d]
+        self.log.append(self._log_eintrag(self.tag))
+        self.log = self.log[-800:]
+
+    def _log_eintrag(self, t: dict[str, Any]) -> dict[str, Any]:
+        sats = float(t.get("sats", 0.0))
+        eur = float(t.get("eur", 0.0))
+        return {
+            "d": t.get("datum"),
+            "sats": round(sats),
+            "eur": round(eur, 4),
+            "kurs": round(eur / (sats / 1e8)) if sats > 0 else None,
+            "kwh": round(float(t.get("strom", 0.0)), 2),
+        }
+
+    def tage_log(self) -> list[dict[str, Any]]:
+        """Alle Tage inkl. heute (für Steuer-Liste und Pool-Vergleich)."""
+        heute = self._log_eintrag(self.tag) if self.tag.get("datum") else None
+        return [x for x in self.log if not heute or x.get("d") != heute["d"]] + ([heute] if heute else [])
 
     # ---------------------------------------------------------------- Rekorde
     def _rekord(self, key: str, wert: float | None, wann: str | None = None) -> bool:

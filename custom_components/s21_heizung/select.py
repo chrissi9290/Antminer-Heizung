@@ -9,6 +9,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
+    ANWENDUNG_ENTITY_ID,
+    ANWENDUNG_OPTIONS,
     BETRIEBSART_ENTITY_ID,
     BETRIEBSART_OPTIONS,
     DOMAIN,
@@ -27,6 +29,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             S21Select("steuerung", STEUERUNG_ENTITY_ID, "Antminer Heizung Hand/Automatik", "mdi:robot", STEUERUNG_OPTIONS, "Hand"),
             S21Select("modus", MODUS_ENTITY_ID, "Antminer Heizung Modus", "mdi:heat-wave", MODUS_OPTIONS, MODUS_OPTIONS[1]),
             S21Select("betriebsart", BETRIEBSART_ENTITY_ID, "Antminer Heizung Betriebsart", "mdi:valve", BETRIEBSART_OPTIONS, "Puffer"),
+            S21Select("anwendung", ANWENDUNG_ENTITY_ID, "Antminer Heizung Anwendung", "mdi:solar-power-variant", ANWENDUNG_OPTIONS, "Heizung"),
             S21Select("profil", PROFIL_ENTITY_ID, "Antminer Heizung Profil", "mdi:speedometer", ["Eco", "Normal", "Turbo", "Auto"], "Normal"),
         ]
     )

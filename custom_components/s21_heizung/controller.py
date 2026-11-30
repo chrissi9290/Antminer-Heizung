@@ -13,7 +13,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import MAX_MINER, MODUS_OPTIONS, NUMBER_ENTITY, NUMBERS, SIGNAL_UPDATE, STORE_KEY
+from .const import ANWENDUNG_ENTITY_ID, MAX_MINER, MODUS_OPTIONS, NUMBER_ENTITY, NUMBERS, SIGNAL_UPDATE, STORE_KEY
 from .ertrag import Netzwerk, berechne, hashrate_hs
 from .lernen import Abkuehlung
 from .labor import Labor, auto_profil, profil_watt
@@ -77,13 +77,15 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         ww = True
 
     out = {"watt": 0, "grund": "", "heizbedarf": hb, "ww": ww, "aus_eff": aus}
-    w = [x for x in (i.get("w1"), i.get("w2")) if x is not None]
-    if len(w) < 2 or (not kuehler and not ww and unten is None):
-        out["grund"] = "Sensorfehler"
-        return out
-    if max(w) >= i["wmax"]:
-        out["grund"] = "Wasser zu heiß"
-        return out
+    ueb = bool(i.get("ueberschuss"))
+    if not i.get("luft"):
+        w = [x for x in (i.get("w1"), i.get("w2")) if x is not None]
+        if len(w) < 2 or (not kuehler and not ww and unten is None):
+            out["grund"] = "Sensorfehler"
+            return out
+        if max(w) >= i["wmax"]:
+            out["grund"] = "Wasser zu heiß"
+            return out
     pm = i.get("preis_modus") or ""
     preis = i.get("preis")
     ct = f" ({preis * 100:.0f} ct)" if preis is not None else ""
@@ -128,6 +130,9 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     sonne = i.get("schwelle", 0) > 0 and prog is not None and prog >= i["schwelle"]
     modus = i.get("modus") or MODUS_OPTIONS[1]
 
+    if ueb and i.get("einspeise_lohnt") and pm != "billig" and art not in ("fix", "netz"):
+        out["grund"] = f"Einspeisen lohnt mehr ({i.get('einspeise_ct', 0):.1f} ct > {i.get('mining_ct', 0):.1f} ct Mining)".replace(".", ",")
+        return out
     if art == "fix":
         z, g = max(float(plan.get("watt") or 0), i["minw"]), plan.get("grund") or "Fahrplan: an"
     elif art == "pv" or pv_extra:
@@ -136,6 +141,10 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         z, g = max(0.0, pvw) + float(plan.get("watt") or 0), plan.get("grund") or "Fahrplan: Netzstrom eingeplant"
     elif art == "temp" and not kuehler:
         z, g = cap, plan.get("grund") or f"Fahrplan: Puffer auf {aus:.0f} °C"
+    elif ueb and pm == "billig":
+        z, g = cap, f"Günstiger Strom{ct}"
+    elif ueb:
+        z, g = pvw, "PV-Überschuss"
     elif kuehler:
         z, g = pvw, "Kühlerbetrieb, nur PV"
     elif pm == "teuer" and not ww:
@@ -171,7 +180,7 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         elif vorrang and sonne and modus == "PV + Wärmevorrang":
             out["grund"] = f"Warte auf Sonne (Prognose {prog:.0f} kWh)"
         else:
-            out["grund"] = "Zu wenig PV" + (" (Kühlerbetrieb)" if kuehler else "")
+            out["grund"] = "Zu wenig PV" + (" (Kühlerbetrieb)" if kuehler and not ueb else "")
         return out
     out["watt"] = int(z // 100 * 100)
     extra = []
@@ -183,10 +192,27 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         extra.append("Vorheizen")
     if effizient:
         extra.append("Sweet Spot")
+    if i.get("wolken"):
+        extra.append("Wolken – stabil gehalten")
+    if i.get("abregel"):
+        extra.append("Einspeisegrenze – Abregelung genutzt")
+    if i.get("akku_spaeter"):
+        extra.append("Akku lädt später")
     if netz_max > 0 and z >= cap - 1 and cap < i["maxw"]:
         extra.append("Netzgrenze")
     out["grund"] = g + (f" ({', '.join(extra)})" if extra else "")
     return out
+
+
+def stufen(total: float, anzahl: int, minw: float, maxw: float, aktiv: int, hyst: float) -> list[int]:
+    """Wie plan(), aber ohne Flattern: Laufende Miner bleiben an, solange die Leistung für alle
+    mindestens minw + hyst/aktiv reicht. Zuschalten erst, wenn die laufenden am Anschlag sind."""
+    p = plan(total, anzahl, minw, maxw)
+    k = sum(1 for w in p if w > 0)
+    if 0 < k < aktiv <= anzahl and total >= aktiv * minw + hyst:
+        per = int(min(maxw, total / aktiv) // 100 * 100)
+        return [per] * aktiv + [0] * (anzahl - aktiv)
+    return p
 
 
 def plan(total: float, anzahl: int, minw: float, maxw: float) -> list[int]:
@@ -252,6 +278,14 @@ class Controller:
         self._wetter_at = -1e9
         self.lotto: Any = None
         self.plan_stunden: dict[Any, dict[str, Any]] = {}
+        self._pv_hist: list[tuple[float, float]] = []
+        self.wolken = False
+        self.abregel = False
+        self._rang: list[str] = []
+        self._rang_at = -1e9
+        self.pool: Any = None
+        self._jb_jahr = 0
+        self._gestoppt_at = -1e9
         from .hauswaerme import Hauswaerme
 
         self.haus = Hauswaerme()
@@ -286,8 +320,17 @@ class Controller:
     def mode(self) -> str:
         return self.s("steuerung") or "Hand"
 
+    def ueberschuss(self) -> bool:
+        st = self.hass.states.get(ANWENDUNG_ENTITY_ID)
+        return bool(st and st.state == "Überschuss-Mining")
+
+    def luft(self) -> bool:
+        """Luftgekühlte Miner: kein Wasserkreis, keine Pumpen (nur im Überschuss-Mining)."""
+        return self.ueberschuss() and str(self.cfg("kuehlung") or "hydro") == "luft"
+
     def kuehler(self) -> bool:
-        return self.s("betriebsart") == "Kühler"
+        """Wärme wird nicht genutzt: Kühlerbetrieb oder Überschuss-Mining."""
+        return self.ueberschuss() or self.s("betriebsart") == "Kühler"
 
     def attr(self, role: str, name: str) -> Any:
         eid = self.ent(role)
@@ -363,12 +406,33 @@ class Controller:
         return w
 
     def plan(self, total: float) -> list[int]:
-        return plan(total, len(self.miners()), self.nv("min_watt"), self.nv("max_watt"))
+        return plan(total, len(self.miners()), self.nv("min_watt"), min(self.nv("max_watt"), self.profil_max() or self.nv("max_watt")))
+
+    def reihenfolge(self) -> list[dict[str, str]]:
+        """Miner in Startreihenfolge: effizientester zuerst (stündlich neu bewertet), sonst wie eingerichtet."""
+        ms = self.miners()
+        if len(ms) < 2 or not self.cfg("rang_effizienz"):
+            return ms
+        if time.monotonic() - self._rang_at > 3600 or len(self._rang) != len(ms):
+            self._rang_at = time.monotonic()
+
+            def eff(m: dict[str, str]) -> float:
+                rolle = "efficiency" if m["nr"] == "1" else f"m{m['nr']}_efficiency"
+                v = self.f(rolle) if self.ent(rolle) else None
+                return v if v and 5 < v < 80 else 999.0
+
+            self._rang = [m["nr"] for m in sorted(ms, key=lambda m: (eff(m), int(m["nr"])))]
+        nach = {m["nr"]: m for m in ms}
+        return [nach[n] for n in self._rang if n in nach] + [m for m in ms if m["nr"] not in self._rang]
 
     async def apply_plan(self, total: float, stagger: bool = False) -> None:
         """Leistungsziele setzen und Miner ein-/ausschalten. Beim Start nacheinander mit Abstand."""
         started = False
-        for m, w in zip(self.miners(), self.plan(total)):
+        verteilung = self.plan(total)
+        if self.ueberschuss():
+            aktiv = sum(1 for m in self.miners() if self.s(m["switch"]) == "on")
+            verteilung = stufen(total, len(self.miners()), self.nv("min_watt"), min(self.nv("max_watt"), self.profil_max() or self.nv("max_watt")), aktiv, float(self.cfg("ueb_stufe_hyst_w") or 0))
+        for m, w in zip(self.reihenfolge(), verteilung):
             if w > 0:
                 cur = self.f(m["limit"])
                 if self.ent(m["limit"]) and (cur is None or abs(cur - w) >= 100 or self.s(m["switch"]) != "on"):
@@ -417,6 +481,7 @@ class Controller:
     async def _tick(self, _now: Any) -> None:
         try:
             await self.safety()
+            self._pv_merken()
             await self.netz_guard()
             if self.mode() == "Automatik" and not self.busy() and time.monotonic() >= self.next_auto:
                 await self.auto()
@@ -434,6 +499,9 @@ class Controller:
                 self.next_auto = 0  # Fahrplan wechselt die Vorgabe: sofort neu regeln
             if self.lotto:
                 await self.lotto.tick()
+            if self.pool and await self.pool.abrufen(str(self.cfg("pool_token") or "")):
+                self.save()
+            self.jahresbericht()
             await self.labor.tick()
             if self.labor.geaendert and time.monotonic() - self._labor_saved > 300:
                 self.labor.geaendert = False
@@ -465,11 +533,15 @@ class Controller:
         return self.kuehler() and bool(self.ent("pumpe_kuehler"))
 
     def main_pump(self) -> str:
-        """Die Pumpe, ohne die der Miner nicht laufen darf."""
+        """Die Pumpe, ohne die der Miner nicht laufen darf ("" = luftgekühlt, keine Pumpe)."""
+        if self.luft():
+            return ""
         return "pumpe_kuehler" if self.kuehler_pumpe() else "kuehlpumpe"
 
     def pumps(self) -> list[str]:
         """Pumpen der aktuellen Betriebsart: Puffer = Miner- + Wärmetauscher-Pumpe, Kühler = Notkühler-Pumpe."""
+        if self.luft():
+            return []
         if self.kuehler_pumpe():
             return ["pumpe_kuehler"]
         roles = ["kuehlpumpe"]
@@ -479,6 +551,8 @@ class Controller:
 
     def other_pumps(self) -> list[str]:
         """Pumpen der anderen Betriebsart – sollen aus sein."""
+        if self.luft():
+            return []
         alle = ["kuehlpumpe", "pumpe2", "pumpe_kuehler"] if self.ent("pumpe_kuehler") else []
         aktiv = {self.ent(p) for p in self.pumps()}
         return [p for p in alle if self.ent(p) and self.ent(p) not in aktiv and not (p == "pumpe2" and not self.cfg("pumpe2_aus"))]
@@ -514,8 +588,9 @@ class Controller:
                     if n:
                         await asyncio.sleep(float(self.cfg("pumpen_abstand_s") or 0))
                     await self.switch(p, True)
-            await asyncio.sleep(float(self.cfg("pumpen_vorlauf_s") or 0))
-            if self.s(self.main_pump()) != "on":
+            if pumps:
+                await asyncio.sleep(float(self.cfg("pumpen_vorlauf_s") or 0))
+            if self.main_pump() and self.s(self.main_pump()) != "on":
                 await self.trip("Notkühler-Pumpe startet nicht" if self.main_pump() == "pumpe_kuehler" else "Kühlerpumpe startet nicht")
                 return
             self.phase = "laeuft"
@@ -529,6 +604,11 @@ class Controller:
         """Miner aus, Pumpen nachlaufen lassen, dann aus."""
         try:
             await self.all_miners_off()
+            self._gestoppt_at = time.monotonic()
+            if self.luft():
+                self.ziel = 0
+                self.phase = "aus"
+                return
             self.phase = "nachlauf"
             self.ziel = 0
             self.publish()
@@ -552,9 +632,11 @@ class Controller:
     # ---------------------------------------------------------------- Handbetrieb
     async def hand_start(self, watt: int | None = None) -> str | None:
         """Start per Knopf. Gibt einen Grund zurück, wenn der Start abgelehnt wird."""
-        w = self.water_temps()
+        w = [] if self.luft() else self.water_temps()
         if any(x is not None and x >= self.nv("wasser_max") - 2 for x in w):
             return "Wasser zu heiß – Start gesperrt"
+        if self.luft() and self._luft_heiss() is not None:
+            return "Miner zu heiß – Start gesperrt"
         self.notaus = None
         watt = int(watt or self.hand_watt())
         self.status = f"Hand: Start mit {watt} W ({dt_util.now().strftime('%H:%M')})"
@@ -588,8 +670,25 @@ class Controller:
             return auto_profil(self.f("puffer_oben"), self.nv("vorrang_unter"), self.f("pv"), self.kuehler(), dt_util.now().hour)
         return p
 
+    def leise(self) -> bool:
+        """Leise-Modus: zu festen Zeiten höchstens leise_w je Miner (z. B. nachts bei luftgekühlten Minern)."""
+        if not self.cfg("leise_aktiv"):
+            return False
+        von = float(self.cfg("leise_von") if self.cfg("leise_von") is not None else 22)
+        bis = float(self.cfg("leise_bis") if self.cfg("leise_bis") is not None else 7)
+        if von == bis:
+            return True
+        n = dt_util.now()
+        h = n.hour + n.minute / 60
+        return (von <= h < bis) if von < bis else (h >= von or h < bis)
+
     def _profil_w(self) -> tuple[float, float]:
-        return profil_watt(self.profil_aktiv(), self.nv("min_watt"), self.nv("max_watt"), float(self.cfg("eco_w") or 0), float(self.cfg("sweet_spot_w") or 0))
+        mx, hand = profil_watt(self.profil_aktiv(), self.nv("min_watt"), self.nv("max_watt"), float(self.cfg("eco_w") or 0), float(self.cfg("sweet_spot_w") or 0))
+        if self.leise():
+            cap = max(self.nv("min_watt"), float(self.cfg("leise_w") or 1500))
+            mx = min(mx, cap)
+            hand = min(hand, cap) if hand else cap
+        return mx, hand
 
     def profil_max(self) -> float:
         return self._profil_w()[0]
@@ -643,8 +742,27 @@ class Controller:
             _LOGGER.warning("Antminer Heizung: Notaus – %s", reason)
         self.publish()
 
+    def _luft_heiss(self) -> float | None:
+        """Höchste Board-/Miner-Temperatur über der Grenze (luftgekühlt), sonst None."""
+        grenze = float(self.cfg("luft_max_temp") or 85)
+        rollen = ["avg_temp"] + [f"m{m['nr']}_avg_temp" for m in self.miners()[1:]]
+        rollen += [f"board{b}_temp" for b in (1, 2, 3)]
+        werte = [self.f(r) for r in rollen if self.ent(r)]
+        heiss = [v for v in werte if v is not None and v >= grenze]
+        return max(heiss) if heiss else None
+
     async def safety(self) -> None:
         now = time.monotonic()
+        if self.luft():
+            heiss = self._luft_heiss()
+            if heiss is not None and self.running():
+                await self.trip(f"Miner {heiss:.0f} °C über der Temperaturgrenze")
+                return
+            if self.notaus and self.phase == "notaus" and now - self.notaus_at > 600 and heiss is None and self.mode() == "Automatik":
+                self.notaus = None
+                self.phase = "aus"
+                self.next_auto = 0
+            return
         wmax = self.nv("wasser_max")
         w = [self.f("wasser1"), self.f("wasser2")]
         running = self.running()
@@ -684,14 +802,77 @@ class Controller:
                 self.next_auto = 0
 
     # ---------------------------------------------------------------- Automatik
+    def _pv_mittel(self) -> float | None:
+        """PV-Überschuss inkl. Miner-Verbrauch über die letzten Minuten gemittelt (Überschuss-Mining)."""
+        pv = self.f("pv")
+        if pv is None:
+            return None
+        if not self.ueberschuss():
+            return pv
+        minuten = float(self.cfg("ueb_mittel_min") or 0)
+        if minuten <= 0 or not self._pv_hist:
+            return pv
+        jetzt = time.monotonic()
+        werte = [v for t, v in self._pv_hist if t >= jetzt - minuten * 60]
+        if not werte:
+            return pv
+        basis = sum(werte) / len(werte)
+        # Wolken: starke Schwankung in den letzten 10 min → vorsichtiges unteres Viertel statt Mittelwert
+        self.wolken = False
+        if self.cfg("ueb_wolken"):
+            lang = sorted(v for t, v in self._pv_hist if t >= jetzt - 600)
+            if len(lang) >= 12:
+                mittel = sum(lang) / len(lang)
+                if mittel > self.nv("min_watt") and (lang[-1] - lang[0]) > 0.4 * mittel:
+                    basis = min(basis, lang[len(lang) // 4])
+                    self.wolken = True
+        # Einspeisegrenze: steht die Einspeisung am Limit, wird PV abgeregelt – Miner darf sich herantasten
+        self.abregel = False
+        limit = float(self.cfg("einspeise_limit_w") or 0)
+        if limit > 0 and pv >= limit - 150:
+            basis += float(self.cfg("ueb_probe_w") or 500)
+            self.abregel = True
+        return basis - self.total_power()
+
+    def _pv_merken(self) -> None:
+        pv = self.f("pv")
+        now = time.monotonic()
+        if pv is not None:
+            self._pv_hist.append((now, pv + self.total_power()))
+        while self._pv_hist and now - self._pv_hist[0][0] > 1800:
+            self._pv_hist.pop(0)
+
+    def akku_spaeter(self) -> bool:
+        """Überschuss-Mining: Akku darf später laden, wenn die PV-Prognose ihn heute sicher noch füllt."""
+        if not (self.ueberschuss() and self.cfg("ueb_akku_prognose") and self.cfg("speicher_prio")):
+            return False
+        soc, rest = self.f("speicher_soc"), self.f("pv_prognose_rest")
+        if soc is None or rest is None or dt_util.now().hour >= 14:
+            return False
+        brauch = max(0.0, 100 - soc) / 100 * float(self.cfg("speicher_kwh") or 10)
+        sonne_h = max(1.0, 17 - dt_util.now().hour)
+        haus = float(self.cfg("grundlast_w") or 400) / 1000 * sonne_h
+        return rest - haus >= brauch * 1.5 + 2
+
+    def einspeise_lohnt(self) -> bool:
+        """Überschuss-Mining: bringt Einspeisen gerade mehr als Mining?"""
+        if not self.ueberschuss() or not self.cfg("ueb_vergleich") or not self.rent:
+            return False
+        return float(self.cfg("einspeiseverguetung") or 0) * 100 > float(self.rent.get("mining_ct") or 0)
+
     def inputs(self) -> dict[str, Any]:
         cfg = self._settings()
         return {
+            "ueberschuss": self.ueberschuss(),
+            "luft": self.luft(),
+            "einspeise_lohnt": self.einspeise_lohnt(),
+            "einspeise_ct": float(cfg.get("einspeiseverguetung") or 0) * 100,
+            "mining_ct": float((self.rent or {}).get("mining_ct") or 0),
             "oben": self.f("puffer_oben"),
             "unten": self.f("puffer_unten"),
             "w1": self.f("wasser1"),
             "w2": self._w2(),
-            "pv": self.f("pv"),
+            "pv": self._pv_mittel(),
             "miner_w": self.total_power(),
             "minw": self.nv("min_watt"),
             "maxw": self.profil_max() * len(self.miners()),
@@ -712,8 +893,11 @@ class Controller:
             "vorheizen": self.vorheizen,
             "vorheiz_plus": float(cfg.get("vorheiz_plus") or 0),
             "speicher_aktiv": bool(cfg.get("speicher_prio")) and bool(self.ent("speicher_soc")),
-            "speicher_ok": self.speicher_ok,
-            "speicher_umleiten": bool(cfg.get("speicher_umleiten")),
+            "speicher_ok": self.speicher_ok or self.akku_spaeter(),
+            "speicher_umleiten": bool(cfg.get("speicher_umleiten")) or self.akku_spaeter(),
+            "akku_spaeter": self.akku_spaeter() and not self.speicher_ok,
+            "wolken": self.wolken,
+            "abregel": self.abregel,
             "soc": self.f("speicher_soc"),
             "akku_w": self.akku_w(),
             "netz_max": float(cfg.get("netz_max_w") or 0),
@@ -732,7 +916,8 @@ class Controller:
         return max([w2, *extra]) if w2 is not None and extra else w2
 
     async def auto(self) -> None:
-        self.next_auto = time.monotonic() + 60 * float(self.cfg("regel_intervall_min") or 10)
+        takt = self.cfg("ueb_intervall_min") if self.ueberschuss() else self.cfg("regel_intervall_min")
+        self.next_auto = time.monotonic() + 60 * float(takt or (1 if self.ueberschuss() else 10))
         if self.notaus or self.test_laeuft():
             return
         self.update_speicher()
@@ -744,6 +929,12 @@ class Controller:
         self.grund = d["grund"]
         self.status = f"{d['watt']} W – {d['grund']} ({dt_util.now().strftime('%H:%M')})"
         if d["watt"] > 0:
+            if self.ueberschuss() and not self.running():
+                pause = float(self.cfg("ueb_pause_min") or 0) * 60 - (time.monotonic() - self._gestoppt_at)
+                if pause > 0:
+                    self.status = f"Pause nach Stopp – Start in {pause / 60:.0f} min ({dt_util.now().strftime('%H:%M')})"
+                    self.next_auto = min(self.next_auto, time.monotonic() + pause + 1)
+                    return
             if self.phase in ("aus", "nachlauf") or not self.running():
                 if not self.busy() or self.phase == "nachlauf":
                     self.run(self.sequence_start(d["watt"]))
@@ -939,7 +1130,11 @@ class Controller:
             )
 
         try:
-            if strategie == "boerse":
+            if self.ueberschuss():
+                mct = float((self.rent or {}).get("mining_ct") or 0)
+                self.plan_stunden = {}
+                self.fahrplan = sim(lambda t: planer.ueberschuss_vorgabe(cfg, t, maxw, self.preis_um(t) if self.preise else None, mct))
+            elif strategie == "boerse":
                 stunden = []
                 h = planer.stunde(jetzt)
                 ende = dt_util.start_of_local_day() + timedelta(days=2)
@@ -959,6 +1154,8 @@ class Controller:
                 self.fahrplan = sim(lambda t: planer.vorgabe(cfg, t, maxw))
             self.fahrplan["modus"] = self.mode()
             self.fahrplan["strategie"] = strategie
+            self.fahrplan["anwendung"] = "ueberschuss" if self.ueberschuss() else "heizung"
+            self.fahrplan["einspeise_ct"] = float(cfg.get("einspeiseverguetung") or 0) * 100
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Antminer Heizung: Fahrplan konnte nicht gerechnet werden")
             self.fahrplan = {"ok": False, "grund": "Fehler beim Rechnen"}
@@ -969,6 +1166,9 @@ class Controller:
 
         cfg = self._settings()
         strategie = str(cfg.get("fp_strategie") or "regelung")
+        if self.ueberschuss():
+            mct = float((self.rent or {}).get("mining_ct") or 0)
+            return planer.ueberschuss_vorgabe(cfg, dt_util.as_local(t), self.profil_max() * len(self.miners()), self.preis_um(t) if self.preise else None, mct)
         if strategie == "regelung":
             return None
         if strategie == "boerse":
@@ -981,7 +1181,7 @@ class Controller:
         if now - self._last_suggest_check < 300:
             return
         self._last_suggest_check = now
-        if not self.cfg("push_haehne") or not self.notifier:
+        if not self.cfg("push_haehne") or not self.notifier or self.ueberschuss():
             return
         pv = self.f("pv") or 0
         prog = self.f("pv_prognose_rest")
@@ -1016,6 +1216,40 @@ class Controller:
             return
         if self.notifier._send(f"haehne_{kind}", title, msg, actions, force=True):
             self._last_suggest[kind] = now
+
+    # ---------------------------------------------------------------- Jahresbericht
+    def jahr_summe(self, jahr: int) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for k, m in (self.labor.monate or {}).items():
+            if k.startswith(f"{jahr}-"):
+                for a, b in m.items():
+                    out[a] = out.get(a, 0.0) + float(b)
+        return out
+
+    def jahresbericht(self) -> None:
+        n = dt_util.now()
+        if not (n.month == 1 and n.day <= 7 and n.hour >= 9) or self._jb_jahr >= n.year:
+            return
+        self._jb_jahr = n.year
+        self.save()
+        if not self.cfg("jahresbericht_push") or not self.notifier:
+            return
+        j = self.jahr_summe(n.year - 1)
+        if not j:
+            return
+        teile = [f"{j.get('sats', 0):,.0f} sats".replace(",", ".")]
+        if j.get("waerme_kwh"):
+            teile.append(f"{j['waerme_kwh']:,.0f} kWh Wärme".replace(",", "."))
+        if j.get("pv_kwh"):
+            teile.append(f"{j['pv_kwh']:,.0f} kWh PV selbst genutzt".replace(",", "."))
+        teile.append(f"{j.get('stunden', 0):,.0f} Betriebsstunden".replace(",", "."))
+        self.notifier._send(
+            "jahresbericht",
+            f"📊 Dein Mining-Jahr {n.year - 1}",
+            " · ".join(teile) + ". Den Jahresbericht und das Teilen-Bild findest du unter Auswertung.",
+            [],
+            force=True,
+        )
 
     # ---------------------------------------------------------------- Netzbezug-Grenze (sofort)
     async def netz_guard(self) -> None:
@@ -1222,13 +1456,17 @@ class Controller:
         from .hauswaerme import Hauswaerme
 
         self.haus = Hauswaerme(data.get("haus"))
+        from .pool import BraiinsPool
+
+        self.pool = BraiinsPool(self.hass, data.get("pool"))
+        self._jb_jahr = int(data.get("jb_jahr") or 0)
         from .lotto import Lotto
 
         self.lotto = Lotto(self, data.get("lotto"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1274,6 +1512,15 @@ class Controller:
             "strompreis_dyn": bool(self.preise),
             "strompreis_klasse": self.preis_modus_um(dt_util.now()) if self.preise else "",
             "fahrplan_strategie": str(self.cfg("fp_strategie") or "regelung"),
+            "anwendung": "ueberschuss" if self.ueberschuss() else "heizung",
+            "kuehlung": "luft" if self.luft() else "hydro",
+            "einspeise_lohnt": self.einspeise_lohnt(),
+            "leise": self.leise(),
+            "wolken": self.wolken,
+            "abregel": self.abregel,
+            "akku_spaeter": self.akku_spaeter(),
+            "rangfolge": self._rang,
+            "pool": {"fehler": self.pool.fehler, "stand": self.pool.stand, "tage": len(self.pool.tage)} if self.pool else {},
             "rentabel": self.rent,
             "haus": {"heute_kwh": self.haus.kwh_tag(self.aussen()), "heizgrenze": (self.haus.modell or {}).get("heizgrenze"), "tage": len(self.haus.punkte)},
             "fahrplan_vorgabe": (self.plan_um(dt_util.now()) or {}).get("grund", ""),
