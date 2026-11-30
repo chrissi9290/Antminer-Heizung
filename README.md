@@ -174,6 +174,20 @@ Nutzung auf eigene Gefahr. Keine Gewähr für Schäden an Hardware, Anlage oder 
 
 Auf der Übersicht rechnet die Integration Stunde für Stunde voraus, was die Automatik tun wird: wann der Miner läuft, mit wie viel Watt, wie viel davon aus PV und wie viel aus dem Netz, wie sich der Puffer entwickelt, wann er voll ist und ab wann Kamin oder Öl nötig werden. Dafür nutzt sie dieselbe Regel-Logik wie die Automatik, die PV-Prognose für heute und morgen, die stündliche Wettervorhersage und die gelernte Abkühlung des Puffers. Neu gerechnet wird alle 15 Minuten. Der Fahrplan hat einen eigenen Reiter mit großem Diagramm, Strompreis-Streifen und Tabelle Stunde für Stunde; die Übersicht zeigt eine Kurzfassung.
 
+### Fahrplan-Steuerung
+
+Oben auf der Fahrplan-Seite wählst du, wer den Miner in der Automatik führt:
+
+| Strategie | Was passiert |
+|---|---|
+| ⚙️ Regelung | wie bisher (PV-Überschuss, Wärmevorrang, Grenzwerte); der Plan ist nur Vorschau |
+| ☀️ PV | nur PV-Überschuss, Puffer bis zur Abschalttemperatur, nie Netzstrom |
+| 💶 Strombörse | PV immer; Netzstrom nur in den günstigsten Stunden und nur so viel, dass Puffer oben nie unter das Soll fällt (Soll Tag/Nacht einstellbar); unter „Günstig unter x ct“ wird immer geladen |
+| 🔥 Wärmebedarf | Puffer auf Soll-Temperatur (Tag/Nacht) halten, PV-Überschuss lädt zusätzlich |
+| ✋ Manuell | eigene Zeitfenster je Wochentag: Miner an (x W), Miner aus oder Puffer auf Temperatur; außerhalb: Regelung, nur PV oder aus |
+
+Die Vorgabe greift nur in der Steuerung „Automatik“. Notaus, Wasser-Höchsttemperatur, Pumpenüberwachung, Kamin-Stopp und Netzbezug-Grenze gelten immer.
+
 ### Dynamischer Strompreis
 
 Wer einen Börsenstrom-Tarif hat (Tibber, aWATTar, Nord Pool, EPEX Spot …), ordnet unter „Sensoren zuordnen“ den Preis-Sensor als **Dynamischer Strompreis** zu. Gelesen werden Preislisten aus den Attributen (raw_today/raw_tomorrow, data, prices, forecast …), bei Tibber über den Dienst `tibber.get_prices`; Viertelstundenpreise werden je Stunde gemittelt, die Einheit (€/kWh, ct/kWh, €/MWh) wird erkannt. Dann rechnen Gewinn und Fahrplan mit dem echten Preis.
@@ -198,6 +212,10 @@ Unter **Einstellungen › Miner verbinden** verbindet sich die Integration selbs
 Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Datenübertragung an Dritte (außer den Bitcoin-Kursdaten von mempool.space).
 
 ## Änderungen
+
+**1.7.0**
+- Fahrplan-Steuerung: Strategien Regelung, PV, Strombörse (günstigste Stunden mit Soll-Temperatur), Wärmebedarf (Soll Tag/Nacht) und Manuell (Zeitfenster je Wochentag: an mit x W, aus, Puffer auf Temperatur)
+- Soll-Temperatur als gestrichelte Linie im Fahrplan; beim Wechsel der Vorgabe regelt die Automatik sofort neu
 
 **1.6.0**
 - Fahrplan als eigener Reiter: großes Diagramm, Strompreis-Streifen, günstige/teure Stunden markiert, Tabelle Stunde für Stunde mit Begründung

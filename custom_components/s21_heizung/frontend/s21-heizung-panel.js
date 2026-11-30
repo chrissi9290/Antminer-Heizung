@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.6.0";
+const PANEL_VERSION = "1.7.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -430,6 +430,7 @@ class S21HeizungPanel extends HTMLElement {
       this._buildSettingsForm();
       if (this._loFill) this._loFill();
       this._dyFill();
+      if (!this._fsDirty) this._fsFill();
       this._renderDirekt();
     } catch (e) {
       console.warn("Antminer Heizung: Zuordnung konnte nicht geladen werden", e);
@@ -909,6 +910,7 @@ class S21HeizungPanel extends HTMLElement {
     /* Fahrplan */
     this.$("fp-neu").addEventListener("click", () => this._loadFahrplan(true));
     this.$("fpo-open").addEventListener("click", () => this._setView("fahrplan"));
+    this._fsSetup();
     this.$("dy-save").addEventListener("click", async () => {
       const num = (k) => Math.max(0, parseFloat(String(this.$(k).value).replace(",", ".")) || 0);
       const ok = await this._putSettings({ dyn_steuern: this.$("dy-an").checked ? 1 : 0, dyn_billig_ct: num("dy-billig"), dyn_billig_stunden: Math.min(24, Math.round(num("dy-n"))), dyn_teuer_ct: num("dy-teuer") });
@@ -1304,7 +1306,10 @@ class S21HeizungPanel extends HTMLElement {
       this._loadDirektInfo();
     }
     if (this._view === "overview" || this._view === "fahrplan") this._maybeFahrplan();
-    if (this._view === "fahrplan") this._renderPreisBadge();
+    if (this._view === "fahrplan") {
+      this._renderPreisBadge();
+      this._fsStatus();
+    }
 
     /* Bilanz, Prognose, Gesundheit, Zeitleiste */
     this._renderBilanz();
@@ -2324,6 +2329,15 @@ class S21HeizungPanel extends HTMLElement {
       if (d.getHours() % 3 === 0 && d.getMinutes() === 0) svg += `<text x="${L + k * bw}" y="${H - 8}" text-anchor="middle" class="axis">${d.getHours()}</text>`;
     });
     svg += `<polyline points="${st.map((x, k) => `${L + k * bw + bw / 2},${yt(x.oben)}`).join(" ")}" class="fp-t"/>`;
+    if (st.some((x) => x.soll != null)) {
+      let d = "";
+      st.forEach((x, k) => {
+        if (x.soll == null) return;
+        const yy = yt(Math.max(tMin, Math.min(tMax, x.soll)));
+        d += `${d && st[k - 1] && st[k - 1].soll != null ? "L" : "M"}${L + k * bw},${yy} L${L + (k + 1) * bw},${yy} `;
+      });
+      svg += `<path d="${d}" class="fp-soll"/>`;
+    }
     const leer = Number(this._settings.puffer_min_nutz) || 35;
     if (leer >= tMin && leer <= tMax) svg += `<line x1="${L}" x2="${W - R}" y1="${yt(leer)}" y2="${yt(leer)}" class="fp-leer"/>`;
     const mark = (iso, txt, cls) => {
@@ -2341,7 +2355,7 @@ class S21HeizungPanel extends HTMLElement {
       const pMin = Math.min(0, ...ps);
       const p0 = H - B - 4;
       const yp = (p) => p0 - (PH - 6) * ((p - pMin) / (pMax - pMin));
-      svg += `<text x="${L - 4}" y="${p0}" text-anchor="end" class="axis">${fmt(pMin)}</text><text x="${L - 4}" y="${p0 - PH + 18}" text-anchor="end" class="axis">${fmt(pMax)}</text><text x="${W - R + 4}" y="${p0 - PH + 18}" class="axis">ct/kWh</text>`;
+      svg += `<text x="${L - 4}" y="${p0}" text-anchor="end" class="axis">${fmt(pMin)}</text><text x="${L - 4}" y="${p0 - PH + 18}" text-anchor="end" class="axis">${fmt(pMax)}</text><text x="${W - R + 4}" y="${p0 - PH + 18}" class="axis">ct</text>`;
       st.forEach((x, k) => {
         if (x.preis == null) return;
         const top = yp(Math.max(x.preis, pMin));
@@ -2425,6 +2439,143 @@ class S21HeizungPanel extends HTMLElement {
         <table class="btable"><tr><th></th><th>günstigste Stunde (ct)</th><th>teuerste Stunde (ct)</th><th>Ø ct</th></tr>${zeilen}</table>${morgenFehlt}`;
     }
     if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- Fahrplan-Steuerung ----- */
+  _fsFill() {
+    const st = this._settings || {};
+    if (!this.$("fs-seg")) return;
+    this._fsStrat = st.fp_strategie || "regelung";
+    this._fsZeiten = JSON.parse(JSON.stringify(Array.isArray(st.fp_zeiten) ? st.fp_zeiten : []));
+    this.$("fs-tag").value = st.fp_soll_tag ?? 45;
+    this.$("fs-nacht").value = st.fp_soll_nacht ?? 40;
+    this.$("fs-von").value = st.fp_tag_von ?? 6;
+    this.$("fs-bis").value = st.fp_tag_bis ?? 22;
+    this.$("fs-hyst").value = st.fp_hyst ?? 5;
+    this.$("fs-aussen").value = st.fp_ausserhalb || "regelung";
+    this._fsDirty = false;
+    this._fsRender();
+  }
+
+  _fsRender() {
+    const s = this._fsStrat || "regelung";
+    this.$("fs-seg").querySelectorAll("[data-fs]").forEach((b) => b.classList.toggle("sel", b.dataset.fs === s));
+    const TXT = {
+      regelung: "Die Automatik regelt wie bisher nach PV-Überschuss, Wärmevorrang und deinen Grenzwerten. Der Plan zeigt nur, was passieren wird.",
+      pv: "Der Miner läuft nur mit PV-Überschuss und lädt den Puffer bis zur Abschalttemperatur. Kein Netzstrom – auch nicht bei kaltem Puffer.",
+      boerse: "PV-Überschuss wird immer genutzt. Netzstrom kauft die Heizung nur in den günstigsten Stunden – genau so viel, dass Puffer oben nie unter die Soll-Temperatur fällt. Ohne dynamischen Tarif wird so spät wie möglich nachgeladen.",
+      waerme: "Puffer oben wird auf der Soll-Temperatur gehalten (Tag/Nacht): fällt er um die Hysterese darunter, lädt der Miner, bis Puffer unten das Soll erreicht. PV-Überschuss lädt zusätzlich bis zur Abschalttemperatur.",
+      manuell: "Du legst Zeitfenster fest: Miner an mit fester Leistung, aus, oder Puffer auf eine Temperatur bringen. Außerhalb der Fenster gilt, was du unten wählst.",
+    };
+    this._set("fs-txt", TXT[s]);
+    this.$("fs-soll").hidden = !["boerse", "waerme"].includes(s);
+    this.$("fs-man").hidden = s !== "manuell";
+    this.$("fs-dirty").hidden = !this._fsDirty;
+    if (s === "manuell") this._fsRows();
+  }
+
+  _fsRows() {
+    const box = this.$("fs-rows");
+    const z = this._fsZeiten || [];
+    const T = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    box.innerHTML = z.length
+      ? z
+          .map(
+            (r, i) => `<div class="fs-row" data-i="${i}">
+        <div class="fs-days">${T.map((t, d) => `<button class="${(r.tage || []).includes(d) ? "sel" : ""}" data-day="${d}">${t}</button>`).join("")}</div>
+        <label>von<input type="time" data-f="von" value="${escapeHtml(r.von || "")}"></label>
+        <label>bis<input type="time" data-f="bis" value="${escapeHtml(r.bis || "")}"></label>
+        <label>Aktion<select data-f="art"><option value="an" ${r.art === "an" ? "selected" : ""}>Miner an</option><option value="aus" ${r.art === "aus" ? "selected" : ""}>Miner aus</option><option value="temp" ${r.art === "temp" ? "selected" : ""}>Puffer auf Temperatur</option></select></label>
+        <label ${r.art === "aus" ? "hidden" : ""}>${r.art === "temp" ? "Soll °C" : "Leistung W"}<input type="number" min="0" step="${r.art === "temp" ? 1 : 100}" data-f="${r.art === "temp" ? "soll" : "watt"}" value="${r.art === "temp" ? r.soll ?? 50 : r.watt ?? ""}" placeholder="${r.art === "temp" ? "" : "max"}"></label>
+        <button class="ghost small fs-del" data-del="${i}" title="Löschen">✕</button>
+      </div>`
+          )
+          .join("")
+      : `<p class="dim">Noch keine Zeitfenster – lege eins mit „+ Zeitfenster“ an.</p>`;
+  }
+
+  _fsSetup() {
+    this.$("fs-seg").querySelectorAll("[data-fs]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._fsStrat = b.dataset.fs;
+        this._fsDirty = true;
+        this._fsRender();
+      })
+    );
+    ["fs-tag", "fs-nacht", "fs-von", "fs-bis", "fs-hyst", "fs-aussen"].forEach((k) =>
+      this.$(k).addEventListener("input", () => {
+        this._fsDirty = true;
+        this.$("fs-dirty").hidden = false;
+      })
+    );
+    this.$("fs-add").addEventListener("click", () => {
+      (this._fsZeiten = this._fsZeiten || []).push({ tage: [0, 1, 2, 3, 4], von: "06:00", bis: "08:00", art: "temp", soll: 50 });
+      this._fsDirty = true;
+      this._fsRender();
+    });
+    const rows = this.$("fs-rows");
+    rows.addEventListener("click", (ev) => {
+      const row = ev.target.closest(".fs-row");
+      if (!row) return;
+      const r = this._fsZeiten[Number(row.dataset.i)];
+      const day = ev.target.closest("[data-day]");
+      if (day) {
+        const d = Number(day.dataset.day);
+        r.tage = r.tage.includes(d) ? r.tage.filter((x) => x !== d) : [...r.tage, d].sort();
+        day.classList.toggle("sel");
+      } else if (ev.target.closest("[data-del]")) {
+        this._fsZeiten.splice(Number(row.dataset.i), 1);
+        this._fsRows();
+      } else return;
+      this._fsDirty = true;
+      this.$("fs-dirty").hidden = false;
+    });
+    rows.addEventListener("change", (ev) => {
+      const row = ev.target.closest(".fs-row");
+      const f = ev.target.dataset.f;
+      if (!row || !f) return;
+      const r = this._fsZeiten[Number(row.dataset.i)];
+      r[f] = ["watt", "soll"].includes(f) ? Number(ev.target.value) || 0 : ev.target.value;
+      if (f === "art") this._fsRows();
+      this._fsDirty = true;
+      this.$("fs-dirty").hidden = false;
+    });
+    this.$("fs-save").addEventListener("click", async () => {
+      const n = (k) => parseFloat(String(this.$(k).value).replace(",", "."));
+      const settings = { fp_strategie: this._fsStrat || "regelung", fp_soll_tag: n("fs-tag"), fp_soll_nacht: n("fs-nacht"), fp_tag_von: n("fs-von"), fp_tag_bis: n("fs-bis"), fp_hyst: n("fs-hyst"), fp_ausserhalb: this.$("fs-aussen").value, fp_zeiten: this._fsZeiten || [] };
+      const m = this.$("fs-msg");
+      m.textContent = "Speichere …";
+      m.className = "ed-msg";
+      try {
+        const r = await this._hass.callWS({ type: "s21_heizung/set_settings", settings });
+        this._settings = { ...SETTINGS_DEFAULT, ...r.settings };
+        this._fsDirty = false;
+        this._fsRender();
+        m.textContent = "✓ Übernommen – Plan wird neu gerechnet";
+        m.className = "ed-msg ok";
+        this._loadFahrplan(true);
+      } catch (e) {
+        m.textContent = e.message || e.code || String(e);
+        m.className = "ed-msg bad";
+      }
+    });
+    this.$("fs-auto").addEventListener("click", () => {
+      const id = this.id("steuerung") || "select.s21_heizung_steuerung";
+      this._hass.callService("select", "select_option", { entity_id: id, option: "Automatik" });
+    });
+  }
+
+  _fsStatus() {
+    const sa = (this.st("status") || {}).attributes || {};
+    const strat = sa.fahrplan_strategie || (this._settings || {}).fp_strategie || "regelung";
+    const name = { regelung: "Regelung", pv: "PV-Überschuss", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }[strat] || strat;
+    const hand = (sa.steuerung || (this.st("steuerung") || {}).state) !== "Automatik";
+    const b = this.$("fs-badge");
+    if (!b) return;
+    b.textContent = hand && strat !== "regelung" ? `${name} · wartet auf Automatik` : name;
+    b.className = `badge ${hand && strat !== "regelung" ? "warn" : strat === "regelung" ? "" : "ok"}`;
+    this.$("fs-hand").hidden = !(hand && strat !== "regelung");
+    this._set("fs-jetzt", strat === "regelung" ? "" : sa.fahrplan_vorgabe ? `Jetzt: ${sa.fahrplan_vorgabe}` : "");
   }
 
   /* ----- Teilen-Bild ----- */
@@ -4039,11 +4190,43 @@ const TEMPLATE = `
 
   <!-- ===================== FAHRPLAN ===================== -->
   <div class="view" data-view="fahrplan">
+    <section class="card fs-card">
+      <div class="card-head"><h3>Fahrplan-Steuerung</h3><span class="badge" data-k="fs-badge">–</span></div>
+      <div class="seg-group five" data-k="fs-seg">
+        <button class="seg" data-fs="regelung"><span>⚙️</span>Regelung</button>
+        <button class="seg" data-fs="pv"><span>☀️</span>PV</button>
+        <button class="seg" data-fs="boerse"><span>💶</span>Strombörse</button>
+        <button class="seg" data-fs="waerme"><span>🔥</span>Wärmebedarf</button>
+        <button class="seg" data-fs="manuell"><span>✋</span>Manuell</button>
+      </div>
+      <p class="dim" data-k="fs-txt"></p>
+      <div class="fs-soll" data-k="fs-soll" hidden>
+        <div class="lo-form fs-grid">
+          <label>Puffer oben tagsüber<span class="u"><input type="number" min="20" max="80" step="1" data-k="fs-tag"> °C</span></label>
+          <label>Puffer oben nachts<span class="u"><input type="number" min="20" max="80" step="1" data-k="fs-nacht"> °C</span></label>
+          <label>Tag von<span class="u"><input type="number" min="0" max="23" step="1" data-k="fs-von"> Uhr</span></label>
+          <label>Tag bis<span class="u"><input type="number" min="0" max="24" step="1" data-k="fs-bis"> Uhr</span></label>
+          <label>Hysterese<span class="u"><input type="number" min="1" max="15" step="1" data-k="fs-hyst"> K</span></label>
+        </div>
+      </div>
+      <div class="fs-man" data-k="fs-man" hidden>
+        <div data-k="fs-rows"></div>
+        <div class="fs-man-foot">
+          <button class="ghost small" data-k="fs-add">+ Zeitfenster</button>
+          <label>Außerhalb der Zeitfenster<select data-k="fs-aussen"><option value="regelung">normale Regelung</option><option value="pv">nur PV-Überschuss</option><option value="aus">Miner aus</option></select></label>
+        </div>
+        <p class="dim small">„Miner an“ läuft mit der eingetragenen Leistung (leer = Höchstleistung) – auch mit Netzstrom. „Puffer auf Temperatur“ lädt, bis Puffer unten das Soll erreicht, und lädt nach, wenn Puffer oben um die Hysterese darunter fällt. Fenster über Mitternacht (z. B. 22:00–06:00) zählen ab dem Start-Tag.</p>
+      </div>
+      <div class="ed-actions static"><button class="primary" data-k="fs-save">Übernehmen</button><span class="dim small" data-k="fs-dirty" hidden>nicht gespeichert</span><span class="ed-msg" data-k="fs-msg"></span></div>
+      <p class="fs-jetzt" data-k="fs-jetzt"></p>
+      <p class="bad-line" data-k="fs-hand" hidden>Die Steuerung steht auf Hand – der Fahrplan greift nur in Automatik. <button class="primary small" data-k="fs-auto">Automatik einschalten</button></p>
+      <p class="dim small">Sicherheit geht immer vor: Notaus, Wasser-Höchsttemperatur, Pumpenüberwachung, Kamin-Stopp und Netzbezug-Grenze gelten in jeder Strategie.</p>
+    </section>
   <section class="card fahrplan">
     <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
     <div class="fp-sum" data-k="fp-sum"></div>
     <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
-    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span><span data-k="fp-leg-p" hidden><i class="fp-pb"></i>Strompreis · <i class="fp-pg"></i>günstig · <i class="fp-pr"></i>teuer</span></div>
+    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span><span><i class="fp-s"></i>Soll</span><span data-k="fp-leg-p" hidden><i class="fp-pb"></i>Strompreis · <i class="fp-pg"></i>günstig · <i class="fp-pr"></i>teuer</span></div>
     <p class="dim small" data-k="fp-note"></p>
   </section>
 
@@ -4053,7 +4236,7 @@ const TEMPLATE = `
         <div data-k="fp-preis"></div>
       </section>
       <section class="card">
-        <h3>Nach Strompreis steuern</h3>
+        <h3>Preisgrenzen (Strategie Regelung)</h3>
         <div class="lo-form fp-form">
           <label class="chk wide"><input type="checkbox" data-k="dy-an"> Miner nach Strompreis steuern (Automatik)</label>
           <label>Günstig unter<span class="u"><input type="number" min="0" step="0.5" data-k="dy-billig"> ct/kWh</span></label>
@@ -4061,7 +4244,7 @@ const TEMPLATE = `
           <label>Teuer ab<span class="u"><input type="number" min="0" step="0.5" data-k="dy-teuer"> ct/kWh</span></label>
           <div class="lo-save"><button class="primary small" data-k="dy-save">Speichern</button><span class="ed-msg" data-k="dy-msg"></span></div>
         </div>
-        <p class="dim small"><b>Günstig:</b> Der Miner lädt den Puffer mit Netzstrom bis kurz unter die Abschalttemperatur – auch wenn er noch nicht kalt ist. <b>Teuer:</b> kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert (Kamin und Öl bleiben die Reserve). 0 = aus. Alle Sicherheitsgrenzen, Kamin-Stopp und Netzbezug-Grenze gelten weiter.</p>
+        <p class="dim small">In der Strategie „Strombörse“ gilt nur „Günstig unter“: darunter wird immer geladen. <b>Günstig:</b> Der Miner lädt den Puffer mit Netzstrom bis kurz unter die Abschalttemperatur – auch wenn er noch nicht kalt ist. <b>Teuer:</b> kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert (Kamin und Öl bleiben die Reserve). 0 = aus. Alle Sicherheitsgrenzen, Kamin-Stopp und Netzbezug-Grenze gelten weiter.</p>
       </section>
     </div>
     <section class="card">
@@ -4734,6 +4917,24 @@ button.danger { color: var(--s21-alarm); }
 .fp-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fp-form label.wide { grid-column: span 2; }
 @media (max-width: 700px) { .fp-form { grid-template-columns: 1fr; } .fp-form label.wide { grid-column: auto; } }
 .fahrplan-mini .card-head button { margin-left: 8px; }
+.seg-group.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 700px) { .seg-group.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fs-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 900px) { .fs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fs-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 10px 12px; border-radius: 12px; background: var(--secondary-background-color, rgba(127,127,127,.08)); margin-bottom: 8px; }
+.fs-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--secondary-text-color); }
+.fs-row label[hidden] { display: none; }
+.fs-row input, .fs-row select, .fs-man-foot select { font: inherit; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.fs-row input[type=number] { width: 90px; }
+.fs-days { display: flex; gap: 4px; }
+.fs-days button { border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: transparent; color: var(--secondary-text-color); border-radius: 8px; padding: 6px 7px; font-weight: 700; font-size: 12px; cursor: pointer; min-width: 32px; }
+.fs-days button.sel { background: var(--s21-orange); border-color: var(--s21-orange); color: #fff; }
+.fs-del { margin-left: auto; }
+.fs-man-foot { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin: 6px 0; }
+.fs-man-foot label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--secondary-text-color); }
+.fs-jetzt { font-weight: 600; margin: 8px 0 0; }
+.fp-svg .fp-soll { fill: none; stroke: var(--s21-orange); stroke-width: 2; stroke-dasharray: 6 4; }
+.gw-legend i.fp-s { background: var(--s21-orange); height: 3px; }
 .fp-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 700px) { .fp-svg { min-width: 680px; } }
 .fp-svg .fp-b { fill: var(--s21-orange); } .fp-svg .fp-bn { fill: #e2574c; }

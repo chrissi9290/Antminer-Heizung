@@ -39,6 +39,14 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     wmax, modus, kuehler, prognose, schwelle, ww_aktiv, ww_moeglich, ww_temp, ww_soll, ww_hyst,
     vorheizen, vorheiz_plus.
     """
+    plan = i.get("plan") or {}
+    art = plan.get("art")
+    aus_max = i["aus"]
+    if art == "temp":
+        soll = min(float(plan.get("soll") or i["aus"]), i["wmax"] - 8)
+        i = {**i, "aus": soll, "ein": soll - float(plan.get("hyst") or 5), "modus": "Nur Wärme", "preis_modus": "", "vorheizen": False}
+    elif art:
+        i = {**i, "preis_modus": "", "vorheizen": False}
     kuehler = bool(i.get("kuehler"))
     aus = i["aus"]
     if i.get("vorheizen") and not kuehler:
@@ -52,6 +60,10 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         hb = False
     elif unten >= aus:
         hb = False
+    elif art == "temp":
+        # Soll gilt oben: nachladen, wenn oben unter Soll − Hysterese, laden bis unten das Soll erreicht
+        if oben is not None and oben <= i["ein"]:
+            hb = True
     elif unten <= i["ein"]:
         hb = True
 
@@ -76,7 +88,19 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     preis = i.get("preis")
     ct = f" ({preis * 100:.0f} ct)" if preis is not None else ""
     billig_laden = pm == "billig" and not kuehler and unten is not None and unten < aus - 2
-    if not kuehler and not hb and not ww and not billig_laden:
+    if art == "aus":
+        out["grund"] = plan.get("grund") or "Fahrplan: aus"
+        return out
+    plan_laden = art in ("pv", "netz", "fix") and not kuehler and unten is not None and unten < aus - 2
+    pv_extra = (
+        art == "temp" and plan.get("pv_extra") and not kuehler and not hb and unten is not None and unten < aus_max - 2
+    )
+    if pv_extra:
+        aus = aus_max
+    if not kuehler and not hb and not ww and not billig_laden and not plan_laden and not pv_extra:
+        if art == "temp":
+            out["grund"] = f"Puffer-Soll {aus:.0f} °C erreicht"
+            return out
         out["grund"] = "Puffer voll" + (" und Warmwasser warm" if i.get("ww_aktiv") and i.get("ww_moeglich") else "")
         return out
 
@@ -104,7 +128,15 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     sonne = i.get("schwelle", 0) > 0 and prog is not None and prog >= i["schwelle"]
     modus = i.get("modus") or MODUS_OPTIONS[1]
 
-    if kuehler:
+    if art == "fix":
+        z, g = max(float(plan.get("watt") or 0), i["minw"]), plan.get("grund") or "Fahrplan: an"
+    elif art == "pv" or pv_extra:
+        z, g = pvw, plan.get("grund") if art == "pv" else "Fahrplan Wärme: Soll erreicht, PV-Überschuss lädt weiter"
+    elif art == "netz":
+        z, g = max(0.0, pvw) + float(plan.get("watt") or 0), plan.get("grund") or "Fahrplan: Netzstrom eingeplant"
+    elif art == "temp" and not kuehler:
+        z, g = cap, plan.get("grund") or f"Fahrplan: Puffer auf {aus:.0f} °C"
+    elif kuehler:
         z, g = pvw, "Kühlerbetrieb, nur PV"
     elif pm == "teuer" and not ww:
         z, g = pvw, f"Strom teuer{ct} – nur PV"
@@ -121,13 +153,15 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         z, g = pvw, "PV-Überschuss"
     sweet = i.get("sweet_w") or 0
     effizient = False
-    if i.get("effizienz") and sweet > 0 and z > pvw:
+    if i.get("effizienz") and sweet > 0 and z > pvw and art != "fix":
         z2 = max(pvw, min(z, max(sweet, i["minw"])))
         effizient = z2 < z
         z = z2
     z = min(z, cap)
     if z < i["minw"]:
-        if speicher_wartet:
+        if pv_extra:
+            out["grund"] = f"Puffer-Soll {i['aus']:.0f} °C erreicht"
+        elif speicher_wartet:
             soc = i.get("soc")
             out["grund"] = "Hausspeicher lädt zuerst" + (f" ({soc:.0f} %)" if soc is not None else "")
         elif netz_max > 0 and cap < i["minw"]:
@@ -217,6 +251,8 @@ class Controller:
         self._wetter_h: list[tuple[Any, float]] = []
         self._wetter_at = -1e9
         self.lotto: Any = None
+        self.plan_stunden: dict[Any, dict[str, Any]] = {}
+        self._plan_key = ""
         self.preise: dict[Any, float] = {}
         self.preis_klasse: dict[Any, str] = {}
         self._preise_at = -1e9
@@ -386,6 +422,11 @@ class Controller:
             self.learn()
             await self.preise_laden()
             await self.fahrplan_rechnen()
+            vg = self.plan_um(dt_util.now())
+            key = f"{(vg or {}).get('art')}|{(vg or {}).get('grund')}"
+            if key != self._plan_key:
+                self._plan_key = key
+                self.next_auto = 0  # Fahrplan wechselt die Vorgabe: sofort neu regeln
             if self.lotto:
                 await self.lotto.tick()
             await self.labor.tick()
@@ -674,6 +715,7 @@ class Controller:
             "kamin_stop": bool(cfg.get("kamin_stoppt_miner")) and bool(cfg.get("kamin_aktiv")),
             "preis": self.preis_um(dt_util.now()),
             "preis_modus": self.preis_modus_um(dt_util.now()),
+            "plan": self.plan_um(dt_util.now()),
             "kamin_an": self.kamin_an(),
             "sweet_w": float(cfg.get("sweet_spot_w") or 0),
             "effizienz": bool(cfg.get("effizienz_aktiv")) and self.profil_aktiv() != "Turbo",
@@ -859,11 +901,19 @@ class Controller:
         await self._wetter_stunden()
         cfg = self._settings()
         liter = float(cfg.get("puffer_liter") or 1000)
-        try:
-            self.fahrplan = simulieren(
-                dt_util.now(),
+        from . import planer
+
+        basis = self.inputs()
+        maxw = float(basis["maxw"])
+        festpreis = float(cfg.get("strompreis") or 0)
+        strategie = str(cfg.get("fp_strategie") or "regelung")
+        jetzt = dt_util.now()
+
+        def sim(plan_fn: Any) -> dict[str, Any]:
+            return simulieren(
+                jetzt,
                 decide,
-                self.inputs(),
+                basis,
                 self.heizbedarf,
                 self.f("pv_prognose_rest"),
                 self.f("pv_prognose_morgen"),
@@ -876,12 +926,44 @@ class Controller:
                 self._sonne(),
                 preis=self.preis_um if self.preise else None,
                 preis_modus=self.preis_modus_um,
-                festpreis=float(cfg.get("strompreis") or 0),
+                festpreis=festpreis,
+                plan=plan_fn,
+                soll=(lambda t: planer.soll_um(cfg, t)) if strategie in ("boerse", "waerme") else None,
             )
+
+        try:
+            if strategie == "boerse":
+                stunden = []
+                h = planer.stunde(jetzt)
+                ende = dt_util.start_of_local_day() + timedelta(days=2)
+                while h < ende:
+                    stunden.append(h)
+                    h += timedelta(hours=1)
+                preis = (lambda t: self.preis_um(t)) if self.preise else (lambda t: None)
+                self.plan_stunden, self.fahrplan = planer.boerse(sim, stunden, cfg, preis, festpreis, maxw, self.nv("puffer_aus"))
+            elif strategie == "regelung":
+                self.plan_stunden = {}
+                self.fahrplan = sim(None)
+            else:
+                self.plan_stunden = {}
+                self.fahrplan = sim(lambda t: planer.vorgabe(cfg, t, maxw))
             self.fahrplan["modus"] = self.mode()
+            self.fahrplan["strategie"] = strategie
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Antminer Heizung: Fahrplan konnte nicht gerechnet werden")
             self.fahrplan = {"ok": False, "grund": "Fehler beim Rechnen"}
+
+    def plan_um(self, t: Any) -> dict[str, Any] | None:
+        """Vorgabe des Fahrplans für jetzt (None = normale Regelung)."""
+        from . import planer
+
+        cfg = self._settings()
+        strategie = str(cfg.get("fp_strategie") or "regelung")
+        if strategie == "regelung":
+            return None
+        if strategie == "boerse":
+            return self.plan_stunden.get(planer.stunde(dt_util.as_local(t))) or {"art": "pv", "grund": "Fahrplan Börse: PV-Überschuss"}
+        return planer.vorgabe(cfg, dt_util.as_local(t), self.profil_max() * len(self.miners()))
 
     # ---------------------------------------------------------------- Hinweis Hähne umstellen
     async def suggest(self) -> None:
@@ -1081,5 +1163,7 @@ class Controller:
             "strompreis_jetzt": round(self.aktueller_preis(), 4),
             "strompreis_dyn": bool(self.preise),
             "strompreis_klasse": self.preis_modus_um(dt_util.now()) if self.preise else "",
+            "fahrplan_strategie": str(self.cfg("fp_strategie") or "regelung"),
+            "fahrplan_vorgabe": (self.plan_um(dt_util.now()) or {}).get("grund", ""),
             "lotto": self.lotto.status() if self.lotto else {},
         }

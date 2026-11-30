@@ -1,7 +1,9 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
+from typing import Any
+
 DOMAIN = "s21_heizung"
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -123,7 +125,7 @@ STEP_TITLES = {
 }
 
 # Einstellungen (auf der Seite änderbar). Zahlen, außer den Schlüsseln in SETTINGS_TEXT.
-SETTINGS: dict[str, float | str] = {
+SETTINGS: dict[str, Any] = {
     # Preise
     "strompreis": 0.26,  # €/kWh Netzbezug
     "einspeiseverguetung": 0.08,  # €/kWh
@@ -189,6 +191,15 @@ SETTINGS: dict[str, float | str] = {
     "miner_ips": "",  # IP-Adressen der Miner (Komma-getrennt) für miner.reboot
     "push_board": 1.0,  # Push, wenn ein Hashboard schwächelt
     "push_erfolge": 1.0,  # Push bei neuen Erfolgen
+    # Fahrplan-Steuerung
+    "fp_strategie": "regelung",  # regelung, pv, boerse, waerme, manuell
+    "fp_ausserhalb": "regelung",  # manuell außerhalb der Zeitfenster: regelung, aus, pv
+    "fp_zeiten": [],  # Zeitfenster für „manuell“
+    "fp_soll_tag": 45.0,  # °C Puffer oben tagsüber (Börse, Wärme)
+    "fp_soll_nacht": 40.0,  # °C nachts
+    "fp_tag_von": 6.0,  # Uhr
+    "fp_tag_bis": 22.0,  # Uhr
+    "fp_hyst": 5.0,  # K Hysterese beim Temperatur halten
     # Dynamischer Strompreis
     "dyn_steuern": 0.0,  # Miner nach Strompreis steuern
     "dyn_billig_ct": 0.0,  # ct/kWh – darunter Puffer mit Netzstrom laden, 0 = aus
@@ -226,7 +237,8 @@ SETTINGS: dict[str, float | str] = {
     "push_pumpe": 1.0,
     "push_offline": 1.0,
 }
-SETTINGS_TEXT = {"notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_LIST = {"fp_zeiten"}
+SETTINGS_TEXT = {"fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

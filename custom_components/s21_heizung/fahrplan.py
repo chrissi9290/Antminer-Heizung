@@ -52,6 +52,8 @@ def simulieren(
     preis: Callable[[datetime], float | None] | None = None,
     preis_modus: Callable[[datetime], str] | None = None,
     festpreis: float = 0.0,
+    plan: Callable[[datetime], dict[str, Any] | None] | None = None,
+    soll: Callable[[datetime], float | None] | None = None,
 ) -> dict[str, Any]:
     """Bis Mitternacht morgen in Stundenschritten rechnen."""
     sonne = sonne or {}
@@ -112,6 +114,8 @@ def simulieren(
         p_h = preis(t) if preis else None
         i["preis"] = p_h
         i["preis_modus"] = preis_modus(t) if preis_modus else ""
+        vg = plan(t) if plan else None
+        i["plan"] = vg
         if not erst:
             i["kamin_an"] = False
             i["vorheizen"] = False
@@ -151,7 +155,9 @@ def simulieren(
                 "aussen": round(aussen, 1) if aussen is not None else None,
                 "grund": d.get("grund", ""),
                 "preis": round(p_h * 100, 1) if p_h is not None else None,
-                "klasse": i["preis_modus"],
+                "klasse": i["preis_modus"] if not vg else ("billig" if vg.get("art") == "netz" else ""),
+                "plan": (vg or {}).get("art") or "",
+                "soll": round(soll(t), 1) if soll and soll(t) is not None else ((vg or {}).get("soll")),
             }
         )
         t = naechste

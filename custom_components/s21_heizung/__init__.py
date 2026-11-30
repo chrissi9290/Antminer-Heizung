@@ -108,7 +108,19 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             if ignore_unknown:
                 continue
             raise vol.Invalid(f"Unbekannte Einstellung: {key}")
-        if key in SETTINGS_TEXT:
+        if key == "fp_zeiten":
+            from .planer import zeiten_pruefen
+
+            try:
+                out[key] = zeiten_pruefen(val)
+            except (ValueError, TypeError) as err:
+                raise vol.Invalid(str(err)) from err
+        elif key in ("fp_strategie", "fp_ausserhalb"):
+            v = cv.string(val).strip()
+            if v not in (("regelung", "pv", "boerse", "waerme", "manuell") if key == "fp_strategie" else ("regelung", "aus", "pv")):
+                raise vol.Invalid(f"{key}: ungültiger Wert {v}")
+            out[key] = v
+        elif key in SETTINGS_TEXT:
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
             num = vol.Coerce(float)(val)
