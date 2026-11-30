@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -34,10 +34,11 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("kamin_kalt", "", ["sensor"], "Kamin Wasser kalt (vom Puffer)", "Stove cold water (from buffer)"),
         ("kamin_pumpe", "", ANY_ONOFF, "Kamin Pumpe / Relais (an/aus oder Drehzahl % vom Resol)", "Stove pump / relay"),
         ("kamin_waerme", "", ["sensor"], "Kamin Wärmemenge gesamt (kWh, optional)", "Stove heat quantity (kWh, optional)"),
-        ("oel_vorlauf", "", ["sensor"], "Ölheizung: Puffer → Ölheizung", "Oil: buffer → boiler"),
-        ("oel_ruecklauf", "", ["sensor"], "Ölheizung: Heizkörper → Puffer", "Oil: radiators → buffer"),
-        ("oel_leistung", "", ["sensor"], "Ölheizung Stromaufnahme (Shelly, W)", "Oil boiler power draw (W)"),
-        ("oel_brenner", "", ANY_ONOFF, "Ölbrenner läuft (optional, statt Stromaufnahme)", "Oil burner running (optional)"),
+        ("oel_vorlauf", "", ["sensor"], "Kessel: Puffer → Kessel (Vorlauf)", "Boiler: buffer → boiler"),
+        ("oel_ruecklauf", "", ["sensor"], "Kessel: Heizkörper → Puffer (Rücklauf)", "Boiler: radiators → buffer"),
+        ("oel_leistung", "", ["sensor"], "Kessel Stromaufnahme (Shelly, W)", "Boiler power draw (W)"),
+        ("oel_brenner", "", ANY_ONOFF, "Brenner läuft (optional, statt Stromaufnahme)", "Burner running (optional)"),
+        ("gas_zaehler", "", ["sensor"], "Gaszähler (m³ oder kWh, optional)", "Gas meter (m³ or kWh, optional)"),
         ("ventil", "cover.ventil_heizung", ["cover", "switch", "binary_sensor", "input_boolean"], "Dreiwegeventil Puffer/Regulär", "3-way valve"),
         ("zirkpumpe", "switch.shellyplugmg3_70af09e48ebc", ["switch", "binary_sensor"], "Zirkulationspumpe Heizkreis", "Heating circulation pump"),
         ("aussentemp", "", ["sensor", "weather"], "Außentemperatur (optional)", "Outdoor temperature (optional)"),
@@ -115,7 +116,7 @@ STEP_TITLES = {
     "warmwasser": ("Warmwasser", "Hot water"),
     "pumpen": ("Pumpen & Wetter", "Pumps & weather"),
     "anlage": ("Miner-Kreis & Puffer 2", "Miner loop & buffer 2"),
-    "heizung": ("Heizsystem (Kamin, Öl, Heizkreis)", "Heating system"),
+    "heizung": ("Heizsystem (Kamin, Kessel, Heizkreis)", "Heating system"),
     "prognose": ("PV-Prognose & Speicher", "PV forecast & battery"),
     "miner": ("Miner 1", "Miner 1"),
     "miner2": ("Miner 2", "Miner 2"),
@@ -192,6 +193,14 @@ SETTINGS: dict[str, Any] = {
     "miner_ips": "",  # IP-Adressen der Miner (Komma-getrennt) für miner.reboot
     "push_board": 1.0,  # Push, wenn ein Hashboard schwächelt
     "push_erfolge": 1.0,  # Push bei neuen Erfolgen
+    # Anlagen-Ausstattung (steuert, welche Sensoren und Einstellungen sichtbar sind)
+    "kessel": "",  # "" = aus den alten Einstellungen ableiten, sonst keiner, oel oder gas
+    "ww_vorhanden": 1.0,  # Warmwasserspeicher am Miner
+    "hat_speicher": 0.0,  # Hausspeicher vorhanden
+    "gaspreis": 0.12,  # €/kWh Gas
+    "gas_wirkungsgrad": 95.0,  # %
+    "gas_kwh_m3": 10.5,  # Brennwert kWh je m³
+    "gas_leistung_kw": 15.0,  # Wärmeleistung des Gaskessels, wenn der Brenner läuft
     # Fahrplan-Steuerung
     "fp_strategie": "regelung",  # regelung, pv, boerse, waerme, manuell
     "fp_ausserhalb": "regelung",  # manuell außerhalb der Zeitfenster: regelung, aus, pv
@@ -253,6 +262,7 @@ SETTINGS: dict[str, Any] = {
     "vorheiz_pv": 5.0,  # kWh: PV-Prognose morgen darunter -> vorheizen
     "vorheiz_plus": 5.0,  # K: Abschaltgrenze so weit anheben
     "puffer_min_nutz": 35.0,  # °C: darunter gilt der Puffer als leer (Reichweite)
+    "puffer_min_unten": 25.0,  # °C: Mindesttemperatur Puffer unten (Anzeige Füllgrad / nutzbare Wärme)
     # Push-Nachrichten
     "push_haehne": 1.0,  # Vorschlag Hähne umstellen
     "notify_dienst": "",  # z. B. mobile_app_pixel_8
@@ -261,7 +271,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"kessel", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

@@ -9,6 +9,13 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.3
+- **Ausstattung wählen:** Unter ⚙ Einstellungen › Anwendung stellst du ein, ob du einen Kamin hast, welche Zusatzheizung (keine, Öl oder Gas), ob Warmwasser über den Puffer läuft und ob ein Hausspeicher da ist. Sensoren, Einstellungen und Auswertungen zeigen nur noch, was dazu passt – bei reinem Überschuss-Mining verschwinden Puffer, Kamin, Kessel und Pumpen komplett.
+- **Gasheizung:** Gaspreis, Wirkungsgrad, Brennwert und Kesselleistung; alle Vergleiche („Vorteil gegenüber Gas“, „Gas gespart“, Wärmepreis, Jahresbericht, Rentabilität) rechnen mit Gas statt Öl.
+- **Puffer-Mindesttemperaturen:** Puffer oben und unten mindestens – daraus berechnen sich Füllgrad (0 % = beide auf Minimum) und nutzbare Wärme. Temperaturen unter dem Minimum werden mit ↓ markiert.
+- **Pool-Vergleich sofort:** Mit Braiins-Pool-Token erscheinen gleich Pool-Hashrate, heutige Gutschrift, Guthaben und Worker; klare Hinweise bei falschem Token oder wenn der Miner gar nicht auf Braiins Pool mint.
+- Einrichtungs-Assistent mit neuem Schritt „Deine Heizung“.
+
 ### Neu in 2.2
 - **Akku später laden:** Reicht die PV-Prognose sicher, um den Hausspeicher heute noch zu füllen, minen die Miner schon vormittags.
 - **Wolken-Erkennung:** Bei stark schwankender PV hält der Miner eine stabile, vorsichtige Leistung.

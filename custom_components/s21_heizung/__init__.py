@@ -79,7 +79,25 @@ def _entities(entry: ConfigEntry) -> dict[str, str]:
 
 
 def _settings(entry: ConfigEntry) -> dict[str, Any]:
-    return {**SETTINGS, **entry.options.get(SETTINGS_KEY, {})}
+    return ausstattung({**SETTINGS, **entry.options.get(SETTINGS_KEY, {})}, entry.options.get(SETTINGS_KEY, {}), entry.options)
+
+
+def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> dict[str, Any]:
+    """Ausstattung aus älteren Versionen ableiten (Kessel, Hausspeicher, Warmwasser) und oel_aktiv daraus setzen."""
+    kessel = str(s.get("kessel") or "")
+    if kessel not in ("keiner", "oel", "gas"):
+        kessel = "oel" if float(s.get("oel_aktiv") or 0) else "keiner"
+    s["kessel"] = kessel
+    s["oel_aktiv"] = 1.0 if kessel in ("oel", "gas") else 0.0  # „Kessel vorhanden“ – gilt für Öl und Gas
+    if "hat_speicher" not in gespeichert:
+        s["hat_speicher"] = 1.0 if (rollen or {}).get("speicher_soc") or (rollen or {}).get("speicher_leistung") else 0.0
+    if "ww_vorhanden" not in gespeichert:
+        s["ww_vorhanden"] = 1.0 if (rollen or {}).get("ww_temp") or float(s.get("ww_aktiv") or 0) else 0.0
+    if not float(s.get("ww_vorhanden") or 0):
+        s["ww_aktiv"] = 0.0
+    if not float(s.get("hat_speicher") or 0):
+        s["speicher_prio"] = 0.0
+    return s
 
 
 def _entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -340,6 +358,10 @@ def ws_set_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
     options = {**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **msg["settings"]}}
     hass.config_entries.async_update_entry(entry, options=options)
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    token = str(msg["settings"].get("pool_token") or "")
+    if token and ctrl is not None and getattr(ctrl, "pool", None) is not None:
+        hass.async_create_task(ctrl.pool.abrufen(token, sofort=True))  # neuer Token: Pool-Daten gleich holen
     connection.send_result(msg["id"], {"settings": _settings(entry)})
 
 
@@ -564,6 +586,12 @@ async def ws_ertraege(hass: HomeAssistant, connection: websocket_api.ActiveConne
             "pool_fehler": ctrl.pool.fehler if ctrl.pool else None,
             "pool_stand": ctrl.pool.stand if ctrl.pool else None,
             "pool_token": bool(ctrl.cfg("pool_token")),
+            "pool_profil": ctrl.pool.profil if ctrl.pool else {},
+            "miner_pools": [
+                str((c["coord"].data or {}).get("pool") or "")
+                for c in (hass.data.get(DOMAIN, {}).get("braiins") or {}).values()
+                if c.get("coord") is not None and (c["coord"].data or {}).get("pool")
+            ],
         },
     )
 

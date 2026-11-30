@@ -1363,7 +1363,10 @@ class Controller:
         miner_kw = 0.0 if self.kuehler() else self.total_power() / 1000 * float(cfg.get("wasseranteil") or 90) / 100
         oel_kw = 0.0
         if cfg.get("oel_aktiv") and self.labor._oel_an():
-            oel_kw = float(cfg.get("oel_duese_lh") or 0) * float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100
+            if cfg.get("kessel") == "gas":
+                oel_kw = float(cfg.get("gas_leistung_kw") or 15)
+            else:
+                oel_kw = float(cfg.get("oel_duese_lh") or 0) * float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100
         kamin = self.f("kamin_waerme") if self.ent("kamin_waerme") else None
         if self.haus.messen(
             dt_util.now().date().isoformat(),
@@ -1422,7 +1425,10 @@ class Controller:
             effs = [self.f(m["efficiency"]) for m in self.miners() if m.get("efficiency")]
             effs = [e for e in effs if e and 5 < e < 60]
             jth = sum(effs) / len(effs) if effs else 16.0
-        if cfg.get("oel_aktiv"):
+        if cfg.get("kessel") == "gas":
+            w = float(cfg.get("gaspreis") or 0) / max(0.1, float(cfg.get("gas_wirkungsgrad") or 95) / 100)
+            ersatz = "Gas"
+        elif cfg.get("oel_aktiv"):
             w = float(cfg.get("oelpreis") or 0) / max(0.1, float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100)
             ersatz = "Öl"
         else:
