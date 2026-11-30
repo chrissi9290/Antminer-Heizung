@@ -1,7 +1,7 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -112,11 +112,11 @@ STEP_TITLES = {
     "anlage": ("Miner-Kreis & Puffer 2", "Miner loop & buffer 2"),
     "heizung": ("Heizsystem (Kamin, Öl, Heizkreis)", "Heating system"),
     "prognose": ("PV-Prognose & Speicher", "PV forecast & battery"),
-    "miner": ("Miner 1 (hass-miner)", "Miner 1 (hass-miner)"),
+    "miner": ("Miner 1", "Miner 1"),
     "miner2": ("Miner 2", "Miner 2"),
     "miner3": ("Miner 3", "Miner 3"),
     "miner4": ("Miner 4", "Miner 4"),
-    "boards": ("Miner 1: Hashboards & Lüfter (hass-miner)", "Hashboards & fans"),
+    "boards": ("Miner 1: Hashboards & Lüfter", "Hashboards & fans"),
     "steuerung": ("Steuerung (von der Integration)", "Control"),
 }
 

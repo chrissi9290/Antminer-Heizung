@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.4.1";
+const PANEL_VERSION = "1.4.2";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -83,6 +83,51 @@ const SETTINGS_DEFAULT = {
   test_durchgaenge: 2,
 };
 // [Abschnitt, Schlüssel, Bezeichnung, Einheit, Schrittweite, Typ]
+/* Automatische Sensorsuche: je Rolle Pflicht-Wortgruppen (jede muss passen), Bonus-Wörter, Einheit/Klasse, Ausschlüsse */
+const T_C = ["°C", "°F", "K"];
+const AUTO_RULES = {
+  puffer_oben: { must: [["puffer", "buffer", "pufferspeicher", "speicher"], ["oben", "top", "ob", "oberer", "upper", "hoch"]], plus: ["2", "miner"], units: T_C, not: ["haus", "batter", "akku", "unten"] },
+  puffer_unten: { must: [["puffer", "buffer", "pufferspeicher", "speicher"], ["unten", "bottom", "unterer", "lower", "tief"]], plus: ["2", "miner"], units: T_C, not: ["haus", "batter", "akku", "oben"] },
+  puffer1_oben: { must: [["puffer", "buffer", "speicher"], ["oben", "top", "oberer", "upper"], ["1", "eins"]], units: T_C, not: ["batter", "akku"] },
+  puffer1_unten: { must: [["puffer", "buffer", "speicher"], ["unten", "bottom", "unterer", "lower"], ["1", "eins"]], units: T_C, not: ["batter", "akku"] },
+  wasser1: { must: [["miner", "s21", "antminer", "hydro", "kuehl", "mining"], ["ruecklauf", "return", "auslass", "outlet", "aus", "warm", "heiss"]], plus: ["wasser", "water", "fluid"], units: T_C, not: ["board", "chip", "average"] },
+  wasser2: { must: [["miner", "s21", "antminer", "hydro", "kuehl", "mining"], ["vorlauf", "einlass", "inlet", "zulauf", "ein", "kalt"]], plus: ["wasser", "water", "fluid"], units: T_C, not: ["board", "chip", "average"] },
+  leistung: { must: [["miner", "s21", "antminer", "zyber", "mining"]], plus: ["leistung", "power", "watt"], units: ["W", "kW"], not: ["limit", "ziel", "target", "s21_heizung_miner_leistung", "s21_heizung_pv"] },
+  netz: { must: [["netz", "grid", "bezug", "einspeis", "zaehler", "meter", "hausanschluss", "consumption", "import", "export"]], plus: ["leistung", "power", "aktuell", "total"], units: ["W", "kW"], not: ["miner", "s21", "pv_", "solar", "produktion", "production", "batter", "akku", "s21_heizung"] },
+  durchfluss: { must: [["durchfluss", "flow", "volumenstrom"]], units: ["L/min", "l/min", "L/h", "l/h", "m³/h"] },
+  kuehlpumpe: { must: [["pumpe", "pump"], ["kuehl", "miner", "s21", "cooling", "hydro"]], domains: ["switch"] },
+  kamin_temp: { must: [["kamin", "ofen", "holz", "kessel", "resol", "vbus", "deltatherm", "fk"], ["kessel", "temp", "temperatur", "sensor_1", "s1"]], plus: ["kessel"], units: T_C, not: ["ruecklauf", "vorlauf", "puffer"] },
+  kamin_heiss: { must: [["kamin", "ofen", "holz", "resol", "vbus"], ["heiss", "hot", "ruecklauf", "zum_puffer"]], units: T_C },
+  kamin_kalt: { must: [["kamin", "ofen", "holz", "resol", "vbus"], ["kalt", "cold", "vorlauf", "vom_puffer"]], units: T_C },
+  kamin_pumpe: { must: [["kamin", "ofen", "holz", "resol", "vbus", "deltatherm"], ["pumpe", "pump", "relais", "relay", "drehzahl", "speed", "r1"]], domains: ["switch", "binary_sensor", "sensor"] },
+  kamin_waerme: { must: [["kamin", "ofen", "resol", "vbus", "waermemenge", "heat_quantity"]], units: ["kWh", "Wh", "MWh"] },
+  oel_vorlauf: { must: [["oel", "oil", "heizung", "kessel", "brenner"], ["vorlauf", "flow", "supply"]], units: T_C, not: ["kamin", "miner", "fussboden"] },
+  oel_ruecklauf: { must: [["oel", "oil", "heizung", "heizkoerper"], ["ruecklauf", "return"]], units: T_C, not: ["kamin", "miner"] },
+  oel_leistung: { must: [["oel", "oil", "brenner", "burner", "heizung", "boiler"]], units: ["W", "kW"], not: ["miner", "warmwasser"] },
+  oel_brenner: { must: [["brenner", "burner"]], domains: ["binary_sensor", "switch"] },
+  ventil: { must: [["ventil", "valve", "dreiwege", "3wege", "3_wege", "mischer"]], domains: ["cover", "switch"], not: ["warmwasser", "ww_"] },
+  zirkpumpe: { must: [["zirk", "umwaelz", "heizkreis", "circulation", "heizungspumpe"]], domains: ["switch"] },
+  pumpe2: { must: [["zirk", "umwaelz", "pumpe2", "pumpe_2", "circulation", "heizkreis"]], domains: ["switch"] },
+  aussentemp: { must: [["aussen", "outdoor", "outside", "draussen", "aussentemperatur"]], units: T_C, alsoWeather: true },
+  pv_prognose_rest: { must: [["remaining", "rest", "verbleibend", "noch"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
+  pv_prognose_morgen: { must: [["tomorrow", "morgen"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
+  speicher_soc: { must: [["soc", "state_of_charge", "ladestand", "ladezustand", "batterie", "battery", "akku", "speicher"]], plus: ["soc", "state_of_charge", "ladestand", "speicher", "wechselrichter", "inverter"], units: ["%"], not: ["phone", "handy", "iphone", "pixel", "galaxy", "tablet", "ipad", "watch", "uhr", "sensor_battery", "_battery_level", "fernbedienung", "remote", "tuer", "fenster", "thermostat", "rauch"] },
+  speicher_leistung: { must: [["batterie", "battery", "akku", "speicher"], ["leistung", "power", "laden", "charge"]], units: ["W", "kW"], not: ["phone", "handy"] },
+  ww_temp: { must: [["warmwasser", "dhw", "hot_water", "trinkwasser", "brauchwasser", "boiler", "ww"]], units: T_C, not: ["kamin", "miner"] },
+  ww_ventil: { must: [["warmwasser", "dhw", "ww", "boiler"], ["ventil", "pumpe", "lade", "valve", "pump"]], domains: ["switch", "input_boolean"] },
+  wetter: { domains: ["weather"], must: [] },
+};
+/* hass-miner: Endungen je Rolle (Präfix = Gerätename, z. B. s21) */
+const HASSMINER = {
+  miner_switch: "switch.{p}_active", power_limit: "number.{p}_power_limit", hashrate: "sensor.{p}_hashrate", expected_hashrate: "sensor.{p}_ideal_hashrate|sensor.{p}_expected_hashrate",
+  efficiency: "sensor.{p}_efficiency", avg_temp: "sensor.{p}_average_temperature|sensor.{p}_temperature", fluid_temp: "sensor.{p}_fluid_temperature", chips: "sensor.{p}_total_active_chips",
+  pool: "sensor.{p}_active_pool", accepted: "sensor.{p}_pool_accepted_shares", rejected: "sensor.{p}_pool_rejected_shares", uptime: "sensor.{p}_uptime",
+  board1_temp: "sensor.{p}_board_0_temperature", board1_hash: "sensor.{p}_board_0_hashrate", board1_freq: "sensor.{p}_board_0_frequency", board1_volt: "sensor.{p}_board_0_voltage", board1_chips: "sensor.{p}_board_0_working_chips",
+  board2_temp: "sensor.{p}_board_1_temperature", board2_hash: "sensor.{p}_board_1_hashrate", board2_freq: "sensor.{p}_board_1_frequency", board2_volt: "sensor.{p}_board_1_voltage", board2_chips: "sensor.{p}_board_1_working_chips",
+  board3_temp: "sensor.{p}_board_2_temperature", board3_hash: "sensor.{p}_board_2_hashrate", board3_freq: "sensor.{p}_board_2_frequency", board3_volt: "sensor.{p}_board_2_voltage", board3_chips: "sensor.{p}_board_2_working_chips",
+  fan1: "sensor.{p}_fan_0_rpm", fan2: "sensor.{p}_fan_1_rpm", fan3: "sensor.{p}_fan_2_rpm", fan4: "sensor.{p}_fan_3_rpm",
+};
+
 const SETTINGS_FIELDS = [
   ["Miner", "miner_anzahl", "Anzahl Miner im Kühlkreis (1–4)", "", 1],
   ["Miner", "miner_abstand_s", "Abstand zwischen den Miner-Starts", "s", 1],
@@ -437,6 +482,7 @@ class S21HeizungPanel extends HTMLElement {
     );
     this._dirty = false;
     this._updateEditor();
+    this._autoBanner();
   }
 
   _fillDatalists() {
@@ -450,6 +496,113 @@ class S21HeizungPanel extends HTMLElement {
         .map((id) => `<option value="${id}">${escapeHtml(this._hass.states[id].attributes.friendly_name || "")}</option>`)
         .join("");
     });
+  }
+
+  /* ----- Automatische Sensorsuche ----- */
+  _norm(t) {
+    return String(t || "")
+      .toLowerCase()
+      .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+      .replace(/[^a-z0-9%]+/g, "_");
+  }
+
+  _autoSuggest(alle = false) {
+    if (!this._hass || !this._roles) return {};
+    const st = this._hass.states;
+    const ids = Object.keys(st);
+    const box = this.$("editor");
+    const cur = (k) => (box && box.querySelector(`[data-in="${k}"]`) ? box.querySelector(`[data-in="${k}"]`).value.trim() : this._cfg[k] || "");
+    const frei = (k) => {
+      const v = cur(k);
+      return alle || !v || !st[v] || ["unavailable", "unknown"].includes(st[v].state);
+    };
+    const used = new Set(this._roles.map((r) => cur(r.key)).filter(Boolean));
+    const out = {};
+    // hass-miner (nur wenn nicht direkt verbunden)
+    const direkt = Object.keys(this._direkt || {}).length > 0;
+    if (!direkt) {
+      const pref = ids.filter((i) => /^switch\.(.+)_active$/.test(i) && st[`number.${i.slice(7, -7)}_power_limit`]).map((i) => i.slice(7, -7));
+      if (pref.length) {
+        const p = pref[0];
+        Object.entries(HASSMINER).forEach(([k, pat]) => {
+          if (!frei(k)) return;
+          const hit = pat.split("|").map((x) => x.replace("{p}", p)).find((x) => st[x]);
+          if (hit) out[k] = { id: hit, why: "hass-miner" };
+        });
+      }
+    }
+    // Regeln
+    const roleDomains = {};
+    this._roles.forEach((r) => (roleDomains[r.key] = r.domains));
+    const nameOf = (i) => this._norm(`${i} ${st[i].attributes.friendly_name || ""}`);
+    const words = {};
+    ids.forEach((i) => (words[i] = `_${nameOf(i)}_`));
+    const has = (w, k) => (k.length <= 2 ? w.includes(`_${k}_`) : w.includes(k));
+    Object.entries(AUTO_RULES).forEach(([k, r]) => {
+      if (!roleDomains[k] || !frei(k) || out[k]) return;
+      const doms = r.domains || roleDomains[k];
+      let best = null;
+      ids.forEach((i) => {
+        const dom = i.split(".")[0];
+        const a = st[i].attributes;
+        const w = words[i];
+        let ok = doms.includes(dom) || (r.alsoWeather && dom === "weather");
+        if (!ok) return;
+        if (dom !== "weather" && r.units && !r.units.includes(a.unit_of_measurement)) return;
+        if (r.not && r.not.some((x) => has(w, x))) return;
+        if (!r.must.every((grp) => grp.some((x) => has(w, x)))) return;
+        if (["unavailable", "unknown"].includes(st[i].state)) return;
+        if (i.startsWith("sensor.s21_heizung_") && k !== "leistung") return;
+        let score = r.must.length * 10 + (r.plus || []).filter((x) => has(w, x)).length * 3 - i.length / 100;
+        if (dom === "weather" && r.alsoWeather) score -= 5;
+        if (used.has(i)) score -= 8;
+        if (!best || score > best.score) best = { id: i, score };
+      });
+      if (best) {
+        out[k] = { id: best.id, why: st[best.id].attributes.friendly_name || best.id };
+        if (!["pumpe2", "zirkpumpe"].includes(k)) used.add(best.id);
+      }
+    });
+    // gleiche Temperatur nicht doppelt (Wasser 1/2, Puffer oben/unten)
+    [["wasser1", "wasser2"], ["puffer_oben", "puffer_unten"], ["puffer1_oben", "puffer1_unten"], ["kamin_heiss", "kamin_kalt"], ["oel_vorlauf", "oel_ruecklauf"]].forEach(([a, b]) => {
+      if (out[a] && out[b] && out[a].id === out[b].id) delete out[b];
+    });
+    return out;
+  }
+
+  _autoApply(sug) {
+    const box = this.$("editor");
+    if (!box) return 0;
+    let n = 0;
+    Object.entries(sug).forEach(([k, v]) => {
+      const inp = box.querySelector(`[data-in="${k}"]`);
+      if (!inp) return;
+      inp.value = v.id;
+      inp.classList.add("sug");
+      inp.title = `Automatisch gefunden: ${v.why}`;
+      n++;
+    });
+    if (n) {
+      this._dirty = true;
+      this._updateEditor();
+      this._edMsg(`${n} Sensoren automatisch eingetragen (orange markiert) – bitte prüfen und „Speichern“`, "warn");
+      const det = this.$("ed-details");
+      if (det) det.open = true;
+    } else this._edMsg("Keine weiteren passenden Sensoren gefunden", "");
+    this.$("ed-auto").innerHTML = "";
+    return n;
+  }
+
+  _autoBanner() {
+    const el = this.$("ed-auto");
+    if (!el || this._autoShown || !this._hass || !this._roles) return;
+    this._autoShown = true;
+    const sug = this._autoSuggest();
+    const n = Object.keys(sug).length;
+    if (!n) return;
+    el.innerHTML = `<div class="auto-banner"><span>🔎 <b>${n} passende Sensoren gefunden</b> für noch leere Felder.</span><button class="primary small" data-k="ed-auto-ok">Eintragen</button><button class="ghost small" data-k="ed-auto-no">Nein danke</button></div>`;
+    el.querySelector('[data-k="ed-auto-ok"]').addEventListener("click", () => this._autoApply(this._autoSuggest()));
+    el.querySelector('[data-k="ed-auto-no"]').addEventListener("click", () => (el.innerHTML = ""));
   }
 
   _updateEditor() {
@@ -731,6 +884,7 @@ class S21HeizungPanel extends HTMLElement {
     this.$("rep-btn").addEventListener("click", () => this._report());
     this.$("bk-export").addEventListener("click", () => this._backupExport());
     this.$("dk-connect").addEventListener("click", () => this._direktConnect());
+    this.$("ed-autosearch").addEventListener("click", () => this._autoApply(this._autoSuggest()));
     this.$("dk-scan").addEventListener("click", () => this._direktScan());
     this.$("lb-prof").querySelectorAll("[data-prof]").forEach((b) =>
       b.addEventListener("click", () => {
@@ -3618,9 +3772,11 @@ const TEMPLATE = `
     <details data-k="ed-details" open>
       <summary data-k="ed-sum"><span>Sensoren zuordnen</span><span class="dim"> · </span><span data-k="ed-count">–</span></summary>
       <p class="dim">Entity-ID eintippen oder aus der Liste wählen. Rechts siehst du sofort den aktuellen Wert. Danach „Speichern“.</p>
+      <div data-k="ed-auto"></div>
       <div data-k="editor"></div>
       <div class="ed-actions">
         <button class="primary" data-k="ed-save" disabled>Speichern</button>
+        <button class="ghost" data-k="ed-autosearch">🔎 Automatisch suchen</button>
         <button class="ghost" data-k="ed-reset" disabled>Verwerfen</button>
         <span class="ed-msg" data-k="ed-msg"></span>
       </div>
@@ -3858,6 +4014,11 @@ input[type=range] { width: 100%; accent-color: var(--s21-orange); }
 .et-best { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 8px; font-size: 16px; }
 .et-svg { width: 100%; height: auto; display: block; margin: 8px 0; }
 .btable tr.best td { color: var(--s21-ok); font-weight: 700; }
+
+/* Automatische Sensorsuche */
+.auto-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; margin: 8px 0 14px; border-radius: 12px; background: rgba(240,138,36,.12); border: 1px solid rgba(240,138,36,.45); }
+.auto-banner span { flex: 1; min-width: 200px; }
+input.sug { outline: 2px solid var(--s21-orange); outline-offset: -1px; }
 
 /* Miner direkt verbinden */
 .dk-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 14px 0 6px; }

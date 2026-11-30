@@ -184,6 +184,9 @@ Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne K
 
 ## Änderungen
 
+**1.4.2**
+- Sensoren automatisch suchen: Beim Öffnen der Zuordnung schlägt die Seite passende Sensoren für leere Felder vor (Puffer, Wasser, Netz, Kamin/Resol, Ölheizung, Ventil, Pumpen, Außentemperatur, Wetter, PV-Prognose, Hausspeicher, Warmwasser, hass-miner). Vorschläge sind orange markiert und werden erst mit „Speichern“ übernommen
+
 **1.4.1**
 - Direktverbindung liefert jetzt auch Soll-Hashrate, Pool, angenommene und abgelehnte Shares, Laufzeit, Lüfter, Effizienz, Ø Temperatur und aktive Chips – bereits verbundene Miner werden beim Neustart automatisch nachgetragen
 
