@@ -1,30 +1,50 @@
-"""PV-Überschuss als positiver Wert, berechnet aus dem zugeordneten Netzsensor."""
+"""Sensoren: Status, PV-Überschuss, Miner-Leistung gesamt, Ertrag und Gewinn pro Stunde."""
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+import time
+
+from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfPower
+from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, PV_SENSOR_ENTITY_ID, SIGNAL_UPDATE, STATUS_ENTITY_ID
+from .const import (
+    DOMAIN,
+    ERTRAG_ENTITY_ID,
+    GEWINN_ENTITY_ID,
+    MINER_LEISTUNG_ENTITY_ID,
+    PV_SENSOR_ENTITY_ID,
+    WAERME_ENTITY_ID,
+    SIGNAL_UPDATE,
+    STATUS_ENTITY_ID,
+)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     sensor = PvUeberschussSensor(hass, entry)
     hass.data[DOMAIN]["pv_sensor"] = sensor
-    async_add_entities([sensor, StatusSensor()])
+    async_add_entities(
+        [
+            sensor,
+            StatusSensor(),
+            MinerLeistungSensor(),
+            WaermeSensor(),
+            EuroSensor(ERTRAG_ENTITY_ID, "ertrag", "Antminer Heizung Ertrag pro Stunde", "mdi:bitcoin"),
+            EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Antminer Heizung Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
+        ]
+    )
 
 
 class StatusSensor(SensorEntity):
     """Was die Regelung gerade tut, z. B. „2400 W – PV-Überschuss (10:20)“."""
 
     _attr_should_poll = False
-    _attr_name = "S21 Heizung Status"
+    _attr_name = "Antminer Heizung Status"
     _attr_unique_id = "s21_heizung_status"
     _attr_icon = "mdi:information-outline"
 
@@ -49,7 +69,7 @@ class StatusSensor(SensorEntity):
 class PvUeberschussSensor(SensorEntity):
     """Positiv = Überschuss (Einspeisung), negativ = Netzbezug."""
 
-    _attr_name = "S21 Heizung PV-Überschuss"
+    _attr_name = "Antminer Heizung PV-Überschuss"
     _attr_unique_id = "s21_heizung_pv_ueberschuss"
     _attr_icon = "mdi:solar-power"
     _attr_device_class = SensorDeviceClass.POWER
@@ -117,3 +137,114 @@ class PvUeberschussSensor(SensorEntity):
         self._attr_available = True
         self._attr_native_value = round(value)
         self._attr_extra_state_attributes = {"quelle": self._source, "vorzeichen_gedreht": self._negativ}
+
+
+class _CtrlSensor(SensorEntity):
+    """Liest seinen Wert bei jeder Aktualisierung der Regelung."""
+
+    _attr_should_poll = False
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self._update))
+        self._update()
+
+    @callback
+    def _update(self) -> None:
+        ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+        if ctrl:
+            self._read(ctrl)
+        if self.hass and self.platform:
+            self.async_write_ha_state()
+
+    def _read(self, ctrl) -> None:  # pragma: no cover - überschrieben
+        raise NotImplementedError
+
+
+class MinerLeistungSensor(_CtrlSensor):
+    """Leistung aller Miner zusammen."""
+
+    _attr_name = "Antminer Heizung Miner-Leistung gesamt"
+    _attr_unique_id = "s21_heizung_miner_leistung"
+    _attr_icon = "mdi:flash"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+
+    def __init__(self) -> None:
+        self.entity_id = MINER_LEISTUNG_ENTITY_ID
+
+    def _read(self, ctrl) -> None:
+        self._attr_native_value = round(ctrl.total_power())
+        self._attr_extra_state_attributes = {"miner": ctrl.attributes().get("miner")}
+
+
+class EuroSensor(_CtrlSensor):
+    """Ertrag bzw. Gewinn in € pro Stunde. Der Stundenmittelwert entspricht den € dieser Stunde."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = "€/h"
+    _attr_suggested_display_precision = 3
+
+    def __init__(self, entity_id: str, key: str, name: str, icon: str) -> None:
+        self.entity_id = entity_id
+        self._key = key
+        self._attr_name = name
+        self._attr_unique_id = entity_id.split(".", 1)[1]
+        self._attr_icon = icon
+
+    def _read(self, ctrl) -> None:
+        e = ctrl.ertrag or {}
+        v = e.get(self._key)
+        self._attr_available = v is not None
+        self._attr_native_value = v
+        self._attr_extra_state_attributes = {k: e.get(k) for k in ("sats_h", "btc_kurs", "hashrate_ths", "netzanteil_w", "pv_anteil_w", "stromkosten_h", "belohnung_btc", "difficulty")}
+
+
+class WaermeSensor(RestoreSensor):
+    """Wärme vom Miner ins Wasser als kWh-Zähler (fürs Energie-Dashboard und die Statistik).
+
+    Gezählt wird Miner-Leistung × Anteil ins Wasser, nur im Pufferbetrieb (im Kühlerbetrieb geht die Wärme nach draußen).
+    """
+
+    _attr_should_poll = False
+    _attr_name = "Antminer Heizung Wärme"
+    _attr_unique_id = "s21_heizung_waerme"
+    _attr_icon = "mdi:radiator"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_suggested_display_precision = 2
+
+    def __init__(self) -> None:
+        self.entity_id = WAERME_ENTITY_ID
+        self._kwh = 0.0
+        self._last: float | None = None
+        self._last_w = 0.0
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        try:
+            self._kwh = float(last.native_value) if last and last.native_value is not None else 0.0
+        except (TypeError, ValueError):
+            self._kwh = 0.0
+        self._attr_native_value = round(self._kwh, 3)
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self._update))
+
+    @callback
+    def _update(self) -> None:
+        ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+        now = time.monotonic()
+        if self._last is not None:
+            dt = min(now - self._last, 60.0)
+            self._kwh += self._last_w * dt / 3_600_000
+        self._last = now
+        w = 0.0
+        if ctrl and not ctrl.kuehler():
+            anteil = float(ctrl.cfg("wasseranteil") or 90) / 100
+            w = ctrl.total_power() * anteil
+        self._last_w = w
+        self._attr_native_value = round(self._kwh, 3)
+        self._attr_extra_state_attributes = {"leistung_w": round(w)}
+        if self.hass and self.platform:
+            self.async_write_ha_state()

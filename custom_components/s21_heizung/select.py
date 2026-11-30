@@ -15,6 +15,7 @@ from .const import (
     MODUS_ENTITY_ID,
     MODUS_OPTIONS,
     OLD_BETRIEBSART_IDS,
+    PROFIL_ENTITY_ID,
     STEUERUNG_ENTITY_ID,
     STEUERUNG_OPTIONS,
 )
@@ -23,9 +24,10 @@ from .const import (
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities(
         [
-            S21Select("steuerung", STEUERUNG_ENTITY_ID, "S21 Heizung Hand/Automatik", "mdi:robot", STEUERUNG_OPTIONS, "Hand"),
-            S21Select("modus", MODUS_ENTITY_ID, "S21 Heizung Modus", "mdi:heat-wave", MODUS_OPTIONS, MODUS_OPTIONS[1]),
-            S21Select("betriebsart", BETRIEBSART_ENTITY_ID, "S21 Heizung Betriebsart", "mdi:valve", BETRIEBSART_OPTIONS, "Puffer"),
+            S21Select("steuerung", STEUERUNG_ENTITY_ID, "Antminer Heizung Hand/Automatik", "mdi:robot", STEUERUNG_OPTIONS, "Hand"),
+            S21Select("modus", MODUS_ENTITY_ID, "Antminer Heizung Modus", "mdi:heat-wave", MODUS_OPTIONS, MODUS_OPTIONS[1]),
+            S21Select("betriebsart", BETRIEBSART_ENTITY_ID, "Antminer Heizung Betriebsart", "mdi:valve", BETRIEBSART_OPTIONS, "Puffer"),
+            S21Select("profil", PROFIL_ENTITY_ID, "Antminer Heizung Profil", "mdi:speedometer", ["Eco", "Normal", "Turbo", "Auto"], "Normal"),
         ]
     )
 
@@ -68,4 +70,7 @@ class S21Select(SelectEntity, RestoreEntity):
         self.async_write_ha_state()
         ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
         if ctrl:
-            await ctrl.mode_changed()
+            if self.key == "profil":
+                await ctrl.profil_changed()
+            else:
+                await ctrl.mode_changed()

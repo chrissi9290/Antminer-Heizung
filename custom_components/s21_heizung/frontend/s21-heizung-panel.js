@@ -1,8 +1,8 @@
 /*
- * S21 Heizung – Vollbild-Seite für Home Assistant
+ * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.0.0";
+const PANEL_VERSION = "1.3.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -56,9 +56,54 @@ const SETTINGS_DEFAULT = {
   push_notaus: 1,
   push_pumpe: 1,
   push_offline: 1,
+  miner_anzahl: 1,
+  eco_w: 0,
+  wache_aktiv: 1,
+  wache_min: 10,
+  wache_neustart: 0,
+  miner_ips: "",
+  push_board: 1,
+  push_erfolge: 1,
+  miner_abstand_s: 10,
+  pool_gebuehr: 2,
+  speicher_prio: 0,
+  speicher_min_soc: 80,
+  speicher_hyst: 5,
+  speicher_umleiten: 1,
+  speicher_vorzeichen: 0,
+  netz_max_w: 0,
+  kamin_stoppt_miner: 0,
+  kamin_an_temp: 45,
+  sweet_spot_w: 0,
+  effizienz_aktiv: 0,
+  test_min_w: 1000,
+  test_max_w: 3000,
+  test_schritt_w: 250,
+  test_minuten: 18,
+  test_durchgaenge: 2,
 };
 // [Abschnitt, Schlüssel, Bezeichnung, Einheit, Schrittweite, Typ]
 const SETTINGS_FIELDS = [
+  ["Miner", "miner_anzahl", "Anzahl Miner im Kühlkreis (1–4)", "", 1],
+  ["Miner", "miner_abstand_s", "Abstand zwischen den Miner-Starts", "s", 1],
+  ["Miner", "pool_gebuehr", "Pool-Gebühr", "%", 0.1],
+  ["Miner", "effizienz_aktiv", "Netzstrom-Anteil auf den Sweet Spot begrenzen", "", 1, "bool"],
+  ["Miner", "sweet_spot_w", "Sweet Spot (aus dem Effizienztest)", "W", 50],
+  ["Miner-Labor", "eco_w", "Leistung im Eco-Profil je Miner (0 = Sweet Spot)", "W", 50],
+  ["Miner-Labor", "wache_aktiv", "Wächter: Strom ohne Hashrate erkennen", "", 1, "bool"],
+  ["Miner-Labor", "wache_min", "Wächter greift ein nach", "min", 1],
+  ["Miner-Labor", "wache_neustart", "Hängenden Miner automatisch neu starten (höchstens 3× in 24 h)", "", 1, "bool"],
+  ["Miner-Labor", "miner_ips", "IP-Adressen der Miner für Neustart per hass-miner (Komma-getrennt, optional)", "", 1, "text"],
+  ["Miner-Labor", "push_board", "Push, wenn ein Hashboard schwächelt", "", 1, "bool"],
+  ["Miner-Labor", "push_erfolge", "Push bei neuen Erfolgen", "", 1, "bool"],
+  ["Hausspeicher", "speicher_prio", "Hausspeicher zuerst laden", "", 1, "bool"],
+  ["Hausspeicher", "speicher_min_soc", "Miner erst ab Ladestand", "%", 1],
+  ["Hausspeicher", "speicher_hyst", "Wieder aus, wenn so weit darunter", "%", 1],
+  ["Hausspeicher", "speicher_umleiten", "Ladeleistung über dem Mindest-Ladestand darf an den Miner", "", 1, "bool"],
+  ["Hausspeicher", "speicher_vorzeichen", "Speicher-Sensor meldet Laden negativ", "", 1, "bool"],
+  ["Netzbezug", "netz_max_w", "Höchster Netzbezug des Hauses (0 = aus)", "W", 100],
+  ["Kamin", "kamin_stoppt_miner", "Miner pausiert, solange der Kamin läuft (Automatik)", "", 1, "bool"],
+  ["Kamin", "kamin_an_temp", "Kamin gilt als an ab Kesseltemperatur", "°C", 1],
   ["Regelung & Pumpen-Ablauf", "regel_intervall_min", "Leistung anpassen alle (Automatik)", "min", 1],
   ["Regelung & Pumpen-Ablauf", "pumpen_vorlauf_s", "Pumpen laufen vor dem Miner-Start", "s", 5],
   ["Regelung & Pumpen-Ablauf", "pumpen_nachlauf_s", "Pumpen laufen nach dem Stopp nach", "s", 10],
@@ -97,7 +142,7 @@ const SETTINGS_FIELDS = [
   ["Gesundheit", "chip_max", "Temperaturgrenze Miner", "°C", 1],
   ["Gesundheit", "spreizung_max", "Spreizung höchstens", "K", 0.5],
   ["Gesundheit", "wartung_intervall_h", "Wartung alle", "h", 50],
-  ["Investition", "invest_s21", "Antminer S21", "€", 10],
+  ["Investition", "invest_s21", "Miner (Kaufpreis)", "€", 10],
   ["Investition", "invest_kuehler", "Kühler", "€", 10],
   ["Investition", "invest_rohre", "Rohre, Pumpe, Ausgleichsbehälter", "€", 10],
   ["Investition", "invest_steuerung", "Steuerungszubehör", "€", 10],
@@ -119,12 +164,12 @@ const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
 const EVENTS_REFRESH_MS = 5 * 60 * 1000;
 
 const NUMBER_ROLES = [
-  ["min_watt", "Mindestleistung"],
-  ["max_watt", "Maximalleistung"],
+  ["min_watt", "Mindestleistung je Miner"],
+  ["max_watt", "Maximalleistung je Miner"],
   ["puffer_aus", "Aus bei Puffer unten"],
   ["puffer_ein", "Wieder ein bei Puffer unten"],
   ["vorrang_unter", "Wärmevorrang unter (Puffer oben)"],
-  ["vorrang_watt", "Leistung bei Wärmevorrang"],
+  ["vorrang_watt", "Leistung bei Wärmevorrang (gesamt)"],
   ["wasser_max", "Notaus Wassertemperatur"],
   ["prognose_schwelle", "Wärmevorrang aussetzen ab PV-Prognose"],
   ["ww_soll", "Warmwasser Soll"],
@@ -230,6 +275,100 @@ class S21HeizungPanel extends HTMLElement {
     this._maybeLoadStats();
     this._maybeLoadEvents();
     this._maybeLoadBtc();
+    this._maybeLoadGewinn();
+  }
+
+  /* ----- Gewinn pro Stunde ----- */
+  async _maybeLoadGewinn() {
+    if (this._gwLoading || !this._roles || Date.now() - (this._gwAt || 0) < STATS_REFRESH_MS) return;
+    this._gwLoading = true;
+    this._gwAt = Date.now();
+    try {
+      const start = new Date();
+      start.setMinutes(0, 0, 0);
+      start.setHours(start.getHours() - 23);
+      const ids = ["sensor.s21_heizung_ertrag", "sensor.s21_heizung_gewinn"];
+      const r = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: ids, period: "5minute", types: ["mean"] });
+      const hours = [];
+      for (let i = 0; i < 24; i++) hours.push({ t: start.getTime() + i * 3600e3, e: 0, g: 0, n: 0 });
+      const add = (id, key) =>
+        ((r && r[id]) || []).forEach((p) => {
+          const t = this._ts(p.start);
+          const i = Math.floor((t - start.getTime()) / 3600e3);
+          if (i >= 0 && i < 24 && Number.isFinite(p.mean)) {
+            hours[i][key] += p.mean / 12; // 5-min-Mittel in €/h -> € in 5 min
+            if (key === "e") hours[i].n++;
+          }
+        });
+      add(ids[0], "e");
+      add(ids[1], "g");
+      this._gw = { start: start.getTime(), hours };
+    } catch (e) {
+      console.warn("Antminer Heizung: Gewinn-Statistik nicht verfügbar", e);
+    }
+    this._gwLoading = false;
+    this._renderGewinn();
+  }
+
+  _renderGewinn() {
+    if (!this.$ || !this.$("gw-chart")) return;
+    const eur = (v, d = 2) => (Number.isFinite(v) ? `${v < 0 ? "−" : ""}${fmt(Math.abs(v), d)} €` : "–");
+    const se = this._hass && this._hass.states["sensor.s21_heizung_ertrag"];
+    const sg = this._hass && this._hass.states["sensor.s21_heizung_gewinn"];
+    const a = (se && se.attributes) || {};
+    const ve = se ? parseFloat(se.state) : NaN;
+    const vg = sg ? parseFloat(sg.state) : NaN;
+    this._set("gw-ertrag", Number.isFinite(ve) ? `${eur(ve, 3)}/h` : "–");
+    this._set("gw-ertrag-src", Number.isFinite(ve) ? `${fmt(a.sats_h, 0)} sats/h · ${fmt(a.hashrate_ths, 1)} TH/s` : se ? "warte auf Bitcoin-Daten" : "Sensor fehlt – Integration aktualisieren");
+    this._set("gw-gewinn", Number.isFinite(vg) ? `${eur(vg, 3)}/h` : "–");
+    this.$("gw-gewinn").className = Number.isFinite(vg) ? (vg >= 0 ? "pos" : "neg") : "";
+    this._set("gw-gewinn-src", Number.isFinite(a.netzanteil_w) ? `${fmt(a.netzanteil_w)} W aus dem Netz (${eur(a.stromkosten_h, 3)}/h) · ${fmt(a.pv_anteil_w)} W PV` : "");
+    this._set("gw-kurs", a.btc_kurs ? `1 BTC = ${fmt(a.btc_kurs)} € · Pool-Gebühr ${fmt(this._settings.pool_gebuehr, 1)} %` : "");
+    const g = this._gw;
+    const box = this.$("gw-chart");
+    if (!g) return;
+    const mid = new Date();
+    mid.setHours(0, 0, 0, 0);
+    const today = g.hours.filter((h) => h.t >= mid.getTime());
+    const sumE = today.reduce((x, h) => x + h.e, 0);
+    const sumG = today.reduce((x, h) => x + h.g, 0);
+    this._set("gw-heute-e", eur(sumE));
+    this._set("gw-heute-g", eur(sumG));
+    this.$("gw-heute-g").className = sumG >= 0 ? "pos" : "neg";
+    const sig = JSON.stringify(g.hours.map((h) => [Math.round(h.e * 1e4), Math.round(h.g * 1e4)]));
+    if (sig === this._gwSig) return;
+    this._gwSig = sig;
+    if (!g.hours.some((h) => h.n)) {
+      box.innerHTML = `<p class="dim">Noch keine Stundenwerte – die ersten erscheinen nach etwa einer Stunde Mining.</p>`;
+      return;
+    }
+    const W = Math.round(Math.max(480, Math.min(1200, box.clientWidth || 1200))), H = Math.round(W > 700 ? 220 : 200), P = { l: 52, r: 8, t: 10, b: 24 };
+    let lo = 0, hi = 0;
+    g.hours.forEach((h) => ((lo = Math.min(lo, h.e, h.g)), (hi = Math.max(hi, h.e, h.g))));
+    if (hi - lo < 0.01) hi = lo + 0.01;
+    const pad = (hi - lo) * 0.08;
+    hi += pad;
+    if (lo < 0) lo -= pad;
+    const y = (v) => P.t + (H - P.t - P.b) * (1 - (v - lo) / (hi - lo));
+    const w = (W - P.l - P.r) / 24;
+    let svg = "";
+    const step = (hi - lo) / 3;
+    for (let k = 0; k <= 3; k++) {
+      const v = lo + step * k;
+      svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end" class="axis">${fmt(v, 2)} €</text>`;
+    }
+    svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(0)}" y2="${y(0)}" class="zero"/>`;
+    g.hours.forEach((h, i) => {
+      const x = P.l + i * w;
+      const hh = new Date(h.t).getHours();
+      const bar = (v, off, cls) => {
+        const y0 = y(Math.max(0, v)), y1 = y(Math.min(0, v));
+        return `<rect x="${(x + w * off).toFixed(1)}" y="${y0.toFixed(1)}" width="${(w * 0.36).toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" rx="1.5" class="${cls}"/>`;
+      };
+      svg += `<g><title>${String(hh).padStart(2, "0")}–${String((hh + 1) % 24).padStart(2, "0")} Uhr: Ertrag ${eur(h.e, 3)}, nach Netzstrom ${eur(h.g, 3)}</title>${bar(h.e, 0.12, "b-e")}${bar(h.g, 0.52, h.g >= 0 ? "b-g" : "b-n")}<rect x="${x}" y="${P.t}" width="${w}" height="${H - P.t - P.b}" fill="transparent"/></g>`;
+      if (hh % 4 === 0) svg += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" class="axis">${hh} Uhr</text>`;
+    });
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg" role="img" aria-label="Ertrag und Gewinn je Stunde">${svg}</svg>`;
   }
 
   /* ----- Zuordnung laden/speichern ----- */
@@ -242,7 +381,7 @@ class S21HeizungPanel extends HTMLElement {
       this._settings = { ...SETTINGS_DEFAULT, ...(r.settings || {}) };
       this._buildSettingsForm();
     } catch (e) {
-      console.warn("S21 Heizung: Zuordnung konnte nicht geladen werden", e);
+      console.warn("Antminer Heizung: Zuordnung konnte nicht geladen werden", e);
       this._roles = [];
       this._edMsg("Zuordnung konnte nicht geladen werden – ist die Integration eingerichtet?", "bad");
     }
@@ -252,6 +391,7 @@ class S21HeizungPanel extends HTMLElement {
     this._maybeLoadHistory();
     this._maybeLoadStats();
     this._maybeLoadEvents();
+    this._maybeLoadGewinn();
   }
 
   _edMsg(text, cls = "") {
@@ -265,7 +405,8 @@ class S21HeizungPanel extends HTMLElement {
     const box = this.$("editor");
     if (!box || !this._roles) return;
     const groups = {};
-    this._roles.forEach((r) => (groups[r.group] = groups[r.group] || []).push(r));
+    const n = this._minerN();
+    this._roles.filter((r) => (r.miner || 1) <= n).forEach((r) => (groups[r.group] = groups[r.group] || []).push(r));
     const dls = new Set();
     box.innerHTML = Object.entries(groups)
       .map(
@@ -378,7 +519,11 @@ class S21HeizungPanel extends HTMLElement {
 
   /* ----- Zugriff auf Entitäten ----- */
   id(role) {
+    if (role === "leistung" && this._minerN() > 1) return "sensor.s21_heizung_miner_leistung";
     return this._cfg[role];
+  }
+  _minerN() {
+    return Math.max(1, Math.min(4, Math.round(Number(this._settings && this._settings.miner_anzahl) || 1)));
   }
   st(role) {
     const id = this.id(role);
@@ -582,6 +727,44 @@ class S21HeizungPanel extends HTMLElement {
       }
     });
     this.$("rep-btn").addEventListener("click", () => this._report());
+    this.$("bk-export").addEventListener("click", () => this._backupExport());
+    this.$("lb-prof").querySelectorAll("[data-prof]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = this.id("profil") || "select.s21_heizung_profil";
+        this._hass.callService("select", "select_option", { entity_id: id, option: b.dataset.prof });
+      })
+    );
+    this.$("et-open").addEventListener("click", () => {
+      this.$("et-modal").hidden = false;
+      this._etFill();
+      this._renderTest(true);
+    });
+    this.$("lb-et-open").addEventListener("click", () => this.$("et-open").click());
+    this.$("et-close").addEventListener("click", () => (this.$("et-modal").hidden = true));
+    this.$("et-modal").addEventListener("click", (ev) => {
+      if (ev.target === this.$("et-modal")) this.$("et-modal").hidden = true;
+    });
+    this.shadowRoot.querySelectorAll("[data-et]").forEach((i) => i.addEventListener("input", () => this._etDauer()));
+    this.$("et-start").addEventListener("click", () => this._testStart());
+    this.$("et-stop").addEventListener("click", async () => {
+      try {
+        await this._hass.callWS({ type: "s21_heizung/test", aktion: "stop" });
+      } catch (e) {}
+    });
+    this.$("et-res").addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-take]");
+      if (!b) return;
+      await this._putSettings({ sweet_spot_w: Number(b.dataset.take), effizienz_aktiv: 1 });
+      this._buildSettingsForm();
+      this.$("et-msg").textContent = `✓ Sweet Spot ${b.dataset.take} W übernommen – die Regelung nutzt ihn jetzt`;
+      this.$("et-msg").className = "ed-msg ok";
+    });
+    this.$("bk-import").addEventListener("click", () => this.$("bk-file").click());
+    this.$("bk-file").addEventListener("change", (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (f) this._backupImport(f);
+    });
     this.$("a-toggles").querySelectorAll("[data-tog]").forEach((b) =>
       b.addEventListener("click", async () => {
         const k = b.dataset.tog;
@@ -603,7 +786,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "anlage", "mining", "auswertung", "settings"];
+    const valid = ["overview", "anlage", "mining", "auswertung", "labor", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -641,6 +824,7 @@ class S21HeizungPanel extends HTMLElement {
     const maxW = Number.isFinite(this.num("max_watt")) ? this.num("max_watt") : 3500;
     const aus = Number.isFinite(this.num("puffer_aus")) ? this.num("puffer_aus") : 58;
     const minerOn = this.on("miner_switch") || leistung > 200;
+    this._set("s-mlbl", this._minerN() > 1 ? `${this._minerN()} ANTMINER` : "ANTMINER");
     const pumpOn = this.on("kuehlpumpe");
     const steuerung = this.st("steuerung") ? this.st("steuerung").state : "";
     const autoOn = steuerung === "Automatik";
@@ -735,22 +919,33 @@ class S21HeizungPanel extends HTMLElement {
       const at = new Date(Date.now() + h * 3600e3);
       fullSrc = `ca. ${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr (bis ${fmt(aus)} °C)`;
     } else if (trend) fullSrc = "Puffer lädt gerade nicht";
-    // Reichweite: bei Entnahme bis „Puffer leer“ (Mindesttemperatur)
+    // Reichweite: bis „Puffer leer“ (Mindesttemperatur) – gelernte Abkühlung, sonst aktueller Trend
     let reicht = "–";
     let reichtSrc = "";
     const nutz = this._settings.puffer_min_nutz;
-    if (trend && trend.kw < -0.1 && Number.isFinite(mean)) {
-      const h = (V * WH_PER_L_K * Math.max(0, mean - nutz)) / 1000 / -trend.kw;
-      const at = new Date(Date.now() + h * 3600e3);
-      reicht = h > 48 ? "> 2 Tage" : `${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
-      reichtSrc = `${at.toDateString() !== new Date().toDateString() && h <= 48 ? "morgen, " : ""}bei ${fmt(-trend.kw, 1)} kW Entnahme, bis ${fmt(nutz)} °C`;
+    const stA = (this.st("status") || {}).attributes || {};
+    const lernH = Number(stA.reicht_h);
+    const gelernt = Number(stA.abkuehlung_messungen) >= 2 && Number.isFinite(lernH) && stA.reicht_h !== null;
+    let hReicht = NaN;
+    if (trend && trend.kw > 0.1) [reicht, reichtSrc] = ["lädt", "Puffer wird gerade beheizt"];
+    else if (gelernt && Number.isFinite(mean)) {
+      hReicht = lernH;
+      const aussen = Number(stA.abkuehlung_aussen);
+      reichtSrc = `gelernt: ${fmt(Number(stA.abkuehlung_k_h), 1)} K/h${Number.isFinite(aussen) ? ` bei ${fmt(aussen)} °C außen` : ""}, ${stA.abkuehlung_messungen} Messungen`;
+    } else if (trend && trend.kw < -0.1 && Number.isFinite(mean)) {
+      hReicht = (V * WH_PER_L_K * Math.max(0, mean - nutz)) / 1000 / -trend.kw;
+      reichtSrc = `bei ${fmt(-trend.kw, 1)} kW Entnahme, bis ${fmt(nutz)} °C · lernt noch`;
+    } else if (trend) [reicht, reichtSrc] = ["stabil", "kaum Entnahme · lernt noch"];
+    if (Number.isFinite(hReicht)) {
+      const at = new Date(Date.now() + hReicht * 3600e3);
+      reicht = hReicht > 48 ? "> 2 Tage" : `${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+      if (at.toDateString() !== new Date().toDateString() && hReicht <= 48) reichtSrc = `morgen, ${reichtSrc}`;
       const kH2 = this.num("kamin_heiss");
       const kK2 = this.num("kamin_kalt");
       const kaminLaeuft = this._onOff("kamin_pumpe") === true || (Number.isFinite(kH2) && Number.isFinite(kK2) && kH2 > kK2 + 3 && kH2 > 40);
       const hr = new Date().getHours();
-      if (this._settings.kamin_aktiv && !kaminLaeuft && h < 8 && hr >= 14 && hr < 22) reichtSrc = "🔥 Heute Abend Kamin anheizen lohnt sich";
-    } else if (trend && trend.kw > 0.1) [reicht, reichtSrc] = ["lädt", "Puffer wird gerade beheizt"];
-    else if (trend) [reicht, reichtSrc] = ["stabil", "kaum Entnahme"];
+      if (this._settings.kamin_aktiv && !kaminLaeuft && hReicht < 8 && hr >= 14 && hr < 22) reichtSrc = "🔥 Heute Abend Kamin anheizen lohnt sich";
+    }
     this._set("w-reicht", reicht);
     this._set("w-reicht-src", reichtSrc);
     this.$("w-reicht-src").classList.toggle("hint", reichtSrc.startsWith("🔥"));
@@ -848,7 +1043,12 @@ class S21HeizungPanel extends HTMLElement {
       const inp = box.querySelector("input");
       const a = s.attributes;
       if (inp.min != a.min) inp.min = a.min;
-      if (inp.max != a.max) inp.max = a.max;
+      let mx = a.max;
+      if (role === "hand_watt" || role === "vorrang_watt") {
+        const per = this.num("max_watt");
+        if (Number.isFinite(per)) mx = Math.min(a.max, per * this._minerN());
+      }
+      if (inp.max != mx) inp.max = mx;
       if (inp.step != a.step) inp.step = a.step;
       if (inp.value != s.state) inp.value = s.state;
       box.querySelector(`[data-v="${role}"]`).textContent = `${fmt(parseFloat(s.state))} ${a.unit_of_measurement || ""}`;
@@ -859,12 +1059,18 @@ class S21HeizungPanel extends HTMLElement {
 
     /* Reiter */
     this._renderKiosk({ oben, unten, fill, leistung, pv, heat, full, status, minerOn });
-    if (this._view === "anlage") this._renderAnlage();
+    if (this._view === "anlage") {
+      this._renderAnlage();
+      this._renderLernen();
+    }
     if (this._view === "mining") this._renderMiningLive();
     if (this._view === "auswertung") this._renderAuswertung();
+    if (this._view === "labor") this._renderLabor();
 
     /* Bilanz, Prognose, Gesundheit, Zeitleiste */
     this._renderBilanz();
+    this._renderGewinn();
+    this._renderTest();
     this._renderPrognose({ oben, unten, aus, kuehler });
     this._renderHealth({ minerOn, pumpOn, heiss, kalt });
     const sig = ["status", "miner_switch", "kuehlpumpe", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"]
@@ -1025,7 +1231,7 @@ class S21HeizungPanel extends HTMLElement {
       }
       this._statsAt = Date.now();
     } catch (e) {
-      console.warn("S21 Heizung: Statistik konnte nicht geladen werden", e);
+      console.warn("Antminer Heizung: Statistik konnte nicht geladen werden", e);
       this._statsAt = Date.now() - STATS_REFRESH_MS + 60000;
     } finally {
       this._statsLoading = false;
@@ -1089,16 +1295,19 @@ class S21HeizungPanel extends HTMLElement {
     if (Date.now() - this._btcAt < 3600e3) return;
     this._btcAt = Date.now();
     try {
-      const [pr, hr] = await Promise.all([
+      const [pr, hr, rs] = await Promise.all([
         fetch("https://mempool.space/api/v1/prices").then((r) => r.json()),
         fetch("https://mempool.space/api/v1/mining/hashrate/3d").then((r) => r.json()),
+        fetch("https://mempool.space/api/v1/mining/reward-stats/144").then((r) => r.json()).catch(() => null),
       ]);
       const eur = Number(pr.EUR);
       const diff = Number(hr.currentDifficulty);
-      if (eur > 0 && diff > 0) this._btc = { eur, diff };
+      const net = Number(hr.currentHashrate);
+      const reward = rs && Number(rs.totalReward) > 0 ? Number(rs.totalReward) / 144 / 1e8 : BLOCK_REWARD;
+      if (eur > 0 && diff > 0) this._btc = { eur, diff, net, reward };
       this._renderBilanz();
     } catch (e) {
-      console.info("S21 Heizung: Bitcoin-Daten nicht erreichbar", e);
+      console.info("Antminer Heizung: Bitcoin-Daten nicht erreichbar", e);
       this._btcAt = Date.now() - 3600e3 + 600e3;
     }
   }
@@ -1382,7 +1591,9 @@ class S21HeizungPanel extends HTMLElement {
           .join("");
         const extra = v && !notifyServices.includes(v) ? `<option value="${escapeHtml(v)}" selected>${escapeHtml(v)}</option>` : "";
         html += `<label class="wide">${label}<span><select data-set="${k}" data-type="text"><option value="">– aus –</option>${extra}${opts}</select></span></label>`;
-      } else
+      } else if (type === "text")
+        html += `<label class="wide">${label}<span><input type="text" data-set="${k}" data-type="text" value="${escapeHtml(v || "")}" spellcheck="false"></span></label>`;
+      else
         html += `<label>${label}<span><input type="number" min="0" step="${step}" data-set="${k}" value="${v}"> ${unit}</span></label>`;
     });
     form.innerHTML = html;
@@ -1393,7 +1604,18 @@ class S21HeizungPanel extends HTMLElement {
     try {
       const r = await this._hass.callWS({ type: "s21_heizung/set_settings", settings });
       const ibChanged = "inbetriebnahme" in settings && settings.inbetriebnahme !== this._settings.inbetriebnahme;
+      const nChanged = "miner_anzahl" in settings && Number(settings.miner_anzahl) !== Number(this._settings.miner_anzahl);
       this._settings = { ...SETTINGS_DEFAULT, ...r.settings };
+      if (nChanged) {
+        this._buildEditor();
+        this._buildSettingsForm();
+        this._histAt = 0;
+        this._statsAt = 0;
+        this._rangeData = {};
+        this._mining = null;
+        this._maybeLoadHistory();
+        this._maybeLoadStats();
+      }
       if (ibChanged) {
         this._yearAt = 0;
         this._statsAt = 0;
@@ -1425,6 +1647,284 @@ class S21HeizungPanel extends HTMLElement {
       }
     });
     return this._putSettings(settings);
+  }
+
+  /* ----- Effizienztest ----- */
+  _etFill() {
+    this.shadowRoot.querySelectorAll("[data-et]").forEach((i) => (i.value = this._settings[i.dataset.et]));
+    this._etDauer();
+  }
+  _etVals() {
+    const v = {};
+    this.shadowRoot.querySelectorAll("[data-et]").forEach((i) => (v[i.dataset.et] = parseFloat(i.value)));
+    return v;
+  }
+  _etDauer() {
+    const v = this._etVals();
+    const lo = Math.min(v.test_min_w, v.test_max_w), hi = Math.max(v.test_min_w, v.test_max_w);
+    const n = Math.floor((hi - lo) / Math.max(50, v.test_schritt_w)) + 1 + ((hi - lo) % Math.max(50, v.test_schritt_w) ? 1 : 0);
+    const st = n * (v.test_durchgaenge >= 2 ? 2 : 1);
+    const h = (st * Math.max(4, v.test_minuten)) / 60;
+    this.$("et-dauer").innerHTML = Number.isFinite(h) ? `<b>${st} Stufen</b> · Dauer ca. <b>${fmt(h, 1)} Stunden</b>` : "";
+  }
+  async _testStart() {
+    const m = this.$("et-msg");
+    const v = this._etVals();
+    if (!Object.values(v).every(Number.isFinite)) {
+      m.textContent = "Bitte alle Felder ausfüllen";
+      m.className = "ed-msg bad";
+      return;
+    }
+    if (!(await this._putSettings(v))) return;
+    try {
+      await this._hass.callWS({ type: "s21_heizung/test", aktion: "start" });
+      m.textContent = "✓ Test gestartet";
+      m.className = "ed-msg ok";
+    } catch (e) {
+      m.textContent = e.message || String(e);
+      m.className = "ed-msg bad";
+    }
+  }
+  _renderTest(force = false) {
+    const modal = this.$("et-modal");
+    if (!modal || modal.hidden) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const e = sa.effizienztest || {};
+    const sig = JSON.stringify(e) + this._settings.sweet_spot_w;
+    if (!force && sig === this._etSig) return;
+    this._etSig = sig;
+    this.$("et-start").disabled = !!e.laeuft;
+    this.$("et-stop").disabled = !e.laeuft;
+    let prog = "";
+    if (e.laeuft) {
+      const p = ((e.stufe - 1) / Math.max(1, e.stufen)) * 100;
+      const rest = e.rest_s != null ? `${Math.floor(e.rest_s / 3600)} h ${String(Math.round((e.rest_s % 3600) / 60)).padStart(2, "0")} min` : "–";
+      prog = `<div class="et-bar"><div style="width:${p}%"></div></div><div class="dim">Stufe ${e.stufe} von ${e.stufen} · gerade <b>${fmt(e.ziel_w)} W</b> · noch ca. ${rest}</div>`;
+    } else if (e.grund) prog = `<div class="dim">Letzter Test${e.gestartet ? ` (${escapeHtml(e.gestartet)}${e.beendet ? " – " + escapeHtml(e.beendet) : ""})` : ""}: ${escapeHtml(e.grund)}</div>`;
+    this.$("et-prog").innerHTML = prog;
+    const pts = e.punkte || [];
+    if (!pts.length) {
+      this.$("et-res").innerHTML = e.laeuft ? `<p class="dim">Die ersten Messwerte erscheinen nach der ersten Stufe.</p>` : "";
+      return;
+    }
+    const W = 640, H = 230, P = { l: 50, r: 14, t: 14, b: 30 };
+    const xs = pts.map((p) => p.ziel), ys = pts.map((p) => p.jth);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) * 0.97, y1 = Math.max(...ys) * 1.03;
+    const X = (v) => P.l + ((W - P.l - P.r) * (v - x0)) / Math.max(1, x1 - x0), Y = (v) => P.t + ((H - P.t - P.b) * (1 - (v - y0) / Math.max(0.01, y1 - y0)));
+    let g = "";
+    for (let k = 0; k <= 3; k++) {
+      const v = y0 + ((y1 - y0) * k) / 3;
+      g += `<line class="gl" x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="axis" x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v, 1)}</text>`;
+    }
+    pts.forEach((p) => (g += `<text class="axis" x="${X(p.ziel)}" y="${H - 8}" text-anchor="middle">${fmt(p.ziel)}</text>`));
+    g += `<polyline fill="none" stroke="var(--s21-orange)" stroke-width="2.5" points="${pts.map((p) => `${X(p.ziel)},${Y(p.jth)}`).join(" ")}"/>`;
+    pts.forEach((p) => (g += `<circle cx="${X(p.ziel)}" cy="${Y(p.jth)}" r="${p.ziel === e.sweet_w ? 8 : 4.5}" fill="${p.ziel === e.sweet_w ? "var(--s21-ok)" : "var(--s21-orange)"}"/>`));
+    const rows = pts
+      .map((p) => `<tr class="${p.ziel === e.sweet_w ? "best" : ""}"><td>${fmt(p.ziel)} W</td><td>${fmt(p.w)} W</td><td>${fmt(p.ths, 1)} TH/s</td><td>${fmt(p.jth, 2)} J/TH</td><td>${p.temp != null ? fmt(p.temp, 0) + " °C" : "–"}</td></tr>`)
+      .join("");
+    const take = e.sweet_w && !e.laeuft ? `<div class="et-best">Sweet Spot: <b>${fmt(e.sweet_w)} W</b> · ${fmt(e.sweet_jth, 2)} J/TH · ${fmt(e.sweet_ths, 1)} TH/s ${Number(this._settings.sweet_spot_w) === e.sweet_w ? `<span class="badge ok">übernommen</span>` : `<button class="primary" data-take="${e.sweet_w}">Als Sweet Spot übernehmen</button>`}</div>` : "";
+    this.$("et-res").innerHTML = `${take}<svg viewBox="0 0 ${W} ${H}" class="et-svg"><text class="axis" x="${P.l}" y="10">J/TH (kleiner = besser)</text>${g}</svg><div class="table-wrap"><table class="btable"><tr><th>Stufe</th><th>gemessen</th><th>Hashrate</th><th>Effizienz</th><th>Ø Temp.</th></tr>${rows}</table></div>`;
+  }
+
+  /* ----- Miner-Labor ----- */
+  _renderLabor() {
+    if (!this.$("lb-prof")) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const lab = sa.labor || {};
+    const set = (k, html) => {
+      const el = this.$(k);
+      if (el && el.innerHTML !== html) el.innerHTML = html;
+    };
+    /* Profil */
+    const prof = (this.st("profil") && this.st("profil").state) || sa.profil || "Normal";
+    const akt = sa.profil_aktiv || prof;
+    this.$("lb-prof").querySelectorAll("[data-prof]").forEach((b) => b.classList.toggle("sel", b.dataset.prof === prof));
+    this._set("lb-prof-badge", prof === "Auto" ? `Auto → ${akt}` : prof);
+    const txt = {
+      Eco: "Eco: höchstens die effizienteste Leistung (Sweet Spot oder eigener Wert) – weniger Strom je TH.",
+      Normal: "Normal: Regelung wie eingestellt, Handbetrieb mit der Handleistung.",
+      Turbo: "Turbo: volle Leistung erlaubt, Wärmevorrang mit Maximalleistung, keine Sweet-Spot-Bremse.",
+      Auto: "Auto: Turbo bei kaltem Puffer und viel PV, Eco nachts (22–6 Uhr) und im Kühlerbetrieb, sonst Normal.",
+    }[prof];
+    this._set("lb-prof-txt", `${txt} Höchstleistung gerade: ${fmt(Number(sa.profil_max_w))} W je Miner.`);
+    /* Wächter */
+    const wa = lab.wache || {};
+    const wz = wa.zustand || "–";
+    const wb = this.$("lb-wa-badge");
+    wb.textContent = { ok: "alles gut", beobachtet: "beobachtet", eingriff: "greift ein", aus: "aus" }[wz] || wz;
+    wb.className = `badge ${wz === "ok" ? "ok" : wz === "aus" ? "" : "warn"}`;
+    const ns = (wa.neustarts || []).slice().reverse();
+    set(
+      "lb-wa",
+      `<p class="dim small">Zieht ein Miner Strom, liefert aber keine Hashrate, meldet der Wächter das ${this._settings.wache_neustart ? "und startet ihn neu – erst über den Schalter, danach per IP" : "per Push (automatischer Neustart ist aus)"}. Frist: ${fmt(this._settings.wache_min)} min.</p>` +
+        (ns.length ? `<table class="btable"><tr><th>Wann</th><th>Miner</th><th>Aktion</th></tr>${ns.map((n) => `<tr><td>${escapeHtml(n.wann)}</td><td>${escapeHtml(n.miner)}</td><td>${escapeHtml(n.art)}</td></tr>`).join("")}</table>` : `<p class="dim">Noch kein Eingriff nötig.</p>`)
+    );
+    /* Effizienztest */
+    const et = sa.effizienztest || {};
+    const sw = Number(this._settings.sweet_spot_w) || 0;
+    const eb = this.$("lb-et-badge");
+    eb.textContent = et.laeuft ? `läuft · Stufe ${et.stufe}/${et.stufen}` : sw ? `Sweet Spot ${fmt(sw)} W` : et.sweet_w ? "gefunden – im Test übernehmen" : "noch nicht ermittelt";
+    eb.className = `badge ${et.laeuft || (!sw && et.sweet_w) ? "warn" : sw ? "ok" : ""}`;
+    let etHtml;
+    if (et.laeuft) {
+      const p = ((et.stufe - 1) / Math.max(1, et.stufen)) * 100;
+      etHtml = `<p>Gerade: <b>${fmt(et.ziel_w)} W</b> · noch ca. <b>${fmt((et.rest_s || 0) / 3600, 1)} h</b></p><div class="et-bar"><div style="width:${p}%"></div></div>`;
+    } else {
+      const pts = et.punkte || [];
+      const best = pts.find((x) => x.ziel === et.sweet_w);
+      const lo = pts.length ? Math.min(...pts.map((q) => q.jth)) : 0;
+      const hi = pts.length ? Math.max(...pts.map((q) => q.jth)) : 1;
+      etHtml = pts.length
+        ? `<p>Letzter Test ${escapeHtml(et.gestartet || "")}${et.beendet ? ` – ${escapeHtml(et.beendet)}` : ""}: ${escapeHtml(et.grund || "")}. ${best ? `Beste Effizienz bei <b>${fmt(best.ziel)} W</b> mit <b>${fmt(best.jth, 2)} J/TH</b> (${fmt(best.ths, 1)} TH/s).` : ""}</p>
+           <div class="et-mini">${pts.map((x) => `<div class="${x.ziel === et.sweet_w ? "best" : ""}" title="${fmt(x.ziel)} W: ${fmt(x.jth, 2)} J/TH"><i style="height:${20 + 80 * (hi > lo ? (hi - x.jth) / (hi - lo) : 1)}%"></i><span>${fmt(x.ziel)}</span></div>`).join("")}</div>
+           <p class="dim small">Balken je Leistungsstufe in W – je höher, desto effizienter. Grün = Sweet Spot. Ihn nutzen das Eco-Profil und – wenn eingeschaltet – die Begrenzung des Netzstrom-Anteils.</p>`
+        : `<p class="dim">Der Test fährt den Miner über etwa 5–6 Stunden durch alle Leistungsstufen – erst aufwärts, dann abwärts – und findet die Leistung mit der besten Effizienz (J/TH). Das Ergebnis nutzt das Eco-Profil.</p>`;
+    }
+    set("lb-et", etHtml);
+    /* Hashboards */
+    const boards = [1, 2, 3].map((n) => ({ n, t: this.num(`board${n}_temp`), h: this.num(`board${n}_hash`), f: this.num(`board${n}_freq`), v: this.num(`board${n}_volt`), c: this.num(`board${n}_chips`) }));
+    const hs = boards.map((b) => b.h).filter(Number.isFinite);
+    const avg = hs.length ? hs.reduce((a, b) => a + b, 0) / hs.length : NaN;
+    const maxC = Math.max(...boards.map((b) => (Number.isFinite(b.c) ? b.c : 0)));
+    const weak = (lab.board || {}).schwach;
+    const hb = this.$("lb-hb-badge");
+    hb.textContent = weak ? `Board ${weak} schwächelt` : hs.length ? "alle Boards gleichmäßig" : "keine Daten";
+    hb.className = `badge ${weak ? "warn" : hs.length ? "ok" : ""}`;
+    const onM = this.on("miner_switch") || this.num("leistung") > 200;
+    const cols = 18;
+    const hbHtml = boards
+      .map((b) => {
+        const rows = Math.ceil((Number.isFinite(b.c) && maxC ? maxC : 108) / cols);
+        const total = rows * cols;
+        const working = Number.isFinite(b.c) && maxC ? Math.round((b.c / maxC) * total) : total;
+        const col = tempColor(b.t);
+        let cells = "";
+        for (let i = 0; i < total; i++) {
+          const x = (i % cols) * 14 + 2;
+          const y = Math.floor(i / cols) * 14 + 2;
+          const dead = i >= working;
+          cells += `<rect x="${x}" y="${y}" width="11" height="11" rx="2" fill="${dead ? "#3a3d45" : col}" class="${dead ? "" : "chip"}" style="animation-delay:${((i * 37) % 23) / 10}s"/>`;
+        }
+        const dev = Number.isFinite(b.h) && Number.isFinite(avg) && avg > 0 ? ((b.h - avg) / avg) * 100 : NaN;
+        return `<div class="hb ${weak === b.n ? "weak" : ""}">
+          <div class="hb-head"><b>Board ${b.n}</b><span>${Number.isFinite(dev) ? `${dev >= 0 ? "+" : "−"}${fmt(Math.abs(dev), 1)} %` : ""}</span></div>
+          <svg viewBox="0 0 ${cols * 14 + 2} ${rows * 14 + 2}" class="hb-svg ${onM ? "on" : ""}" style="--speed:${Number.isFinite(b.h) && b.h > 0 ? Math.max(0.6, 3 - b.h / 30) : 0}s">${cells}</svg>
+          <div class="hb-facts"><span>${fmt(b.t)} °C</span><span>${fmt(b.h, 1)} ${this.unit(`board${b.n}_hash`, "TH/s")}</span><span>${fmt(b.f)} MHz</span><span>${fmt(b.v, 1)} V</span><span>${fmt(b.c)} Chips</span></div>
+        </div>`;
+      })
+      .join("");
+    set("lb-hb", hbHtml + `<p class="dim small">Farbe = Board-Temperatur, Flimmern = Hashrate. Graue Felder: weniger aktive Chips als beim besten Board. Werte je Board, nicht je Chip.</p>`);
+    /* Solo-Lotto */
+    const b = this._btc;
+    let ths = 0;
+    for (let k = 1; k <= this._minerN(); k++) {
+      const r = k === 1 ? "hashrate" : `m${k}_hashrate`;
+      if (this.avail(r)) ths += this.num(r) * ({ "gh/s": 1e-3, "ph/s": 1e3 }[(this.unit(r, "TH/s") || "").toLowerCase()] || 1);
+    }
+    if (b && b.diff > 0 && ths > 0) {
+      const H = ths * 1e12;
+      const sPerBlock = (b.diff * 2 ** 32) / H;
+      const pDay = 1 - Math.exp(-86400 / sPerBlock);
+      const pYear = 1 - Math.exp(-31557600 / sPerBlock);
+      const years = sPerBlock / 31557600;
+      const share = b.net > 0 ? H / b.net : NaN;
+      const prize = b.reward * b.eur;
+      this._set("lb-lo-src", `Netz: ${fmt(b.net / 1e18, 0)} EH/s · Belohnung ${fmt(b.reward, 3)} BTC`);
+      set(
+        "lb-lo",
+        `<div class="lo-grid">
+          <div><span>Dein Anteil am Netz</span><b>${Number.isFinite(share) ? fmt(share * 1e6, 3) : "–"}</b><small>ppm (Millionstel)</small></div>
+          <div><span>Chance pro Tag</span><b>1 : ${fmt(1 / pDay, 0)}</b><small>${fmt(pDay * 100, 4)} %</small></div>
+          <div><span>Chance pro Jahr</span><b>${fmt(pYear * 100, 2)} %</b><small>1 : ${fmt(1 / pYear, 0)}</small></div>
+          <div><span>Im Schnitt ein Block alle</span><b>${years >= 1000 ? fmt(years / 1000, 1) + " Tsd." : fmt(years, 0)} Jahre</b><small>bei ${fmt(ths, 1)} TH/s</small></div>
+          <div class="prize"><span>Hauptgewinn</span><b>${fmt(prize, 0)} €</b><small>${fmt(b.reward, 3)} BTC inkl. Gebühren</small></div>
+        </div>
+        <p class="dim small">Beim Solo-Mining bekommst du alles oder nichts: Findet dein Miner einen Block, gehört dir die ganze Belohnung – sonst gibt es nichts. Der Pool lässt sich über hass-miner nicht umstellen; trage einen Solo-Pool in der Weboberfläche deines Miners ein, wenn du es probieren willst. Zahlen gerechnet aus Netz-Schwierigkeit und deiner aktuellen Hashrate.</p>`
+      );
+    } else set("lb-lo", `<p class="dim">${b ? "Warte auf Hashrate – der Miner muss laufen." : "Bitcoin-Netzdaten werden geladen …"}</p>`);
+    /* Erfolge */
+    const er = lab.erfolge || [];
+    const done = er.filter((e) => e.am).length;
+    this._set("lb-er-badge", `${done} / ${er.length}`);
+    const unitFmt = (v, u) => (u === "€" ? `${fmt(v, 2)} €` : u === "sats" ? `${fmt(v)} sats` : `${fmt(v, u === "kWh" || u === "h" ? 0 : 0)} ${u}`);
+    set(
+      "lb-er",
+      er.length
+        ? er
+            .map((e) => {
+              const p = Math.max(0, Math.min(1, e.stand / e.ziel));
+              return `<div class="bdg ${e.am ? "got" : ""}"><div class="bdg-ic">${e.am ? "🏆" : "🔒"}</div><div class="bdg-t">${escapeHtml(e.titel)}</div><div class="bdg-s">${e.am ? `seit ${escapeHtml(e.am)}` : `${unitFmt(e.stand, e.einheit)} von ${unitFmt(e.ziel, e.einheit)}`}</div><div class="bar"><div style="width:${p * 100}%"></div></div></div>`;
+            })
+            .join("")
+        : `<p class="dim">Wird nach dem Update gesammelt.</p>`
+    );
+    /* Rekorde */
+    const re = lab.rekorde || {};
+    const RE = [["max_hashrate", "Höchste Hashrate", "TH/s", 1], ["max_leistung", "Höchste Leistung", "W", 0], ["max_puffer", "Wärmster Puffer oben", "°C", 1], ["bester_tag_eur", "Bester Tag (Ertrag)", "€", 2], ["bester_tag_kwh", "Meiste Wärme an einem Tag", "kWh", 1], ["laengste_laufzeit_h", "Längste Laufzeit am Stück", "h", 1]];
+    set("lb-re", `<table class="btable">${RE.map(([k, t, u, d]) => `<tr><td>${t}</td><td><b>${re[k] ? `${fmt(Number(re[k].wert), d)} ${u}` : "–"}</b>${re[k] ? `<br><small class="dim">${escapeHtml(re[k].wann)}</small>` : ""}</td></tr>`).join("")}</table>`);
+    const z = lab.zaehler || {};
+    const h = lab.heute || {};
+    set(
+      "lb-ge",
+      `<table class="btable">
+        <tr><td>Bitcoin erheizt</td><td><b>${fmt(z.sats || 0)} sats</b></td></tr>
+        <tr><td>Bitcoin-Ertrag</td><td><b>${fmt(z.ertrag_eur || 0, 2)} €</b></td></tr>
+        <tr><td>Gewinn nach Netzstrom</td><td><b>${fmt(z.gewinn_eur || 0, 2)} €</b></td></tr>
+        <tr><td>Wärme in den Puffer</td><td><b>${fmt(z.waerme_kwh || 0, 0)} kWh</b></td></tr>
+        <tr><td>Strom verbraucht</td><td><b>${fmt(z.strom_kwh || 0, 0)} kWh</b></td></tr>
+        <tr><td>Betriebsstunden</td><td><b>${fmt(z.stunden || 0, 0)} h</b></td></tr>
+        ${this._settings.oel_aktiv ? `<tr><td>Tage ohne Ölbrenner (am Stück)</td><td><b>${fmt(z.oelfrei_tage || 0)}</b></td></tr>` : ""}
+        <tr><td>Heute</td><td><b>${fmt(h.eur || 0, 2)} € · ${fmt(h.kwh || 0, 1)} kWh</b></td></tr>
+      </table><p class="dim small">Gezählt ab Version 1.3.</p>`
+    );
+  }
+
+  /* ----- Sicherung ----- */
+  _bkMsg(text, cls = "") {
+    const el = this.$("bk-msg");
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  async _backupExport() {
+    try {
+      const data = await this._hass.callWS({ type: "s21_heizung/export" });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `antminer-heizung-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      this._bkMsg("✓ Sicherung heruntergeladen", "ok");
+    } catch (e) {
+      this._bkMsg(`Sicherung fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+    }
+  }
+
+  async _backupImport(file) {
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch (e) {
+      this._bkMsg("Die Datei ist keine gültige Sicherung (kein JSON).", "bad");
+      return;
+    }
+    if (!data || data.typ !== "antminer_heizung_sicherung") {
+      this._bkMsg("Das ist keine Sicherung der Antminer Heizung.", "bad");
+      return;
+    }
+    const wann = data.erstellt ? new Date(data.erstellt).toLocaleString("de-DE") : "unbekannt";
+    if (!confirm(`Sicherung vom ${wann} (Version ${data.version || "?"}) einspielen?\n\nDie aktuellen Einstellungen und Zuordnungen werden überschrieben.`)) return;
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/import", data });
+      this._bkMsg(`✓ Eingespielt: ${r.zuordnungen} Zuordnungen, ${r.einstellungen} Einstellungen, ${r.grenzwerte} Grenzwerte`, "ok");
+      this._cfgRequested = false;
+      await this._loadConfig();
+    } catch (e) {
+      this._bkMsg(`Einspielen fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+    }
   }
 
   /* ----- Zeitleiste ----- */
@@ -1470,7 +1970,7 @@ class S21HeizungPanel extends HTMLElement {
       this._events = ev.slice(0, 40);
       this._eventsAt = Date.now();
     } catch (e) {
-      console.warn("S21 Heizung: Zeitleiste konnte nicht geladen werden", e);
+      console.warn("Antminer Heizung: Zeitleiste konnte nicht geladen werden", e);
       this._eventsAt = Date.now() - EVENTS_REFRESH_MS + 60000;
     } finally {
       this._eventsLoading = false;
@@ -1561,7 +2061,7 @@ class S21HeizungPanel extends HTMLElement {
       if (this._stats && !this._stats.today) this._statsAt = 0;
       this._maybeLoadStats();
     } catch (e) {
-      console.warn("S21 Heizung: Verlauf konnte nicht geladen werden", e);
+      console.warn("Antminer Heizung: Verlauf konnte nicht geladen werden", e);
       this._histAt = Date.now() - HIST_REFRESH_MS + 60000; // in 1 min erneut
     } finally {
       this._histLoading = false;
@@ -1630,7 +2130,7 @@ class S21HeizungPanel extends HTMLElement {
       const data = await this._statSeries(ids, new Date(t0), "hour");
       this._rangeData[r] = { at: Date.now(), t0, data };
     } catch (e) {
-      console.warn("S21 Heizung: Statistik für Zeitraum nicht verfügbar", e);
+      console.warn("Antminer Heizung: Statistik für Zeitraum nicht verfügbar", e);
       this._rangeData[r] = { at: Date.now(), t0, data: {} };
     }
     if (this._range === r) this._drawCharts();
@@ -1774,7 +2274,7 @@ class S21HeizungPanel extends HTMLElement {
       }
       this._anlage = { at: Date.now(), hist, kaminHeute, kaminMonat, oelToday, oelMonth, oelOnOffToday };
     } catch (e) {
-      console.warn("S21 Heizung: Anlagendaten nicht verfügbar", e);
+      console.warn("Antminer Heizung: Anlagendaten nicht verfügbar", e);
       this._anlage = { at: Date.now(), hist: {}, kaminHeute: NaN, kaminMonat: NaN };
     } finally {
       this._anlageLoading = false;
@@ -2031,7 +2531,7 @@ class S21HeizungPanel extends HTMLElement {
       const data = await this._statSeries(keys.map((k) => this.id(k)), new Date(Date.now() - 30 * 864e5), "hour");
       this._mining = { at: Date.now(), data };
     } catch (e) {
-      console.warn("S21 Heizung: Mining-Statistik nicht verfügbar", e);
+      console.warn("Antminer Heizung: Mining-Statistik nicht verfügbar", e);
       this._mining = { at: Date.now(), data: {} };
     } finally {
       this._miningLoading = false;
@@ -2123,15 +2623,72 @@ class S21HeizungPanel extends HTMLElement {
     } else this._set("m-sweet", "Für einen Sweet Spot braucht es mindestens 3 Stunden je Leistungsstufe.");
   }
 
+  _renderLernen() {
+    const box = this.$("lern");
+    if (!box) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const kurve = sa.abkuehlung_kurve || {};
+    const keys = Object.keys(kurve).sort((a, b) => (a === "x" ? 1 : b === "x" ? -1 : Number(a) - Number(b)));
+    const voll = this.num("puffer_aus");
+    const leer = this._settings.puffer_min_nutz;
+    const info = `<p class="dim small">Gemessen wird jede Stunde, in der weder Miner, Kamin noch Ölbrenner den Puffer heizen – getrennt nach Außentemperatur. Ab zwei Messungen je Bereich rechnet „Reicht bis“ mit diesen Werten.${this.id("aussentemp") ? "" : " Tipp: Mit einem Außentemperatur-Sensor (Einstellungen › Sensoren zuordnen) wird die Vorhersage genauer."}</p>`;
+    let html;
+    if (!keys.length) html = `<p class="dim">Noch keine Messungen. Die erste kommt nach einer Stunde ohne Wärmezufuhr.</p>${info}`;
+    else {
+      const rows = keys
+        .map((k) => {
+          const [rate, n] = kurve[k];
+          const lbl = k === "x" ? "ohne Außenfühler" : `${k} bis ${Number(k) + 5} °C`;
+          const h = Number.isFinite(voll) && rate > 0.05 ? (voll - leer) / rate : NaN;
+          return `<tr><td>${lbl}</td><td>${fmt(rate, 2)} K/h</td><td>${Number.isFinite(h) ? (h > 72 ? "> 3 Tage" : `${fmt(h, 0)} h`) : "–"}</td><td>${n}${n < 2 ? " · lernt noch" : ""}</td></tr>`;
+        })
+        .join("");
+      html = `<div class="table-wrap"><table class="btable"><tr><th>Außen</th><th>Abkühlung</th><th>Voll → leer</th><th>Messungen</th></tr>${rows}</table></div>${info}`;
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  _renderAllMiners() {
+    const card = this.$("m-all-card");
+    const n = this._minerN();
+    card.hidden = n < 2;
+    if (n < 2) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const info = {};
+    (sa.miner || []).forEach((m) => (info[m.nr] = m));
+    const roles = (k) =>
+      k === 1
+        ? { sw: "miner_switch", hr: "hashrate", t: "avg_temp", eff: "efficiency", ch: "chips" }
+        : { sw: `m${k}_switch`, hr: `m${k}_hashrate`, t: `m${k}_avg_temp`, eff: `m${k}_efficiency`, ch: `m${k}_chips` };
+    const val = (r, d = 0, u = "") => (this.avail(r) ? `${fmt(this.num(r), d)}${u ? " " + u : ""}` : "–");
+    let rows = "";
+    for (let k = 1; k <= n; k++) {
+      const r = roles(k);
+      const m = info[String(k)];
+      if (k > 1 && !this.id(r.sw)) {
+        rows += `<tr><td>Miner ${k}</td><td colspan="6" class="dim" style="text-align:left">nicht zugeordnet – unter Einstellungen › Sensoren zuordnen</td></tr>`;
+        continue;
+      }
+      const an = this.on(r.sw);
+      rows += `<tr><td>Miner ${k}</td><td>${an ? "🟢 an" : this.avail(r.sw) ? "⚪ aus" : "🔴 offline"}</td><td>${m ? fmt(m.leistung) + " W" : "–"}</td><td>${m && Number.isFinite(m.ziel) ? fmt(m.ziel) + " W" : "–"}</td><td>${val(r.hr, 1, this.unit(r.hr, "TH/s"))}</td><td>${val(r.t, 0, "°C")}</td><td>${val(r.eff, 1, this.unit(r.eff, "J/TH"))}</td></tr>`;
+    }
+    const html = `<tr><th>Miner</th><th>Status</th><th>Leistung</th><th>Ziel</th><th>Hashrate</th><th>Ø Temp.</th><th>Effizienz</th></tr>${rows}<tr><td><b>Gesamt</b></td><td></td><td><b>${fmt(Number(sa.miner_leistung))} W</b></td><td></td><td></td><td></td><td></td></tr>`;
+    const tb = this.$("m-all");
+    if (tb.innerHTML !== html) tb.innerHTML = html;
+  }
+
   _renderMiningLive() {
     if (!this.$) return;
     if (!this._mining) this._loadMining();
+    this._renderAllMiners();
     const hu = this.unit("hashrate", "TH/s");
     const kpi = (n, v) => `<div class="kpi"><span>${n}</span><b>${v}</b></div>`;
     const acc = this.num("accepted");
     const rej = this.num("rejected");
     const k = [
-      kpi("Hashrate", this.avail("hashrate") ? `${fmt(this.num("hashrate"), 1)} ${hu}` : "–"),
+      this._minerN() > 1
+        ? kpi("Hashrate gesamt", `${fmt([1, 2, 3, 4].slice(0, this._minerN()).reduce((x, k) => x + (this.avail(k === 1 ? "hashrate" : `m${k}_hashrate`) ? this.num(k === 1 ? "hashrate" : `m${k}_hashrate`) : 0), 0), 1)} ${hu}`)
+        : kpi("Hashrate", this.avail("hashrate") ? `${fmt(this.num("hashrate"), 1)} ${hu}` : "–"),
       kpi("Soll", this.avail("expected_hashrate") ? `${fmt(this.num("expected_hashrate"), 1)} ${hu}` : "–"),
       kpi("Effizienz", this.avail("efficiency") ? `${fmt(this.num("efficiency"), 1)} ${this.unit("efficiency", "J/TH")}` : "–"),
       kpi("Leistung", `${fmt(this.num("leistung"))} W`),
@@ -2300,9 +2857,9 @@ class S21HeizungPanel extends HTMLElement {
     const start = s.inbetriebnahme > 0 ? s.inbetriebnahme * 1000 : first ? first.t : Date.now();
     const saved = this._bilanz(this._agg(this._recAll, start)).vorteil;
     const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right"><b>${v}</b></td></tr>`;
-    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>S21 Heizung – ${MONTHS[m]} ${y}</title>
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Antminer Heizung – ${MONTHS[m]} ${y}</title>
 <style>body{font-family:system-ui,Roboto,sans-serif;color:#222;max-width:760px;margin:30px auto;padding:0 20px}h1{margin:0;color:#e5534b}h2{font-size:15px;text-transform:uppercase;letter-spacing:.5px;color:#666;margin-top:28px}table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #eee}.hero{display:flex;gap:20px;margin-top:18px}.hero div{flex:1;background:#fff4ea;border-radius:12px;padding:12px 14px}.hero span{font-size:12px;color:#666;display:block}.hero b{font-size:24px}.small{font-size:11px;color:#888}@media print{body{margin:0}}</style></head><body>
-<h1>🔥 S21 Heizung</h1><div>Monatsbericht ${MONTHS[m]} ${y}</div>
+<h1>🔥 Antminer Heizung</h1><div>Monatsbericht ${MONTHS[m]} ${y}</div>
 <div class="hero"><div><span>Wärme erzeugt</span><b>${fmt(b.waerme, 0)} kWh</b></div><div><span>ersetzt Heizöl</span><b>${fmt(b.oelL, 0)} l</b></div><div><span>Vorteil ggü. Öl</span><b>${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €</b></div></div>
 <h2>Wärme pro Tag (kWh)</h2><svg viewBox="0 0 ${20 + days * 22} 210" width="100%">${bars}</svg>
 <h2>Energie und Kosten</h2><table>
@@ -2311,7 +2868,7 @@ ${row("Betriebsstunden", fmt(a.hours, 0))}${row(`Stromkosten Netz (${fmt(s.strom
 ${row(`Gleiche Wärme mit Öl (${fmt(s.oelpreis, 2)} €/l)`, `${fmt(b.oelL, 1)} l · ${fmt(b.oelEur, 2)} €`)}${row("Bitcoin-Ertrag (geschätzt)", Number.isFinite(b.btc) ? `${fmt(b.btc * 1e8)} sats · ${fmt(b.btcEur, 2)} €` : "–")}${row("Vorteil gegenüber Öl", `${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €`)}
 </table>
 <h2>Amortisation</h2><table>${row("Investiert", `${fmt(inv, 0)} €`)}${row("Vorteil seit Inbetriebnahme", `${fmt(saved, 2)} €`)}${row("Amortisiert", `${fmt(inv > 0 ? Math.min(100, (saved / inv) * 100) : 0)} %`)}</table>
-<p class="small">Erstellt am ${new Date().toLocaleString("de-DE")} mit S21 Heizung v${PANEL_VERSION}. Wärme geschätzt mit ${fmt(s.wasseranteil)} % der Miner-Leistung; Öl mit ${fmt(s.oel_kwh_liter, 1)} kWh/l und ${fmt(s.kesselwirkungsgrad)} % Kesselwirkungsgrad; Bitcoin-Ertrag aus Energie, Effizienz und Netzwerk-Schwierigkeit ohne Transaktionsgebühren.</p>
+<p class="small">Erstellt am ${new Date().toLocaleString("de-DE")} mit Antminer Heizung v${PANEL_VERSION}. Wärme geschätzt mit ${fmt(s.wasseranteil)} % der Miner-Leistung; Öl mit ${fmt(s.oel_kwh_liter, 1)} kWh/l und ${fmt(s.kesselwirkungsgrad)} % Kesselwirkungsgrad; Bitcoin-Ertrag aus Energie, Effizienz und Netzwerk-Schwierigkeit ohne Transaktionsgebühren.</p>
 <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
     const w = window.open("", "_blank");
     if (w) {
@@ -2322,7 +2879,7 @@ ${row(`Gleiche Wärme mit Öl (${fmt(s.oelpreis, 2)} €/l)`, `${fmt(b.oelL, 1)}
       const blob = new Blob([html], { type: "text/html" });
       const a2 = document.createElement("a");
       a2.href = URL.createObjectURL(blob);
-      a2.download = `S21-Bericht-${y}-${String(m + 1).padStart(2, "0")}.html`;
+      a2.download = `Antminer-Heizung-Bericht-${y}-${String(m + 1).padStart(2, "0")}.html`;
       a2.click();
     }
   }
@@ -2445,7 +3002,7 @@ const TEMPLATE = `
 <div class="topbar">
   <ha-menu-button></ha-menu-button>
   <div class="title">
-    <div class="h1">S21 Heizung</div>
+    <div class="h1">Antminer Heizung</div>
     <div class="sub" data-k="status">–</div>
   </div>
   <button class="edit-btn" data-k="kiosk-btn" title="Wandansicht">⛶</button>
@@ -2457,6 +3014,7 @@ const TEMPLATE = `
   <button data-view="anlage">🏠 Anlage</button>
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
+  <button data-view="labor">🧪 Miner-Labor</button>
   <button data-view="settings">⚙️ Einstellungen</button>
 </nav>
 
@@ -2487,7 +3045,7 @@ const TEMPLATE = `
         <!-- Miner -->
         <g id="miner-box">
           <rect x="40" y="140" width="200" height="150" rx="18" class="box"/>
-          <text x="60" y="170" class="lbl">ANTMINER S21 · Braiins</text>
+          <text x="60" y="170" class="lbl" data-k="s-mlbl">ANTMINER</text>
           <text x="60" y="212" class="lbl-huge" data-k="s-leistung">–</text>
           <text x="60" y="240" class="lbl" data-k="s-hash">–</text>
           <g class="fan" transform="translate(205,258)"><circle r="16" class="fan-ring"/><path d="M0,-12 L4,0 L0,12 L-4,0Z M-12,0 L0,4 L12,0 L0,-4Z" class="fan-blade"/></g>
@@ -2596,6 +3154,18 @@ const TEMPLATE = `
     <div class="heat-stat"><span>Reicht bis</span><b data-k="w-reicht">–</b><small data-k="w-reicht-src"></small></div>
   </section>
 
+  <section class="card gewinn">
+    <div class="card-head"><h3>Gewinn pro Stunde</h3><span class="dim small" data-k="gw-kurs"></span></div>
+    <div class="gw-stats">
+      <div class="gw-stat"><span>Mining-Ertrag</span><b data-k="gw-ertrag">–</b><small data-k="gw-ertrag-src"></small></div>
+      <div class="gw-stat"><span>Nach Netzstrom</span><b data-k="gw-gewinn">–</b><small data-k="gw-gewinn-src"></small></div>
+      <div class="gw-stat"><span>Heute Ertrag</span><b data-k="gw-heute-e">–</b><small>seit 0 Uhr</small></div>
+      <div class="gw-stat"><span>Heute nach Netzstrom</span><b data-k="gw-heute-g">–</b><small>PV-Überschuss zählt kostenlos</small></div>
+    </div>
+    <div class="gw-chart" data-k="gw-chart"></div>
+    <div class="gw-legend"><span><i class="e"></i>Ertrag</span><span><i class="g"></i>nach Netzstrom</span><span class="dim">je Stunde · letzte 24 h</span></div>
+  </section>
+
   <div class="grid two">
     <section class="card">
       <div class="card-head">
@@ -2689,7 +3259,7 @@ const TEMPLATE = `
         <!-- Miner -->
         <g id="a-miner" class="dev">
           <rect x="40" y="260" width="170" height="160" rx="18" class="box"/>
-          <text x="58" y="288" class="lbl">⛏️ S21</text>
+          <text x="58" y="288" class="lbl">⛏️ Miner</text>
           <text x="58" y="332" class="lbl-huge" data-k="a-m-w">–</text>
           <text x="58" y="360" class="lbl dim" data-k="a-m-sub"></text>
           <text x="58" y="392" class="lbl dim" data-k="a-m-mode"></text>
@@ -2764,6 +3334,10 @@ const TEMPLATE = `
       <h3>Temperaturen Heizsystem · 24 h</h3>
       <div class="chart" data-k="a-chart"><svg class="chart-svg" viewBox="0 0 1200 260"></svg><div class="legend"></div><div class="tip"></div></div>
     </section>
+    <section class="card">
+      <h3>Gelernte Abkühlung des Puffers</h3>
+      <div data-k="lern"></div>
+    </section>
   </div>
 
   <!-- ===================== MINING ===================== -->
@@ -2773,6 +3347,11 @@ const TEMPLATE = `
       <div class="tabs" data-k="m-range"><button data-mrange="7d">7 Tage</button><button data-mrange="30d">30 Tage</button></div>
     </div>
     <div class="kpis" data-k="m-kpis"></div>
+    <section class="card" data-k="m-all-card" hidden>
+      <h3>Alle Miner</h3>
+      <div class="table-wrap"><table class="btable" data-k="m-all"></table></div>
+      <p class="dim small">Die Regelung verteilt die Gesamtleistung: so wenige Miner wie nötig, alle gleich stark. Diagramme und Hashboards unten zeigen Miner 1.</p>
+    </section>
     <div class="grid two">
       <section class="card"><h3>Hashrate</h3><div class="chart" data-k="m-chart-hash"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
       <section class="card"><h3>Effizienz</h3><div class="chart" data-k="m-chart-eff"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
@@ -2782,7 +3361,7 @@ const TEMPLATE = `
       <section class="card"><h3>Temperaturen Hashboards</h3><div class="chart" data-k="m-chart-temp"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
     </div>
     <section class="card">
-      <h3>Effizienzkurve · Sweet Spot</h3>
+      <div class="card-head"><h3>Effizienzkurve · Sweet Spot</h3><button class="ghost small" data-k="et-open">⏱ Effizienztest …</button></div>
       <div class="scatter" data-k="m-scatter"></div>
       <div class="prog-line" data-k="m-sweet"></div>
     </section>
@@ -2840,6 +3419,45 @@ const TEMPLATE = `
   </div>
 
   <!-- ===================== EINSTELLUNGEN ===================== -->
+  <div class="view" data-view="labor">
+    <div class="grid two">
+      <section class="card">
+        <div class="card-head"><h3>Profil</h3><span class="badge" data-k="lb-prof-badge">–</span></div>
+        <div class="seg-group four" data-k="lb-prof">
+          <button class="seg" data-prof="Eco"><span>🌱</span>Eco</button>
+          <button class="seg" data-prof="Normal"><span>⚖️</span>Normal</button>
+          <button class="seg" data-prof="Turbo"><span>🚀</span>Turbo</button>
+          <button class="seg" data-prof="Auto"><span>🤖</span>Auto</button>
+        </div>
+        <p class="dim small" data-k="lb-prof-txt"></p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Wächter</h3><span class="badge" data-k="lb-wa-badge">–</span></div>
+        <div data-k="lb-wa"></div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h3>Effizienztest · Sweet Spot</h3><span class="badge" data-k="lb-et-badge">–</span><button class="primary small" data-k="lb-et-open">⏱ Test öffnen</button></div>
+      <div data-k="lb-et"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Hashboard-Wärmebild</h3><span class="badge" data-k="lb-hb-badge">–</span></div>
+      <div class="hb-wrap" data-k="lb-hb"></div>
+    </section>
+    <section class="card lotto">
+      <div class="card-head"><h3>Solo-Lotto</h3><span class="dim small" data-k="lb-lo-src"></span></div>
+      <div data-k="lb-lo"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Erfolge</h3><span class="badge" data-k="lb-er-badge">–</span></div>
+      <div class="badges" data-k="lb-er"></div>
+    </section>
+    <div class="grid two">
+      <section class="card"><h3>Rekorde</h3><div data-k="lb-re"></div></section>
+      <section class="card"><h3>Gesamt seit Beginn</h3><div data-k="lb-ge"></div></section>
+    </div>
+  </div>
+
   <div class="view" data-view="settings">
   <section class="card" data-k="settings-card">
     <h3>Einstellungen · Regelung</h3>
@@ -2858,6 +3476,17 @@ const TEMPLATE = `
   </section>
 
   <section class="card">
+    <h3>Sicherung</h3>
+    <p class="dim">Alle Einstellungen, Sensor-Zuordnungen, Grenzwerte und die gelernte Abkühlung als Datei speichern – und nach einer Neuinstallation oder auf einem zweiten System wieder einspielen.</p>
+    <div class="ed-actions static">
+      <button class="primary" data-k="bk-export">Sicherung herunterladen</button>
+      <button class="ghost" data-k="bk-import">Sicherung einspielen …</button>
+      <input type="file" accept="application/json,.json" data-k="bk-file" hidden>
+      <span class="ed-msg" data-k="bk-msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
     <details data-k="ed-details" open>
       <summary data-k="ed-sum"><span>Sensoren zuordnen</span><span class="dim"> · </span><span data-k="ed-count">–</span></summary>
       <p class="dim">Entity-ID eintippen oder aus der Liste wählen. Rechts siehst du sofort den aktuellen Wert. Danach „Speichern“.</p>
@@ -2872,7 +3501,33 @@ const TEMPLATE = `
 
   </div>
 
-  <div class="foot">S21 Heizung v${PANEL_VERSION}</div>
+  <div class="foot">Antminer Heizung v${PANEL_VERSION}</div>
+</div>
+
+<!-- ===================== EFFIZIENZTEST ===================== -->
+<div class="modal" data-k="et-modal" hidden>
+  <div class="modal-box">
+    <div class="card-head"><h3>Effizienztest · Sweet Spot finden</h3><button class="ghost small" data-k="et-close">✕</button></div>
+    <div data-k="et-body">
+      <p class="dim">Der Miner läuft nacheinander verschiedene Leistungsstufen – erst aufwärts, dann abwärts. Jede Stufe schwingt zuerst ein (40 % der Zeit), danach wird alle 30 Sekunden gemessen. Pro Stufe zählt der Median. Effizienz = Leistung ÷ Hashrate (J/TH). Sweet Spot ist die Stufe mit der besten Effizienz; liegen Stufen innerhalb 1 % gleichauf, gewinnt die höhere Leistung.</p>
+      <div class="et-form">
+        <label>Von<span><input type="number" step="50" data-et="test_min_w"> W</span></label>
+        <label>Bis<span><input type="number" step="50" data-et="test_max_w"> W</span></label>
+        <label>Schritt<span><input type="number" step="50" data-et="test_schritt_w"> W</span></label>
+        <label>Je Stufe<span><input type="number" step="1" data-et="test_minuten"> min</span></label>
+        <label>Durchgänge<span><select data-et="test_durchgaenge"><option value="1">nur aufwärts</option><option value="2">auf- und abwärts</option></select></span></label>
+      </div>
+      <div class="et-dauer" data-k="et-dauer"></div>
+      <p class="dim small">Der Puffer muss die Wärme aufnehmen können – am besten im Kühlerbetrieb oder bei kaltem Puffer starten. Notaus, Netzbezug-Grenze und „Puffer voll“ brechen den Test sicher ab. Während des Tests pausiert die Automatik.</p>
+      <div class="ed-actions static">
+        <button class="primary" data-k="et-start">Test starten</button>
+        <button class="ghost" data-k="et-stop">Abbrechen</button>
+        <span class="ed-msg" data-k="et-msg"></span>
+      </div>
+      <div class="et-prog" data-k="et-prog"></div>
+      <div class="et-res" data-k="et-res"></div>
+    </div>
+  </div>
 </div>
 
 <!-- ===================== WANDANSICHT ===================== -->
@@ -3059,6 +3714,78 @@ input[type=range] { width: 100%; accent-color: var(--s21-orange); }
 .heat-stat b.pos { color: var(--s21-ok); }
 .heat-stat b.neg { color: #4a90e2; }
 .heat-stat small { font-size: 12px; color: var(--secondary-text-color); }
+
+/* Effizienztest-Fenster */
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow: auto; }
+.modal[hidden] { display: none; }
+.modal-box { width: min(760px, 100%); background: var(--card-background-color, #fff); color: var(--primary-text-color); border-radius: 20px; padding: 22px 24px; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+.et-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+@media (max-width: 700px) { .et-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.et-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--secondary-text-color); }
+.et-form input, .et-form select { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.et-form span { display: flex; align-items: center; gap: 6px; color: var(--primary-text-color); }
+.et-dauer { margin-bottom: 6px; }
+.et-bar { height: 10px; border-radius: 5px; background: var(--secondary-background-color, #eee); overflow: hidden; margin: 14px 0 8px; }
+.et-bar > div { height: 100%; background: var(--s21-orange); }
+.et-best { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 8px; font-size: 16px; }
+.et-svg { width: 100%; height: auto; display: block; margin: 8px 0; }
+.btable tr.best td { color: var(--s21-ok); font-weight: 700; }
+
+/* Miner-Labor */
+.seg-group.four { grid-template-columns: repeat(4, 1fr); }
+.et-mini { display: flex; gap: 6px; align-items: flex-end; height: 130px; margin: 10px 0; }
+.et-mini > div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
+.et-mini i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; background: rgba(240,138,36,.45); }
+.et-mini > div.best i { background: var(--s21-ok); }
+.et-mini span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; }
+.et-bar { height: 8px; border-radius: 4px; background: var(--secondary-background-color, #eee); overflow: hidden; margin-top: 8px; }
+.et-bar > div { height: 100%; background: var(--s21-orange); }
+.card-head .primary.small { padding: 6px 12px; font-size: 13px; }
+.hb-wrap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 900px) { .hb-wrap { grid-template-columns: 1fr; } }
+.hb-wrap > p { grid-column: 1 / -1; margin: 0; }
+.hb { border: 2px solid var(--divider-color, #e5e5e5); border-radius: 16px; padding: 14px; background: #15171c; color: #e6e6e6; }
+.hb.weak { border-color: var(--s21-warn); box-shadow: 0 0 0 3px rgba(240,160,32,.25); }
+.hb-head { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 14px; }
+.hb-svg { width: 100%; height: auto; display: block; }
+.hb-svg.on .chip { animation: chip var(--speed, 2s) ease-in-out infinite alternate; }
+@keyframes chip { from { opacity: 1; } to { opacity: .55; } }
+.hb-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: #b9b4ac; }
+.lo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 12px; }
+@media (max-width: 1000px) { .lo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lo-grid > div { display: flex; flex-direction: column; gap: 4px; }
+.lo-grid span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.lo-grid b { font-size: 24px; font-weight: 800; }
+.lo-grid small { font-size: 12px; color: var(--secondary-text-color); }
+.lo-grid .prize b { color: var(--s21-orange); }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.bdg { border: 1px solid var(--divider-color, #e5e5e5); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; opacity: .65; }
+.bdg.got { opacity: 1; border-color: rgba(240,138,36,.6); background: linear-gradient(135deg, rgba(240,138,36,.12), transparent); }
+.bdg-ic { font-size: 24px; }
+.bdg-t { font-weight: 700; font-size: 14px; }
+.bdg-s { font-size: 12px; color: var(--secondary-text-color); }
+.bdg .bar { height: 6px; border-radius: 3px; background: var(--secondary-background-color, #eee); overflow: hidden; }
+.bdg .bar > div { height: 100%; background: var(--s21-orange); }
+
+/* Gewinn pro Stunde */
+.gw-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 14px; }
+@media (max-width: 900px) { .gw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gw-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gw-stat span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.gw-stat b { font-size: 26px; font-weight: 800; white-space: nowrap; }
+.gw-stat b.pos { color: var(--s21-ok); }
+.gw-stat b.neg { color: var(--s21-alarm); }
+.gw-stat small { font-size: 12px; color: var(--secondary-text-color); }
+.gw-svg { width: 100%; height: auto; display: block; }
+.gw-svg .b-e { fill: var(--s21-orange); }
+.gw-svg .b-g { fill: var(--s21-ok); }
+.gw-svg .b-n { fill: var(--s21-alarm); }
+.gw-svg line.zero { stroke: var(--secondary-text-color); stroke-width: 1; opacity: .6; }
+.gw-svg g:hover rect:not([fill]) { opacity: .8; }
+.gw-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin-top: 6px; }
+.gw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.gw-legend i.e { background: var(--s21-orange); }
+.gw-legend i.g { background: var(--s21-ok); }
 
 /* Bilanz */
 .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }

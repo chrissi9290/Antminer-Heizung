@@ -1,14 +1,14 @@
 {
-  "title": "S21 Heizung",
+  "title": "Antminer Heizung",
   "config": {
     "step": {
       "user": {
-        "title": "S21 Heizung",
-        "description": "Legt die Seite „S21 Heizung“ in der Seitenleiste an. Die Sensoren ordnest du danach direkt auf der Seite zu (ganz unten: „Sensoren zuordnen“)."
+        "title": "Antminer Heizung",
+        "description": "Legt die Seite „Antminer Heizung“ in der Seitenleiste an. Die Sensoren ordnest du danach direkt auf der Seite zu (ganz unten: „Sensoren zuordnen“)."
       }
     },
     "abort": {
-      "already_configured": "S21 Heizung ist bereits eingerichtet."
+      "already_configured": "Antminer Heizung ist bereits eingerichtet."
     }
   },
   "services": {

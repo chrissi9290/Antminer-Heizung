@@ -1,4 +1,4 @@
-"""S21 Heizung – eigene Seite in Home Assistant für die Miner-Heizung."""
+"""Antminer Heizung – eigene Seite in Home Assistant für die Miner-Heizung."""
 
 from __future__ import annotations
 
@@ -19,9 +19,11 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 
 from .controller import Controller
 from .const import (
+    BACKUP_TYPE,
     BETRIEBSART_ENTITY_ID,
     DOMAIN,
     GROUPS,
+    MAX_MINER,
     NUMBER_ENTITY,
     NUMBERS,
     OLD_AUTOMATIONS,
@@ -82,20 +84,26 @@ def _entry(hass: HomeAssistant) -> ConfigEntry | None:
     return entries[0] if entries else None
 
 
+def _miner_nr(group: str) -> int:
+    return int(group[5:]) if group.startswith("miner") and group[5:].isdigit() else 1
+
+
 def _roles_meta() -> list[dict[str, Any]]:
     return [
-        {"group": STEP_TITLES[group][0], "key": key, "label": label, "domains": domains}
+        {"group": STEP_TITLES[group][0], "key": key, "label": label, "domains": domains, "miner": _miner_nr(group)}
         for group, roles in GROUPS.items()
         for key, _default, domains, label, _en in roles
     ]
 
 
-def _validate_settings(value: Any) -> dict[str, Any]:
+def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise vol.Invalid("Einstellungen müssen ein Objekt sein")
     out: dict[str, Any] = {}
     for key, val in value.items():
         if key not in SETTINGS:
+            if ignore_unknown:
+                continue
             raise vol.Invalid(f"Unbekannte Einstellung: {key}")
         if key in SETTINGS_TEXT:
             out[key] = cv.string(val).strip() if val is not None else ""
@@ -103,6 +111,8 @@ def _validate_settings(value: Any) -> dict[str, Any]:
             num = vol.Coerce(float)(val)
             if num < 0:
                 raise vol.Invalid(f"{key} darf nicht negativ sein")
+            if key == "miner_anzahl":
+                num = float(max(1, min(MAX_MINER, round(num))))
             out[key] = num
     return out
 
@@ -124,10 +134,13 @@ class Notifier:
     def start(self) -> None:
         self.stop()
         ents = _entities(self.entry)
-        watch = [ents[r] for r in ("status", "kuehlpumpe", "miner_switch") if r in ents]
+        watch = [ents[r] for r in ("status", "kuehlpumpe", *self._miner_roles()) if r in ents]
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_state))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._on_action))
+
+    def _miner_roles(self) -> list[str]:
+        return ["miner_switch", *(f"m{k}_switch" for k in range(2, MAX_MINER + 1))]
 
     @callback
     def stop(self) -> None:
@@ -153,13 +166,14 @@ class Notifier:
         old = event.data.get("old_state")
         if new is None:
             return
-        power = self._num(ents.get("leistung")) or 0
+        ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+        power = ctrl.total_power() if ctrl else (self._num(ents.get("leistung")) or 0)
 
         if entity_id == ents.get("status") and cfg.get("push_notaus"):
             if new.state.startswith("NOTAUS") and not (old and old.state.startswith("NOTAUS")):
                 self._send(
                     "notaus",
-                    "⛔ S21 Notaus",
+                    "⛔ Miner Notaus",
                     new.state,
                     [
                         {"action": "S21_PUMPE_AN", "title": "Pumpe einschalten"},
@@ -170,14 +184,14 @@ class Notifier:
             if new.state in OFF_STATES and power > 200:
                 self._send(
                     "pumpe",
-                    "🚨 S21 Kühlerpumpe nicht erreichbar",
+                    "🚨 Kühlerpumpe nicht erreichbar",
                     f"Der Miner zieht {power:.0f} W, die Kühlerpumpe meldet sich nicht.",
                     [
                         {"action": "S21_MINER_STOP", "title": "Miner stoppen"},
                         {"action": "S21_PUMPE_AN", "title": "Pumpe einschalten"},
                     ],
                 )
-        elif entity_id == ents.get("miner_switch") and cfg.get("push_offline"):
+        elif entity_id in [ents.get(r) for r in self._miner_roles()] and cfg.get("push_offline"):
             if new.state in OFF_STATES:
                 if self._offline_timer:
                     self._offline_timer()
@@ -190,9 +204,13 @@ class Notifier:
     def _check_offline(self, _now: Any) -> None:
         self._offline_timer = None
         ents = _entities(self.entry)
-        state = self.hass.states.get(ents.get("miner_switch", ""))
-        if state and state.state in OFF_STATES:
-            self._send("offline", "⚠️ S21 offline", "Der Miner ist seit 5 Minuten nicht erreichbar.", [])
+        weg = []
+        for n, role in enumerate(self._miner_roles(), start=1):
+            state = self.hass.states.get(ents.get(role, "")) if ents.get(role) else None
+            if state and state.state in OFF_STATES:
+                weg.append(f"Miner {n}")
+        if weg:
+            self._send("offline", "⚠️ Miner offline", f"{', '.join(weg)} seit 5 Minuten nicht erreichbar.", [])
 
     def _send(self, kind: str, title: str, message: str, actions: list[dict], force: bool = False) -> bool:
         service = str(_settings(self.entry).get("notify_dienst") or "").strip()
@@ -254,7 +272,7 @@ def ws_get_config(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Zuordnung, Rollen und Einstellungen an die Seite liefern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "S21 Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
     connection.send_result(
         msg["id"],
@@ -274,7 +292,7 @@ def ws_set_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Zuordnung von der Seite speichern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "S21 Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
     unknown = set(msg["entities"]) - ROLE_KEYS
     if unknown:
@@ -297,7 +315,7 @@ def ws_set_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Preise, Grenzwerte und Push-Einstellungen speichern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "S21 Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
     stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
     options = {**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **msg["settings"]}}
@@ -312,11 +330,11 @@ def ws_test_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """Testnachricht an den eingestellten Dienst."""
     notifier: Notifier | None = hass.data.get(DOMAIN, {}).get("notifier")
     if notifier is None:
-        connection.send_error(msg["id"], "not_configured", "S21 Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
     ok = notifier._send(
         "test",
-        "✅ S21 Heizung",
+        "✅ Antminer Heizung",
         "Testnachricht – Push-Nachrichten funktionieren.",
         [{"action": "S21_PUMPE_AN", "title": "Pumpe einschalten"}],
         force=True,
@@ -327,6 +345,115 @@ def ws_test_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     connection.send_result(msg["id"], {"sent": True})
 
 
+def _stored_roles(entry: ConfigEntry) -> dict[str, str]:
+    return {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or {k: v for k, v in entry.data.items() if k != SETTINGS_KEY}
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/export"})
+@websocket_api.require_admin
+@callback
+def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Alle Einstellungen, Zuordnungen, Grenzwerte und die gelernte Abkühlkurve als Sicherung."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    numbers = {}
+    for key in NUMBERS:
+        st = hass.states.get(NUMBER_ENTITY.format(key))
+        try:
+            numbers[key] = float(st.state) if st else None
+        except (TypeError, ValueError):
+            numbers[key] = None
+    selects = {}
+    for key, default, *_ in GROUPS["steuerung"]:
+        if default.startswith("select."):
+            st = hass.states.get(default)
+            selects[key] = st.state if st and st.state not in OFF_STATES else None
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    connection.send_result(
+        msg["id"],
+        {
+            "typ": BACKUP_TYPE,
+            "version": VERSION,
+            "erstellt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "zuordnung": {k: v for k, v in _stored_roles(entry).items() if k in ROLE_KEYS},
+            "einstellungen": _settings(entry),
+            "grenzwerte": {k: v for k, v in numbers.items() if v is not None},
+            "auswahl": {k: v for k, v in selects.items() if v},
+            "abkuehlung": ctrl.lern.daten() if ctrl else {},
+        },
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import", vol.Required("data"): dict})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Sicherung einspielen. Unbekannte Schlüssel werden übersprungen."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    data = msg["data"]
+    if data.get("typ") != BACKUP_TYPE:
+        connection.send_error(msg["id"], "invalid_backup", "Das ist keine Sicherung der Antminer Heizung")
+        return
+    try:
+        roles: dict[str, str] = {}
+        for key, value in (data.get("zuordnung") or {}).items():
+            if key in ROLE_KEYS:
+                roles[key] = cv.entity_id(value) if value else ""
+        settings = _validate_settings(data.get("einstellungen") or {}, ignore_unknown=True)
+    except vol.Invalid as err:
+        connection.send_error(msg["id"], "invalid_backup", f"Sicherung fehlerhaft: {err}")
+        return
+    options = {**_stored_roles(entry), **roles, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **settings}}
+    hass.config_entries.async_update_entry(entry, options=options)
+    gesetzt = 0
+    for key, value in (data.get("grenzwerte") or {}).items():
+        if key not in NUMBERS:
+            continue
+        try:
+            v = min(max(float(value), NUMBERS[key][2]), NUMBERS[key][3])
+        except (TypeError, ValueError):
+            continue
+        await hass.services.async_call("number", "set_value", {"entity_id": NUMBER_ENTITY.format(key), "value": v}, blocking=True)
+        gesetzt += 1
+    for key, default, *_ in GROUPS["steuerung"]:
+        option = (data.get("auswahl") or {}).get(key)
+        st = hass.states.get(default) if default.startswith("select.") else None
+        if option and st and option in (st.attributes.get("options") or []):
+            await hass.services.async_call("select", "select_option", {"entity_id": default, "option": option}, blocking=True)
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl and isinstance(data.get("abkuehlung"), dict):
+        ctrl.set_kurve(data["abkuehlung"])
+    connection.send_result(
+        msg["id"],
+        {"zuordnungen": len(roles), "einstellungen": len(settings), "grenzwerte": gesetzt, "entities": _entities(entry), "settings": _settings(entry)},
+    )
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/test", vol.Required("aktion"): vol.In(["start", "stop"])})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Effizienztest starten oder abbrechen."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    if msg["aktion"] == "start":
+        err = await ctrl.test_start()
+        if err:
+            connection.send_error(msg["id"], "test_refused", err)
+            return
+    else:
+        ctrl.test_stop()
+    ctrl.publish()
+    connection.send_result(msg["id"], {"ok": True})
+
+
 # ---------------------------------------------------------------- Einrichtung
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Seite, Schnittstelle und Push-Nachrichten einrichten."""
@@ -335,7 +462,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 
@@ -355,6 +482,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store["notifier"] = notifier
 
     controller = Controller(hass, lambda: _entities(entry), lambda: _settings(entry), notifier)
+    await controller.async_load()
     store["controller"] = controller
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -364,7 +492,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         state = hass.states.get(old)
         if state and state.state == "on":
             await hass.services.async_call("automation", "turn_off", {"entity_id": old, "stop_actions": True}, blocking=True)
-            _LOGGER.info("S21 Heizung: alte Paket-Automation %s abgeschaltet", old)
+            _LOGGER.info("Antminer Heizung: alte Paket-Automation %s abgeschaltet", old)
 
     controller.start()
 

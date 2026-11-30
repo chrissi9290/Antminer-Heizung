@@ -22,7 +22,7 @@ class S21Number(RestoreNumber):
         self.key = key
         self.entity_id = NUMBER_ENTITY.format(key)
         self._attr_unique_id = f"s21_heizung_{key}"
-        self._attr_name = f"S21 Heizung {name}"
+        self._attr_name = f"Antminer Heizung {name}"
         self._attr_native_min_value = lo
         self._attr_native_max_value = hi
         self._attr_native_step = step

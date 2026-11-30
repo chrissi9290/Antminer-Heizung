@@ -1,4 +1,4 @@
-"""Regelung des S21: Hand/Automatik, Pumpen-Ablauf, Notaus, Warmwasser, Vorheizen, Hinweise."""
+"""Regelung der Antminer-Heizung: Hand/Automatik, mehrere Miner, Pumpen-Ablauf, Notaus, Warmwasser, Vorheizen, Ertrag, Lernen."""
 
 from __future__ import annotations
 
@@ -13,7 +13,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import MODUS_OPTIONS, NUMBER_ENTITY, NUMBERS, SIGNAL_UPDATE
+from .const import MAX_MINER, MODUS_OPTIONS, NUMBER_ENTITY, NUMBERS, SIGNAL_UPDATE, STORE_KEY
+from .ertrag import Netzwerk, berechne, hashrate_hs
+from .lernen import Abkuehlung
+from .labor import Labor, auto_profil, profil_watt
 
 _LOGGER = logging.getLogger(__name__)
 OFF = ("unavailable", "unknown")
@@ -73,11 +76,25 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         out["grund"] = "Puffer voll" + (" und Warmwasser warm" if i.get("ww_aktiv") and i.get("ww_moeglich") else "")
         return out
 
+    if i.get("kamin_stop") and i.get("kamin_an") and not kuehler:
+        out["grund"] = "Kamin läuft – Miner pausiert"
+        return out
+
     cap = i["maxw"]
     if not kuehler and not ww and unten is not None and unten > aus - 5:
         cap = i["minw"] + (aus - unten) / 5 * (i["maxw"] - i["minw"])
     pv = i.get("pv")
     pvw = (max(0.0, i.get("miner_w") or 0) + pv - 100) if pv is not None else 0
+    speicher_wartet = False
+    if i.get("speicher_aktiv"):
+        akku = i.get("akku_w")
+        if not i.get("speicher_ok"):
+            pvw, speicher_wartet = 0, True
+        elif akku is not None and (akku < 0 or i.get("speicher_umleiten")):
+            pvw += akku  # Entladen zieht ab, Laden über dem Mindest-SOC darf an den Miner
+    netz_max = i.get("netz_max") or 0
+    if netz_max > 0 and pv is not None:
+        cap = min(cap, max(0.0, i.get("miner_w") or 0) + pv + netz_max)
     vorrang = not kuehler and oben is not None and oben < i["vor_unter"]
     prog = i.get("prognose")
     sonne = i.get("schwelle", 0) > 0 and prog is not None and prog >= i["schwelle"]
@@ -94,9 +111,20 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         z, g = pvw, f"PV-Überschuss, Vorrang ausgesetzt (Prognose {prog:.0f} kWh)"
     else:
         z, g = pvw, "PV-Überschuss"
+    sweet = i.get("sweet_w") or 0
+    effizient = False
+    if i.get("effizienz") and sweet > 0 and z > pvw:
+        z2 = max(pvw, min(z, max(sweet, i["minw"])))
+        effizient = z2 < z
+        z = z2
     z = min(z, cap)
     if z < i["minw"]:
-        if vorrang and sonne and modus == "PV + Wärmevorrang":
+        if speicher_wartet:
+            soc = i.get("soc")
+            out["grund"] = "Hausspeicher lädt zuerst" + (f" ({soc:.0f} %)" if soc is not None else "")
+        elif netz_max > 0 and cap < i["minw"]:
+            out["grund"] = "Netzbezug-Grenze erreicht"
+        elif vorrang and sonne and modus == "PV + Wärmevorrang":
             out["grund"] = f"Warte auf Sonne (Prognose {prog:.0f} kWh)"
         else:
             out["grund"] = "Zu wenig PV" + (" (Kühlerbetrieb)" if kuehler else "")
@@ -109,8 +137,23 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         extra.append("Puffer fast voll")
     if i.get("vorheizen") and not kuehler:
         extra.append("Vorheizen")
+    if effizient:
+        extra.append("Sweet Spot")
+    if netz_max > 0 and z >= cap - 1 and cap < i["maxw"]:
+        extra.append("Netzgrenze")
     out["grund"] = g + (f" ({', '.join(extra)})" if extra else "")
     return out
+
+
+def plan(total: float, anzahl: int, minw: float, maxw: float) -> list[int]:
+    """Gesamtleistung auf die Miner verteilen: so wenige wie nötig, alle gleich stark, in 100-W-Schritten."""
+    if anzahl < 1 or total < minw:
+        return [0] * max(anzahl, 0)
+    k = min(anzahl, max(1, int(-(-total // maxw))))  # aufrunden
+    while k > 1 and total / k < minw:
+        k -= 1
+    per = int(min(maxw, max(minw, total / k)) // 100 * 100)
+    return [per] * k + [0] * (anzahl - k)
 
 
 # --------------------------------------------------------------------------- Regler
@@ -147,6 +190,17 @@ class Controller:
         self._last_suggest_check = 0.0
         self._pv_high_since: float | None = None
         self._last_suggest: dict[str, float] = {}
+        self.netzwerk = Netzwerk(hass)
+        self.ertrag: dict[str, Any] = {}
+        self.lern = Abkuehlung()
+        self.reicht: dict[str, Any] = {}
+        self._store: Any = None
+        self.speicher_ok = True
+        self._netz_over_since: float | None = None
+        self.test: Any = None
+        self.labor = Labor(self)
+        self._labor_saved = 0.0
+        self.test_ergebnis: dict[str, Any] = {}
 
     # ---------------------------------------------------------------- Lesen
     def ent(self, role: str) -> str | None:
@@ -174,8 +228,101 @@ class Controller:
     def kuehler(self) -> bool:
         return self.s("betriebsart") == "Kühler"
 
+    def attr(self, role: str, name: str) -> Any:
+        eid = self.ent(role)
+        st = self.hass.states.get(eid) if eid else None
+        return st.attributes.get(name) if st else None
+
+    def on_or_pos(self, role: str) -> bool:
+        st = self.s(role)
+        v = _num(st)
+        if v is not None:
+            return v > 0
+        return st in ("on", "open", "heat", "true")
+
+    def kamin_an(self) -> bool:
+        if not self.ent("kamin_pumpe") and not self.ent("kamin_temp") and not self.ent("kamin_heiss"):
+            return False
+        kt, kh, kk = self.f("kamin_temp"), self.f("kamin_heiss"), self.f("kamin_kalt")
+        if self.ent("kamin_pumpe") and self.on_or_pos("kamin_pumpe"):
+            return True
+        if kt is not None and kt >= float(self.cfg("kamin_an_temp") or 45):
+            return True
+        return kh is not None and kk is not None and kh > kk + 3 and kh > 40
+
+    def akku_w(self) -> float | None:
+        v = self.f("speicher_leistung")
+        if v is None:
+            return None
+        unit = (self.attr("speicher_leistung", "unit_of_measurement") or "W").lower()
+        if unit == "kw":
+            v *= 1000
+        return -v if self.cfg("speicher_vorzeichen") else v
+
+    def update_speicher(self) -> None:
+        soc = self.f("speicher_soc")
+        lo = float(self.cfg("speicher_min_soc") or 80)
+        if soc is None:
+            self.speicher_ok = True
+        elif soc >= lo:
+            self.speicher_ok = True
+        elif soc < lo - float(self.cfg("speicher_hyst") or 5):
+            self.speicher_ok = False
+
+    # ---------------------------------------------------------------- Miner
+    def miners(self) -> list[dict[str, str]]:
+        """Alle eingerichteten Miner: Rollen für Schalter, Leistungsziel, Leistung, Hashrate, Wasser."""
+        try:
+            n = int(float(self.cfg("miner_anzahl") or 1))
+        except (TypeError, ValueError):
+            n = 1
+        n = max(1, min(MAX_MINER, n))
+        out = [{"nr": "1", "switch": "miner_switch", "limit": "power_limit", "leistung": "leistung", "hashrate": "hashrate"}]
+        for k in range(2, n + 1):
+            if self.ent(f"m{k}_switch"):
+                out.append({"nr": str(k), "switch": f"m{k}_switch", "limit": f"m{k}_power_limit", "leistung": f"m{k}_leistung", "hashrate": f"m{k}_hashrate", "wasser": f"m{k}_wasser"})
+        return out
+
+    def miner_power(self, m: dict[str, str]) -> float:
+        v = self.f(m["leistung"]) if self.ent(m["leistung"]) else None
+        if v is not None:
+            return max(0.0, v)
+        return (self.f(m["limit"]) or 0.0) if self.s(m["switch"]) == "on" else 0.0
+
+    def total_power(self) -> float:
+        return sum(self.miner_power(m) for m in self.miners())
+
     def running(self) -> bool:
-        return self.s("miner_switch") == "on" or (self.f("leistung") or 0) > 200
+        return any(self.s(m["switch"]) == "on" for m in self.miners()) or self.total_power() > 200
+
+    def water_temps(self) -> list[float | None]:
+        """Pflicht-Fühler im Kühlkreis plus optionale Fühler weiterer Miner."""
+        w = [self.f("wasser1"), self.f("wasser2")]
+        w += [self.f(m["wasser"]) for m in self.miners() if m.get("wasser") and self.ent(m["wasser"])]
+        return w
+
+    def plan(self, total: float) -> list[int]:
+        return plan(total, len(self.miners()), self.nv("min_watt"), self.nv("max_watt"))
+
+    async def apply_plan(self, total: float, stagger: bool = False) -> None:
+        """Leistungsziele setzen und Miner ein-/ausschalten. Beim Start nacheinander mit Abstand."""
+        started = False
+        for m, w in zip(self.miners(), self.plan(total)):
+            if w > 0:
+                cur = self.f(m["limit"])
+                if self.ent(m["limit"]) and (cur is None or abs(cur - w) >= 100 or self.s(m["switch"]) != "on"):
+                    await self.call("number", "set_value", self.ent(m["limit"]), value=w)
+                if self.s(m["switch"]) != "on":
+                    if stagger and started:
+                        await asyncio.sleep(float(self.cfg("miner_abstand_s") or 0))
+                    await self.switch(m["switch"], True)
+                    started = True
+            elif self.s(m["switch"]) == "on":
+                await self.switch(m["switch"], False)
+
+    async def all_miners_off(self) -> None:
+        for m in self.miners():
+            await self.switch(m["switch"], False)
 
     # ---------------------------------------------------------------- Lebenszyklus
     @callback
@@ -184,6 +331,7 @@ class Controller:
         self.phase = "laeuft" if self.running() else "aus"
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, TICK))
         watch = [self.ent(r) for r in ("wasser1", "wasser2", "kuehlpumpe", "ww_temp") if self.ent(r)]
+        watch += [self.ent(m["wasser"]) for m in self.miners() if m.get("wasser") and self.ent(m["wasser"])]
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_safety_change))
         self.next_auto = 0
@@ -208,12 +356,21 @@ class Controller:
     async def _tick(self, _now: Any) -> None:
         try:
             await self.safety()
+            await self.netz_guard()
             if self.mode() == "Automatik" and not self.busy() and time.monotonic() >= self.next_auto:
                 await self.auto()
             await self.weather()
             await self.suggest()
+            await self.netzwerk.aktualisieren()
+            self.calc_ertrag()
+            self.learn()
+            await self.labor.tick()
+            if self.labor.geaendert and time.monotonic() - self._labor_saved > 300:
+                self.labor.geaendert = False
+                self._labor_saved = time.monotonic()
+                self.save()
         except Exception:  # noqa: BLE001 – Regelung darf nie stehenbleiben
-            _LOGGER.exception("S21 Heizung: Fehler in der Regelung")
+            _LOGGER.exception("Antminer Heizung: Fehler in der Regelung")
         self.publish()
 
     def busy(self) -> bool:
@@ -226,7 +383,7 @@ class Controller:
         try:
             await self.hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=True)
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("S21 Heizung: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
+            _LOGGER.warning("Antminer Heizung: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
 
     async def switch(self, role: str, on: bool) -> None:
         eid = self.ent(role)
@@ -263,10 +420,8 @@ class Controller:
             if self.s("kuehlpumpe") != "on":
                 await self.trip("Kühlerpumpe startet nicht")
                 return
-            if self.ent("power_limit"):
-                await self.call("number", "set_value", self.ent("power_limit"), value=watt)
-            await self.switch("miner_switch", True)
             self.phase = "laeuft"
+            await self.apply_plan(watt, stagger=True)
         except asyncio.CancelledError:
             raise
         finally:
@@ -275,7 +430,7 @@ class Controller:
     async def sequence_stop(self) -> None:
         """Miner aus, Pumpen nachlaufen lassen, dann aus."""
         try:
-            await self.switch("miner_switch", False)
+            await self.all_miners_off()
             self.phase = "nachlauf"
             self.ziel = 0
             self.publish()
@@ -292,19 +447,17 @@ class Controller:
             self.publish()
 
     async def set_power(self, watt: int) -> None:
-        cur = self.f("power_limit")
-        if self.ent("power_limit") and (cur is None or abs(cur - watt) >= 100):
-            await self.call("number", "set_value", self.ent("power_limit"), value=watt)
+        await self.apply_plan(watt)
         self.ziel = watt
 
     # ---------------------------------------------------------------- Handbetrieb
     async def hand_start(self, watt: int | None = None) -> str | None:
         """Start per Knopf. Gibt einen Grund zurück, wenn der Start abgelehnt wird."""
-        w = [self.f("wasser1"), self.f("wasser2")]
+        w = self.water_temps()
         if any(x is not None and x >= self.nv("wasser_max") - 2 for x in w):
             return "Wasser zu heiß – Start gesperrt"
         self.notaus = None
-        watt = int(watt or self.nv("hand_watt"))
+        watt = int(watt or self.hand_watt())
         self.status = f"Hand: Start mit {watt} W ({dt_util.now().strftime('%H:%M')})"
         if self.running() and self.phase == "laeuft":
             await self.set_power(watt)
@@ -314,14 +467,53 @@ class Controller:
         return None
 
     async def hand_stop(self) -> None:
+        if self.test_laeuft():
+            self.test.abbrechen("Miner gestoppt")
         self.status = f"Hand: gestoppt ({dt_util.now().strftime('%H:%M')})"
         self.run(self.sequence_stop())
         self.publish()
 
     async def hand_power_changed(self) -> None:
         if self.mode() == "Hand" and self.phase == "laeuft":
-            await self.set_power(int(self.nv("hand_watt")))
+            await self.set_power(self.hand_watt())
             self.publish()
+
+    # ---------------------------------------------------------------- Profile
+    def profil(self) -> str:
+        p = self.s("profil")
+        return p if p in ("Eco", "Normal", "Turbo", "Auto") else "Normal"
+
+    def profil_aktiv(self) -> str:
+        p = self.profil()
+        if p == "Auto":
+            return auto_profil(self.f("puffer_oben"), self.nv("vorrang_unter"), self.f("pv"), self.kuehler(), dt_util.now().hour)
+        return p
+
+    def _profil_w(self) -> tuple[float, float]:
+        return profil_watt(self.profil_aktiv(), self.nv("min_watt"), self.nv("max_watt"), float(self.cfg("eco_w") or 0), float(self.cfg("sweet_spot_w") or 0))
+
+    def profil_max(self) -> float:
+        return self._profil_w()[0]
+
+    def profil_vorrang(self) -> float:
+        p = self.profil_aktiv()
+        n = len(self.miners())
+        if p == "Turbo":
+            return self.nv("max_watt") * n
+        return min(self.nv("vorrang_watt"), self.profil_max() * n)
+
+    def hand_watt(self) -> int:
+        per = self._profil_w()[1]
+        return int(per * len(self.miners())) if per else int(self.nv("hand_watt"))
+
+    async def profil_changed(self) -> None:
+        self.next_auto = 0
+        if self.mode() == "Hand" and self.phase == "laeuft":
+            await self.set_power(self.hand_watt())
+            self.status = f"Hand: Profil {self.profil()} – {self.hand_watt()} W ({dt_util.now().strftime('%H:%M')})"
+        elif self.mode() == "Automatik":
+            await self.auto()
+        self.publish()
 
     async def mode_changed(self) -> None:
         self.next_auto = 0
@@ -334,8 +526,10 @@ class Controller:
         """Notaus: Miner sofort aus, Kühlerpumpe an."""
         if self._task and not self._task.done() and asyncio.current_task() is not self._task:
             self._task.cancel()
+        if self.test_laeuft():
+            self.test.abbrechen(f"Notaus: {reason}")
         first = self.notaus != reason or self.phase != "notaus"
-        await self.switch("miner_switch", False)
+        await self.all_miners_off()
         await self.switch("kuehlpumpe", True)
         self.phase = "notaus"
         self.ziel = 0
@@ -343,7 +537,7 @@ class Controller:
             self.notaus = reason
             self.notaus_at = time.monotonic()
             self.status = f"NOTAUS – {reason} ({dt_util.now().strftime('%H:%M')})"
-            _LOGGER.warning("S21 Heizung: Notaus – %s", reason)
+            _LOGGER.warning("Antminer Heizung: Notaus – %s", reason)
         self.publish()
 
     async def safety(self) -> None:
@@ -351,7 +545,7 @@ class Controller:
         wmax = self.nv("wasser_max")
         w = [self.f("wasser1"), self.f("wasser2")]
         running = self.running()
-        hot = [x for x in w if x is not None and x >= wmax]
+        hot = [x for x in self.water_temps() if x is not None and x >= wmax]
         if hot:
             await self.trip(f"Wasser {max(hot):.1f} °C über Notaus-Grenze".replace(".", ","))
             return
@@ -390,15 +584,15 @@ class Controller:
             "oben": self.f("puffer_oben"),
             "unten": self.f("puffer_unten"),
             "w1": self.f("wasser1"),
-            "w2": self.f("wasser2"),
+            "w2": self._w2(),
             "pv": self.f("pv"),
-            "miner_w": self.f("leistung"),
+            "miner_w": self.total_power(),
             "minw": self.nv("min_watt"),
-            "maxw": self.nv("max_watt"),
+            "maxw": self.profil_max() * len(self.miners()),
             "aus": self.nv("puffer_aus"),
             "ein": self.nv("puffer_ein"),
             "vor_unter": self.nv("vorrang_unter"),
-            "vor_w": self.nv("vorrang_watt"),
+            "vor_w": self.profil_vorrang(),
             "wmax": self.nv("wasser_max"),
             "schwelle": self.nv("prognose_schwelle"),
             "prognose": self.f("pv_prognose_rest"),
@@ -411,12 +605,28 @@ class Controller:
             "ww_hyst": float(cfg.get("ww_hyst") or 5),
             "vorheizen": self.vorheizen,
             "vorheiz_plus": float(cfg.get("vorheiz_plus") or 0),
+            "speicher_aktiv": bool(cfg.get("speicher_prio")) and bool(self.ent("speicher_soc")),
+            "speicher_ok": self.speicher_ok,
+            "speicher_umleiten": bool(cfg.get("speicher_umleiten")),
+            "soc": self.f("speicher_soc"),
+            "akku_w": self.akku_w(),
+            "netz_max": float(cfg.get("netz_max_w") or 0),
+            "kamin_stop": bool(cfg.get("kamin_stoppt_miner")) and bool(cfg.get("kamin_aktiv")),
+            "kamin_an": self.kamin_an(),
+            "sweet_w": float(cfg.get("sweet_spot_w") or 0),
+            "effizienz": bool(cfg.get("effizienz_aktiv")) and self.profil_aktiv() != "Turbo",
         }
+
+    def _w2(self) -> float | None:
+        w2 = self.f("wasser2")
+        extra = [x for x in self.water_temps()[2:] if x is not None]
+        return max([w2, *extra]) if w2 is not None and extra else w2
 
     async def auto(self) -> None:
         self.next_auto = time.monotonic() + 60 * float(self.cfg("regel_intervall_min") or 10)
-        if self.notaus:
+        if self.notaus or self.test_laeuft():
             return
+        self.update_speicher()
         d = decide(self.inputs(), self.heizbedarf, self.ww)
         self.heizbedarf = d["heizbedarf"]
         if d["ww"] != self.ww or (self.ent("ww_ventil") and (self.s("ww_ventil") == "on") != d["ww"]):
@@ -515,6 +725,120 @@ class Controller:
         if self.notifier._send(f"haehne_{kind}", title, msg, actions, force=True):
             self._last_suggest[kind] = now
 
+    # ---------------------------------------------------------------- Netzbezug-Grenze (sofort)
+    async def netz_guard(self) -> None:
+        grenze = float(self.cfg("netz_max_w") or 0)
+        pv = self.f("pv")
+        if grenze <= 0 or pv is None or self.phase != "laeuft" or self.busy() or not self.running():
+            self._netz_over_since = None
+            return
+        bezug = -pv
+        if bezug <= grenze + 150:
+            self._netz_over_since = None
+            return
+        now = time.monotonic()
+        self._netz_over_since = self._netz_over_since or now
+        if now - self._netz_over_since < 20:
+            return
+        self._netz_over_since = None
+        neu = int((self.total_power() - (bezug - grenze) - 100) // 100 * 100)
+        zeit = dt_util.now().strftime("%H:%M")
+        if neu < self.nv("min_watt"):
+            self.status = f"Netzbezug {bezug:.0f} W über Grenze – Miner gestoppt ({zeit})"
+            if self.test_laeuft():
+                self.test.abbrechen("Netzbezug-Grenze erreicht")
+            self.run(self.sequence_stop())
+        else:
+            self.status = f"{neu} W – Netzbezug-Grenze ({zeit})"
+            await self.set_power(neu)
+        self.publish()
+
+    # ---------------------------------------------------------------- Effizienztest
+    def test_laeuft(self) -> bool:
+        return bool(self.test and self.test.laeuft)
+
+    async def test_start(self) -> str | None:
+        from .effizienztest import Effizienztest
+
+        if self.test_laeuft():
+            return "Der Test läuft bereits"
+        if self.notaus:
+            return "Notaus aktiv – erst Ursache beheben"
+        unten = self.f("puffer_unten")
+        if not self.kuehler() and unten is not None and unten >= self.nv("puffer_aus") - 3:
+            return "Puffer ist fast voll – Test im Kühlerbetrieb oder später starten"
+        self.test = Effizienztest(self)
+        self.test.laeuft = True
+        self.test.start = time.monotonic()
+        self.hass.async_create_task(self.test.run())
+        return None
+
+    def test_stop(self) -> None:
+        if self.test_laeuft():
+            self.test.abbrechen("Von Hand abgebrochen")
+
+    # ---------------------------------------------------------------- Ertrag
+    def calc_ertrag(self) -> None:
+        hs = sum(hashrate_hs(self.f(m["hashrate"]), self.attr(m["hashrate"], "unit_of_measurement")) for m in self.miners())
+        self.ertrag = berechne(
+            hs,
+            self.total_power(),
+            self.f("pv"),
+            self.netzwerk.daten,
+            float(self.cfg("strompreis") or 0),
+            float(self.cfg("pool_gebuehr") or 0),
+            self.f("btc_kurs"),
+        )
+
+    # ---------------------------------------------------------------- Abkühlung lernen
+    def aussen(self) -> float | None:
+        eid = self.ent("aussentemp")
+        if eid and eid.startswith("weather."):
+            return _num(self.attr("aussentemp", "temperature"))
+        return self.f("aussentemp")
+
+    def zufuhr(self) -> bool:
+        """Bekommt der Puffer gerade Wärme (Miner, Kamin, Ölbrenner)?"""
+        if self.running() and not self.kuehler():
+            return True
+        if self.cfg("kamin_aktiv") and self.kamin_an():
+            return True
+        if self.cfg("oel_aktiv"):
+            ow = self.f("oel_leistung")
+            grenze = (float(self.cfg("oel_watt_an") or 180) + float(self.cfg("oel_watt_aus") or 10)) / 2
+            if self.s("oel_brenner") == "on" or (ow is not None and ow > grenze):
+                return True
+        return False
+
+    def learn(self) -> None:
+        o, u = self.f("puffer_oben"), self.f("puffer_unten")
+        mittel = (o + u) / 2 if o is not None and u is not None else None
+        aussen = self.aussen()
+        self.lern.messen(time.monotonic(), mittel, aussen, self.zufuhr())
+        if self.lern.geaendert:
+            self.lern.geaendert = False
+            self.save()
+        h, n = self.lern.reicht_h(mittel, float(self.cfg("puffer_min_nutz") or 35), aussen)
+        r, _ = self.lern.rate(aussen)
+        self.reicht = {"reicht_h": round(h, 2) if h is not None else None, "rate": round(r, 2) if r is not None else None, "messungen": n, "aussen": aussen}
+
+    async def async_load(self) -> None:
+        from homeassistant.helpers.storage import Store
+
+        self._store = Store(self.hass, 1, STORE_KEY)
+        data = await self._store.async_load() or {}
+        self.lern = Abkuehlung(data.get("kurve"))
+        self.test_ergebnis = data.get("effizienztest") or {}
+        self.labor = Labor(self, data.get("labor"))
+
+    def save(self) -> None:
+        if self._store:
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten()}, 10)
+
+    def set_kurve(self, kurve: dict[str, Any] | None) -> None:
+        self.lern = Abkuehlung(kurve)
+        self.save()
+
     # ---------------------------------------------------------------- Ausgabe
     @callback
     def publish(self) -> None:
@@ -533,4 +857,21 @@ class Controller:
             "vorheizen_grund": self.vorheiz_grund,
             "notaus": self.notaus,
             "naechste_pruefung_s": left,
+            "miner": [
+                {"nr": m["nr"], "an": self.s(m["switch"]) == "on", "leistung": round(self.miner_power(m)), "ziel": self.f(m["limit"])}
+                for m in self.miners()
+            ],
+            "miner_leistung": round(self.total_power()),
+            "reicht_h": self.reicht.get("reicht_h"),
+            "abkuehlung_k_h": self.reicht.get("rate"),
+            "abkuehlung_messungen": self.reicht.get("messungen", 0),
+            "abkuehlung_aussen": self.reicht.get("aussen"),
+            "abkuehlung_kurve": self.lern.daten(),
+            "profil": self.profil(),
+            "profil_aktiv": self.profil_aktiv(),
+            "profil_max_w": round(self.profil_max()),
+            "labor": self.labor.status(),
+            "kamin_an": self.kamin_an(),
+            "hausspeicher_ok": self.speicher_ok,
+            "effizienztest": self.test.status() if self.test else self.test_ergebnis,
         }

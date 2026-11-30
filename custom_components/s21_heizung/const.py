@@ -1,11 +1,11 @@
-"""Konstanten für die S21-Heizung-Integration."""
+"""Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.0.0"
+VERSION = "1.3.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
-PANEL_TITLE = "S21 Heizung"
+PANEL_TITLE = "Antminer Heizung"
 PANEL_ICON = "mdi:fire-circle"
 STATIC_URL = "/s21_heizung_static"
 
@@ -27,10 +27,10 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
     "heizung": [
         ("puffer1_oben", "", ["sensor"], "Puffer 1 oben (optional)", "Buffer 1 top (optional)"),
         ("puffer1_unten", "", ["sensor"], "Puffer 1 unten (optional)", "Buffer 1 bottom (optional)"),
-        ("kamin_temp", "", ["sensor"], "Kamin Kesseltemperatur", "Stove boiler temperature"),
+        ("kamin_temp", "", ["sensor"], "Kamin Kesseltemperatur (z. B. Resol VBus über ESPHome)", "Stove boiler temperature"),
         ("kamin_heiss", "", ["sensor"], "Kamin Wasser heiß (zum Puffer)", "Stove hot water (to buffer)"),
         ("kamin_kalt", "", ["sensor"], "Kamin Wasser kalt (vom Puffer)", "Stove cold water (from buffer)"),
-        ("kamin_pumpe", "", ANY_ONOFF, "Kamin Pumpe / Relais", "Stove pump / relay"),
+        ("kamin_pumpe", "", ANY_ONOFF, "Kamin Pumpe / Relais (an/aus oder Drehzahl % vom Resol)", "Stove pump / relay"),
         ("kamin_waerme", "", ["sensor"], "Kamin Wärmemenge gesamt (kWh, optional)", "Stove heat quantity (kWh, optional)"),
         ("oel_vorlauf", "", ["sensor"], "Ölheizung: Puffer → Ölheizung", "Oil: buffer → boiler"),
         ("oel_ruecklauf", "", ["sensor"], "Ölheizung: Heizkörper → Puffer", "Oil: radiators → buffer"),
@@ -44,9 +44,10 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("pv_prognose_rest", "sensor.energy_production_today_remaining", ["sensor"], "PV-Prognose heute noch (kWh)", "PV forecast remaining today (kWh)"),
         ("pv_prognose_morgen", "sensor.energy_production_tomorrow", ["sensor"], "PV-Prognose morgen (kWh)", "PV forecast tomorrow (kWh)"),
         ("speicher_soc", "", ["sensor"], "Hausspeicher Ladestand (%, optional)", "Home battery SOC (%, optional)"),
+        ("speicher_leistung", "", ["sensor"], "Hausspeicher Leistung (W, optional – Laden positiv)", "Home battery power (W, charge positive)"),
     ],
     "miner": [
-        ("miner_switch", "switch.s21_active", ["switch"], "Miner an/aus", "Miner on/off"),
+        ("miner_switch", "switch.s21_active", ["switch"], "Miner 1 an/aus", "Miner on/off"),
         ("power_limit", "number.s21_power_limit", ["number"], "Leistungsziel (Power Limit)", "Power limit"),
         ("hashrate", "sensor.s21_hashrate", ["sensor"], "Hashrate", "Hashrate"),
         ("expected_hashrate", "sensor.s21_expected_hashrate", ["sensor"], "Soll-Hashrate", "Expected hashrate"),
@@ -58,6 +59,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("accepted", "sensor.s21_pool_accepted_shares", ["sensor"], "Shares angenommen", "Accepted shares"),
         ("rejected", "sensor.s21_pool_rejected_shares", ["sensor"], "Shares abgelehnt", "Rejected shares"),
         ("uptime", "sensor.s21_uptime", ["sensor"], "Laufzeit", "Uptime"),
+        ("btc_kurs", "", ["sensor"], "Bitcoin-Kurs in € (optional, sonst live von mempool.space)", "Bitcoin price EUR (optional)"),
     ],
     "boards": [
         *[
@@ -73,6 +75,19 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ],
         *[(f"fan{n}", f"sensor.s21_fan_{n - 1}_rpm", ["sensor"], f"Lüfter {n}", f"Fan {n}") for n in (1, 2, 3, 4)],
     ],
+    **{
+        f"miner{k}": [
+            (f"m{k}_switch", "", ["switch"], f"Miner {k} an/aus", f"Miner {k} on/off"),
+            (f"m{k}_power_limit", "", ["number"], f"Miner {k} Leistungsziel (Power Limit)", f"Miner {k} power limit"),
+            (f"m{k}_leistung", "", ["sensor"], f"Miner {k} Leistung gemessen (optional)", f"Miner {k} power"),
+            (f"m{k}_hashrate", "", ["sensor"], f"Miner {k} Hashrate", f"Miner {k} hashrate"),
+            (f"m{k}_avg_temp", "", ["sensor"], f"Miner {k} Ø Temperatur", f"Miner {k} avg temperature"),
+            (f"m{k}_efficiency", "", ["sensor"], f"Miner {k} Effizienz", f"Miner {k} efficiency"),
+            (f"m{k}_chips", "", ["sensor"], f"Miner {k} aktive Chips", f"Miner {k} active chips"),
+            (f"m{k}_wasser", "", ["sensor"], f"Miner {k} Wassertemperatur (optional, für Notaus)", f"Miner {k} water temp"),
+        ]
+        for k in (2, 3, 4)
+    },
     "warmwasser": [
         ("ww_temp", "", ["sensor"], "Warmwasser Temperatur", "Hot water temperature"),
         ("ww_ventil", "", ["switch", "input_boolean"], "Warmwasser Ladeventil / -pumpe (Miner → Warmwasser)", "Hot water charging valve/pump"),
@@ -85,6 +100,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("steuerung", "select.s21_heizung_steuerung", ["select"], "Hand / Automatik (von der Integration)", "Manual / automatic"),
         ("modus", "select.s21_heizung_modus", ["select", "input_select"], "Modus (von der Integration)", "Mode"),
         ("betriebsart", "select.s21_heizung_betriebsart", ["select", "input_select"], "Betriebsart Puffer/Kühler (von der Integration)", "Operating mode"),
+        ("profil", "select.s21_heizung_profil", ["select"], "Profil Eco/Normal/Turbo/Auto (von der Integration)", "Profile"),
         ("status", "sensor.s21_heizung_status", ["sensor", "input_text"], "Status (von der Integration)", "Status"),
         ("heizbedarf", "binary_sensor.s21_heizung_heizbedarf", ["binary_sensor"], "Heizbedarf (von der Integration)", "Heat demand"),
     ],
@@ -96,9 +112,12 @@ STEP_TITLES = {
     "anlage": ("Miner-Kreis & Puffer 2", "Miner loop & buffer 2"),
     "heizung": ("Heizsystem (Kamin, Öl, Heizkreis)", "Heating system"),
     "prognose": ("PV-Prognose & Speicher", "PV forecast & battery"),
-    "miner": ("Miner (hass-miner)", "Miner (hass-miner)"),
-    "boards": ("Hashboards & Lüfter (hass-miner)", "Hashboards & fans"),
-    "steuerung": ("Steuerung (Paket s21_heizung.yaml)", "Control (package)"),
+    "miner": ("Miner 1 (hass-miner)", "Miner 1 (hass-miner)"),
+    "miner2": ("Miner 2", "Miner 2"),
+    "miner3": ("Miner 3", "Miner 3"),
+    "miner4": ("Miner 4", "Miner 4"),
+    "boards": ("Miner 1: Hashboards & Lüfter (hass-miner)", "Hashboards & fans"),
+    "steuerung": ("Steuerung (von der Integration)", "Control"),
 }
 
 # Einstellungen (auf der Seite änderbar). Zahlen, außer den Schlüsseln in SETTINGS_TEXT.
@@ -137,6 +156,37 @@ SETTINGS: dict[str, float | str] = {
     "invest_display": 20.0,
     "invest_sonstiges": 0.0,
     "inbetriebnahme": 0.0,  # Unix-Sekunden, 0 = ab erstem Messwert
+    # Miner
+    "miner_anzahl": 1.0,  # 1–4 Miner im selben Kühlkreis
+    "miner_abstand_s": 10.0,  # s zwischen dem Start mehrerer Miner
+    "pool_gebuehr": 2.0,  # % Pool-Gebühr
+    # Hausspeicher
+    "speicher_prio": 0.0,  # Hausspeicher zuerst laden
+    "speicher_min_soc": 80.0,  # % – darunter kein Miner aus PV
+    "speicher_hyst": 5.0,  # % Hysterese
+    "speicher_umleiten": 1.0,  # Ladeleistung über Mindest-SOC darf an den Miner
+    "speicher_vorzeichen": 0.0,  # 1 = Sensor meldet Laden negativ
+    # Netzbezug
+    "netz_max_w": 0.0,  # W – höchster Netzbezug des Hauses, 0 = aus
+    # Kamin
+    "kamin_stoppt_miner": 0.0,  # Miner aus, solange der Kamin läuft (Automatik)
+    "kamin_an_temp": 45.0,  # °C Kesseltemperatur, ab der der Kamin als „an“ gilt
+    # Sweet Spot / Effizienztest
+    "sweet_spot_w": 0.0,  # W, 0 = noch nicht ermittelt
+    "effizienz_aktiv": 0.0,  # Netzstrom-Anteil auf den Sweet Spot begrenzen
+    "test_min_w": 1000.0,
+    "test_max_w": 3000.0,
+    "test_schritt_w": 250.0,
+    "test_minuten": 18.0,  # je Stufe (davon 40 % Einschwingen)
+    "test_durchgaenge": 2.0,  # 1 = nur aufwärts, 2 = auf- und abwärts
+    # Miner-Labor
+    "eco_w": 0.0,  # W je Miner im Eco-Profil, 0 = Sweet Spot bzw. Mitte
+    "wache_aktiv": 1.0,  # Wächter: Strom ohne Hashrate erkennen
+    "wache_min": 10.0,  # min bis zum Eingreifen
+    "wache_neustart": 0.0,  # 1 = automatisch neu starten
+    "miner_ips": "",  # IP-Adressen der Miner (Komma-getrennt) für miner.reboot
+    "push_board": 1.0,  # Push, wenn ein Hashboard schwächelt
+    "push_erfolge": 1.0,  # Push bei neuen Erfolgen
     # Regelung und Ablauf
     "regel_intervall_min": 10.0,  # Minuten zwischen Leistungsänderungen (Automatik)
     "pumpe2_mit": 1.0,  # 2. Umwälzpumpe mit dem Miner starten
@@ -163,7 +213,7 @@ SETTINGS: dict[str, float | str] = {
     "push_pumpe": 1.0,
     "push_offline": 1.0,
 }
-SETTINGS_TEXT = {"notify_dienst"}
+SETTINGS_TEXT = {"notify_dienst", "miner_ips"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
@@ -176,13 +226,13 @@ STEUERUNG_OPTIONS = ["Automatik", "Hand"]
 MODUS_OPTIONS = ["Nur PV-Überschuss", "PV + Wärmevorrang", "Nur Wärme"]
 # Zahlen-Entitäten: Schlüssel -> (Name, Vorgabe, min, max, Schritt, Einheit, alter Paket-Helfer)
 NUMBERS = {
-    "min_watt": ("Mindestleistung", 1000, 500, 3500, 100, "W", "input_number.s21_min_watt"),
-    "max_watt": ("Maximalleistung", 3000, 500, 3500, 100, "W", "input_number.s21_max_watt"),
-    "hand_watt": ("Leistung im Handbetrieb", 2500, 500, 3500, 100, "W", None),
+    "min_watt": ("Mindestleistung je Miner", 1000, 500, 3500, 100, "W", "input_number.s21_min_watt"),
+    "max_watt": ("Maximalleistung je Miner", 3000, 500, 3500, 100, "W", "input_number.s21_max_watt"),
+    "hand_watt": ("Leistung im Handbetrieb (gesamt)", 2500, 500, 14000, 100, "W", None),
     "puffer_aus": ("Aus bei Puffer unten", 58, 30, 75, 1, "°C", "input_number.s21_puffer_aus"),
     "puffer_ein": ("Wieder ein bei Puffer unten", 50, 20, 70, 1, "°C", "input_number.s21_puffer_ein"),
     "vorrang_unter": ("Wärmevorrang unter (Puffer oben)", 45, 20, 70, 1, "°C", "input_number.s21_vorrang_unter"),
-    "vorrang_watt": ("Leistung bei Wärmevorrang", 2000, 500, 3500, 100, "W", "input_number.s21_vorrang_watt"),
+    "vorrang_watt": ("Leistung bei Wärmevorrang (gesamt)", 2000, 500, 14000, 100, "W", "input_number.s21_vorrang_watt"),
     "wasser_max": ("Notaus Wassertemperatur", 68, 40, 80, 1, "°C", "input_number.s21_wasser_max"),
     "prognose_schwelle": ("Wärmevorrang aussetzen ab PV-Prognose", 10, 0, 40, 1, "kWh", "input_number.s21_prognose_schwelle"),
     "ww_soll": ("Warmwasser Soll", 50, 30, 70, 1, "°C", None),
@@ -194,3 +244,13 @@ STEUERUNG_ENTITY_ID = "select.s21_heizung_steuerung"
 MODUS_ENTITY_ID = "select.s21_heizung_modus"
 SIGNAL_UPDATE = "s21_heizung_update"
 OLD_AUTOMATIONS = ["automation.s21_regelung", "automation.s21_sicherheit", "automation.s21_kuhlerpumpe", "automation.s21_kuehlerpumpe"]
+
+MINER_LEISTUNG_ENTITY_ID = "sensor.s21_heizung_miner_leistung"
+ERTRAG_ENTITY_ID = "sensor.s21_heizung_ertrag"
+GEWINN_ENTITY_ID = "sensor.s21_heizung_gewinn"
+STORE_KEY = "s21_heizung.lernen"
+BACKUP_TYPE = "antminer_heizung_sicherung"
+MAX_MINER = 4
+PROFIL_ENTITY_ID = "select.s21_heizung_profil"
+WAERME_ENTITY_ID = "sensor.s21_heizung_waerme"
+

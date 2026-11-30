@@ -1,9 +1,9 @@
-# 🔥 S21 Heizung – Heizen mit dem Antminer S21 in Home Assistant
+# 🔥 Antminer Heizung – Heizen mit Bitcoin-Minern in Home Assistant
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 [![Prüfen](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml/badge.svg)](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml)
 
-Eine Home-Assistant-Integration, die einen **wassergekühlten Antminer S21** (Braiins OS) zur **Heizung** macht. Sie läuft mit Pufferspeicher, PV-Überschuss, Kamin, Ölheizung und Warmwasser. Dazu gehört eine eigene Vollbild-Seite in der Seitenleiste. Alle Sensoren, Grenzwerte und Abläufe stellst du **direkt auf der Seite** ein, ohne YAML.
+Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hydro, S19 Hydro – alles, was [hass-miner](https://github.com/Schnitzel/hass-miner) steuern kann) zur **Heizung** macht – mit einem Miner oder bis zu vier im selben Kühlkreis. Sie läuft mit Pufferspeicher, PV-Überschuss, Kamin, Ölheizung und Warmwasser. Dazu gehört eine eigene Vollbild-Seite in der Seitenleiste. Alle Sensoren, Grenzwerte und Abläufe stellst du **direkt auf der Seite** ein, ohne YAML.
 
 ![Übersicht](docs/uebersicht.png)
 
@@ -26,6 +26,16 @@ Eine Home-Assistant-Integration, die einen **wassergekühlten Antminer S21** (Br
 - **Vorheizen nach Wetterbericht:** Bei einer kalten Nacht oder wenig Sonne am nächsten Tag darf der Puffer tagsüber höher geladen werden.
 - **Warmwasser-Vorrang:** Erst wird der Warmwasserspeicher bis zur Solltemperatur geladen, dann der Puffer.
 - **Betriebsart Puffer / Kühler** für von Hand umgestellte Hähne. Im Kühlerbetrieb läuft der Miner nur mit PV.
+- **Hausspeicher zuerst:** Der Miner startet erst ab einem einstellbaren Ladestand des Hausakkus und zieht ihn nie leer.
+- **Netzbezug-Grenze:** Das Haus bezieht nie mehr als eingestellt – der Miner regelt innerhalb von Sekunden herunter.
+- **Kamin hat Vorrang:** Auf Wunsch pausiert der Miner, solange der Kamin läuft. Erkennung über Pumpe, Drehzahl (z. B. Resol VBus über ESPHome) oder Kesseltemperatur.
+- **Effizienztest:** Über 5–6 Stunden fährt der Miner Leistungsstufen auf- und abwärts ab und findet den Sweet Spot (beste J/TH). Auf Wunsch wird Netzstrom nur bis zum Sweet Spot genutzt.
+- **Bis zu vier Miner:** Die Regelung verteilt die Gesamtleistung – so wenige Miner wie nötig, alle gleich stark – und startet sie nacheinander mit einstellbarem Abstand.
+
+### Ertrag und Lernen
+- **Gewinn pro Stunde:** Bitcoin-Ertrag aus der **gemessenen Hashrate**, live mit Kurs, Schwierigkeit und Blockbelohnung inklusive Gebühren (mempool.space), abzüglich Pool-Gebühr. Daneben der Gewinn **nach Netzstrom**: Nur Strom, den der Miner aus dem Netz zieht, kostet Geld – PV-Überschuss zählt kostenlos. Als Balkendiagramm für jede Stunde der letzten 24 h.
+- **„Reicht bis“ lernt mit:** Die Integration misst, wie schnell dein Puffer ohne Wärmezufuhr abkühlt – getrennt nach Außentemperatur – und rechnet damit, wann er leer ist.
+- **Sicherung:** Alle Einstellungen, Zuordnungen, Grenzwerte und die gelernte Kurve als Datei herunterladen und wieder einspielen.
 
 ### Sicherheit
 Die Sicherheitsprüfungen laufen immer, auch im Handbetrieb:
@@ -39,7 +49,7 @@ Die Sicherheitsprüfungen laufen immer, auch im Handbetrieb:
 |---|---|
 | **🔥 Übersicht:** Schema mit PV, Miner, Puffer, Warmwasser und Notkühler, Leistungsring, Hand/Automatik, Bilanz mit Kalender, PV-Prognose, Miner-Gesundheit, Zeitleiste, „Puffer reicht bis …“ | ![](docs/hand.png) |
 | **🏠 Anlage:** Kamin, Miner, zwei Puffer, Warmwasser, Ölheizung oder Umwälzpumpe, Dreiwegeventil, Wärmepreis je kWh, Ölverbrauch über die Stromaufnahme | ![](docs/anlage.png) |
-| **⛏️ Mining:** Hashrate, Effizienz, Temperaturen über 7 oder 30 Tage, Effizienzkurve mit Sweet Spot, Hashboards, Lüfter | ![](docs/mining.png) |
+| **⛏️ Mining:** alle Miner im Überblick, Hashrate, Effizienz, Temperaturen über 7 oder 30 Tage, Effizienzkurve mit Sweet Spot, Hashboards, Lüfter | ![](docs/mining.png) |
 | **📊 Auswertung:** Amortisation, Monate, Heizperioden, Monatsbericht als PDF | ![](docs/auswertung.png) |
 | **⚙️ Einstellungen:** alle Grenzwerte, Pumpen-Ablauf, Preise, Push-Nachrichten, Sensor-Zuordnung | ![](docs/einstellungen.png) |
 | **⛶ Wandansicht** für ein Tablet | ![](docs/wandansicht.png) |
@@ -52,7 +62,7 @@ Hell und dunkel, Handy und Tablet: ![](docs/dunkel.png)
 
 - Home Assistant **2024.12** oder neuer
 - [HACS](https://hacs.xyz)
-- [hass-miner](https://github.com/Schnitzel/hass-miner), eingerichtet für den S21 (Braiins OS oder VNish)
+- [hass-miner](https://github.com/Schnitzel/hass-miner), eingerichtet für deine(n) Miner (Braiins OS, VNish oder Stock-Firmware)
 - Schaltbare Kühlerpumpe (z. B. Shelly) und Temperaturfühler am Wasserkreis des Miners
 - Optional:
   - Netz- oder PV-Sensor für den Überschuss
@@ -69,10 +79,10 @@ Hell und dunkel, Handy und Tablet: ![](docs/dunkel.png)
 
 1. **HACS → ⋮ → Benutzerdefinierte Repositories**
    URL `https://github.com/chrissi9290/Antminer-Heizung`, Typ **Integration** → Hinzufügen
-2. **S21 Heizung** suchen → **Herunterladen**
+2. **Antminer Heizung** suchen → **Herunterladen**
 3. **Home Assistant neu starten**
-4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „S21 Heizung“**
-5. In der Seitenleiste erscheint **S21 Heizung**.
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Antminer Heizung“**
+5. In der Seitenleiste erscheint **Antminer Heizung**.
 
 ## Einrichtung Schritt für Schritt
 
@@ -109,6 +119,10 @@ Ab Version 1.0 steckt die Regelung in der Integration.
 | `number.s21_heizung_*` | Grenzwerte (Leistung, Puffer, Notaus, Warmwasser …) |
 | `sensor.s21_heizung_status` | Was die Regelung gerade tut (Attribute: Phase, Ziel, Grund …) |
 | `sensor.s21_heizung_pv_ueberschuss` | PV-Überschuss, positiv |
+| `sensor.s21_heizung_miner_leistung` | Leistung aller Miner zusammen |
+| `sensor.s21_heizung_ertrag` | Bitcoin-Ertrag in €/h |
+| `sensor.s21_heizung_gewinn` | Gewinn in €/h nach Netzstrom |
+| `sensor.s21_heizung_waerme` | Wärme vom Miner ins Wasser in kWh – im Energie-Dashboard als Gerät eintragbar |
 | `binary_sensor.s21_heizung_heizbedarf` | Heizbedarf des Puffers |
 | Dienst `s21_heizung.start` / `s21_heizung.stop` | Start/Stopp mit Pumpen-Ablauf (Handbetrieb) |
 
@@ -117,10 +131,13 @@ Damit lässt sich die Heizung auch in eigenen Automationen, Dashboards oder per 
 ## Wie gerechnet wird
 
 - **Wärme:** Sie wird geschätzt aus der Miner-Leistung mal Anteil ins Wasser (Standard 90 %). Mit einem Durchflusssensor wird sie gemessen.
-- **Puffer netto / reicht bis:** aus dem Temperaturverlauf, mit 1,163 Wh pro Liter und Kelvin
+- **Puffer netto:** aus dem Temperaturverlauf, mit 1,163 Wh pro Liter und Kelvin
+- **Reicht bis:** aus der gelernten Abkühlrate (K/h) für die aktuelle Außentemperatur; solange noch nichts gelernt ist, aus dem Verlauf der letzten 30 Minuten
 - **Bilanz:** aus den Langzeit-Statistiken von Home Assistant. Der Netzanteil zählt nur, wenn Strom bezogen wird. Strom aus dem Hausspeicher zählt als PV.
 - **Öl:** Die Brennerlaufzeit kommt aus der Stromaufnahme. Liter = Laufzeit × Düsendurchsatz.
-- **Bitcoin-Ertrag:** geschätzt aus Energie, Effizienz und Netzwerk-Schwierigkeit (3,125 BTC pro Block, ohne Gebühren). Kurs und Schwierigkeit kommen von mempool.space.
+- **Ertrag pro Stunde:** Hashrate × 3600 / (Schwierigkeit × 2³²) × mittlere Blockbelohnung der letzten 144 Blöcke × (1 − Pool-Gebühr) × Kurs. Ein eigener Kurs-Sensor kann eingetragen werden.
+- **Gewinn nach Netzstrom:** Ertrag − Netzanteil des Miners × Strompreis. Der Netzanteil ist der Teil der Miner-Leistung, der nicht vom PV-Überschuss gedeckt ist.
+- **Bilanz-Bitcoin-Ertrag** (Monate, Auswertung): geschätzt aus Energie und Effizienz, auch für Zeiträume vor Version 1.1.
 
 ## Sicherheit
 
@@ -133,7 +150,7 @@ Ein wassergekühlter Miner braucht zusätzlich:
 
 Die Software-Notabschaltung hängt davon ab, dass Home Assistant, WLAN und die Shellys laufen.
 
-Hinweis für Deutschland: Steuerbare Verbraucher über 4,2 kW fallen unter § 14a EnWG. Der S21 lässt sich hier auf 3,5 kW begrenzen.
+Hinweis für Deutschland: Steuerbare Verbraucher über 4,2 kW fallen unter § 14a EnWG. Ein S21 lässt sich auf 3,5 kW begrenzen; bei mehreren Minern begrenzt du die Gesamtleistung über „Maximalleistung je Miner“.
 
 ## Haftungsausschluss
 
@@ -142,3 +159,35 @@ Nutzung auf eigene Gefahr. Keine Gewähr für Schäden an Hardware, Anlage oder 
 ## Lizenz
 
 [MIT](LICENSE)
+
+## Miner-Labor (eigener Reiter)
+
+- **Profile Eco / Normal / Turbo / Auto:** Eco begrenzt auf den Sweet Spot, Turbo erlaubt volle Leistung, Auto wählt selbst (Turbo bei kaltem Puffer und viel PV, Eco nachts und im Kühlerbetrieb). Auch als `select.s21_heizung_profil` für Automationen.
+- **Wächter:** Zieht ein Miner Strom, liefert aber keine Hashrate, kommt eine Push-Nachricht. Auf Wunsch startet die Integration ihn neu – erst über den Schalter, danach per `miner.reboot` (IP in den Einstellungen), höchstens 3× in 24 Stunden.
+- **Hashboard-Wärmebild:** alle drei Boards mit Temperatur, Hashrate, Frequenz, Spannung und aktiven Chips; ein schwächelndes Board wird markiert und per Push gemeldet.
+- **Solo-Lotto:** dein Anteil am Bitcoin-Netz, Chance auf einen eigenen Block pro Tag und Jahr, Hauptgewinn in €. Den Pool stellst du in der Weboberfläche des Miners um – hass-miner bietet dafür keinen Befehl.
+- **Erfolge und Rekorde:** Meilensteine (Sats, kWh Wärme, Betriebsstunden, Tage ohne Ölbrenner, Ertrag) mit Push, dazu Rekorde wie höchste Hashrate, bester Tag und längste Laufzeit.
+
+## Kostenlos
+
+Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Datenübertragung an Dritte (außer den Bitcoin-Kursdaten von mempool.space).
+
+## Änderungen
+
+**1.3.0**
+- Neuer Reiter „Miner-Labor“: Profile Eco/Normal/Turbo/Auto, Wächter mit automatischem Neustart, Hashboard-Wärmebild mit Warnung, Solo-Lotto, Erfolge und Rekorde
+
+**1.2.0**
+- Hausspeicher zuerst laden (mit Mindest-Ladestand und optionaler Speicher-Leistung)
+- Netzbezug-Grenze mit sofortiger Leistungsreduzierung
+- Miner pausiert, wenn der Kamin läuft (wählbar); Resol-VBus-Werte direkt nutzbar
+- Effizienztest mit eigenem Fenster und Sweet-Spot-Regelung
+- Wärmezähler in kWh fürs Energie-Dashboard
+- Alles kostenlos, keine Premium-Sperren
+
+**1.1.0**
+- Neuer Name: Antminer Heizung – für alle wassergekühlten Antminer. Interne Kennung und Entitäten bleiben gleich, ein Update ist ohne Neueinrichtung möglich.
+- Bis zu vier Miner in einem Kühlkreis
+- Gewinn pro Stunde mit Live-Bitcoin-Daten, brutto und nach Netzstrom
+- Lernende Abkühlkurve für „Reicht bis“
+- Sicherung herunterladen und einspielen
