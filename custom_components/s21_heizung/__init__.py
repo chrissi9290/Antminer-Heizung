@@ -528,6 +528,18 @@ async def _braiins_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
         live[nr] = {"client": client, "coord": coord}
     hass.data[DOMAIN]["braiins"] = live
 
+    # Neue Rollen (aus Updates) für schon verbundene Miner nachtragen – eigene Zuordnungen bleiben
+    stored = {k: v for k, v in entry.options.items() if k not in (SETTINGS_KEY, BRAIINS_KEY)}
+    neu = {}
+    for nr, conn in live.items():
+        boards = len((conn["coord"].data or {}).get("boards") or []) or 3
+        for k, v in braiins_rollen(nr, boards).items():
+            if stored.get(k) != v and _darf_ueberschreiben(stored.get(k)):
+                neu[k] = v
+    if neu and stored:
+        hass.config_entries.async_update_entry(entry, options={**entry.options, **neu})
+        _LOGGER.info("Antminer Heizung: %d Miner-Werte automatisch zugeordnet", len(neu))
+
 
 def _reload_later(hass: HomeAssistant, entry: ConfigEntry) -> None:
     hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))

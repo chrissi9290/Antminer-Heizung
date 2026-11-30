@@ -109,7 +109,21 @@ def auswerten(d: Any) -> dict[str, Any]:
         )
     boards.sort(key=lambda x: (x["slot"] is None, x["slot"] or 0))
     fans = [_num(getattr(f, "speed", None)) for f in list(getattr(d, "fans", None) or [])]
+    pools = []
+    for p in list(getattr(d, "pools", None) or []):
+        pools.append(
+            {
+                "url": str(_attr(p, "url", "pool_url") or ""),
+                "user": str(_attr(p, "user", "worker") or ""),
+                "aktiv": bool(_attr(p, "active", "is_active")),
+                "alive": bool(getattr(p, "alive", True)),
+                "accepted": _num(_attr(p, "accepted", "accepted_shares")),
+                "rejected": _num(_attr(p, "rejected", "rejected_shares")),
+            }
+        )
+    chips_total = _num(getattr(d, "total_chips", None))
     eff = _num(_attr(d, "efficiency_fract", "efficiency"))
+    temp_avg = _num(_attr(d, "temperature_avg", "temperature"))
     watt = _num(getattr(d, "wattage", None))
     hr = ths(getattr(d, "hashrate", None))
     if eff is None and watt and hr:
@@ -126,7 +140,9 @@ def auswerten(d: Any) -> dict[str, Any]:
         "wattage": watt,
         "wattage_limit": _num(getattr(d, "wattage_limit", None)),
         "efficiency": eff,
-        "temperature": _num(_attr(d, "temperature_avg", "temperature")),
+        "temperature": temp_avg,
+        "chips_total": chips_total,
+        "pools": pools,
         "uptime": _num(getattr(d, "uptime", None)),
         "boards": boards,
         "fans": fans,
@@ -260,6 +276,11 @@ def umsetzen(d: dict[str, Any], miner: Any = None) -> dict[str, Any]:
             }
         )
     temps = [x["temp"] for x in boards if x["temp"] is not None]
+    pools = d.get("pools") or []
+    aktiv = next((p for p in pools if p["aktiv"]), pools[0] if pools else None)
+    acc = [p["accepted"] for p in pools if p.get("accepted") is not None]
+    rej = [p["rejected"] for p in pools if p.get("rejected") is not None]
+    chips_b = sum(x["chips"] for x in boards if x["chips"]) or None
     chip = [x["chip_temp"] for x in boards if x["chip_temp"] is not None]
     mining = d.get("is_mining")
     if mining is None:
@@ -273,20 +294,23 @@ def umsetzen(d: dict[str, Any], miner: Any = None) -> dict[str, Any]:
         "leistung": d.get("wattage"),
         "hashrate": d.get("hashrate"),
         "effizienz": d.get("efficiency"),
-        "board_temp": round(sum(temps) / len(temps), 1) if temps else d.get("temperature"),
+        "board_temp": d.get("temperature") if d.get("temperature") is not None else (round(sum(temps) / len(temps), 1) if temps else None),
+        "soll_hashrate": d.get("expected_hashrate"),
+        "shares_ok": sum(acc) if acc else None,
+        "shares_abgelehnt": sum(rej) if rej else None,
         "chip_temp_max": max(chip) if chip else None,
         "einlass": None,
         "auslass": None,
         "boards": boards,
-        "chips": sum(x["chips"] for x in boards if x["chips"]) or None,
+        "chips": chips_b or d.get("chips_total"),
         "leistungsziel": d.get("wattage_limit"),
         "pt_min": None,
         "pt_max": None,
         "tuner": "–",
         "fehler": 0,
         "fehler_liste": [],
-        "pools": [],
-        "pool": None,
+        "pools": [{k: p[k] for k in ("url", "user", "aktiv", "alive")} for p in pools],
+        "pool": aktiv["url"] if aktiv else None,
         "locate": False,
         "modell": modell,
         "hostname": d.get("hostname"),

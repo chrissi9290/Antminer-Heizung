@@ -1,7 +1,7 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -280,6 +280,13 @@ def braiins_rollen(nr: int | str, boards: int = 3) -> dict[str, str]:
             "chips": e("sensor", "chips"),
             "pool": e("sensor", "pool"),
             "uptime": e("sensor", "laufzeit"),
+            "expected_hashrate": e("sensor", "soll_hashrate"),
+            "accepted": e("sensor", "shares_ok"),
+            "rejected": e("sensor", "shares_abgelehnt"),
+            "fan1": e("sensor", "luefter1"),
+            "fan2": e("sensor", "luefter2"),
+            "fan3": e("sensor", "luefter3"),
+            "fan4": e("sensor", "luefter4"),
         }
         for b in range(1, min(3, boards) + 1):
             r[f"board{b}_temp"] = e("sensor", f"board{b}_temp")

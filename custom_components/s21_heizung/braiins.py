@@ -143,6 +143,9 @@ def parse(raw: dict[str, Any]) -> dict[str, Any]:
         "version": f"{version.get('major')}.{version.get('minor')}.{version.get('patch')}" if version.get("major") is not None else _g(details, "bos_version", "current"),
         "uptime_s": _num(details.get("bosminer_uptime_s")) or _num(details.get("system_uptime_s")),
         "lueft": [ _num(f.get("rpm")) for f in cooling.get("fans") or [] if isinstance(f, dict)],
+        "soll_hashrate": round(_num(_g(stats, "miner_stats", "nominal_hashrate", "gigahash_per_second")) / 1000, 2) if _num(_g(stats, "miner_stats", "nominal_hashrate", "gigahash_per_second")) else None,
+        "shares_ok": _num(_g(stats, "pool_stats", "accepted_shares")),
+        "shares_abgelehnt": _num(_g(stats, "pool_stats", "rejected_shares")),
     }
 
 

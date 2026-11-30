@@ -184,6 +184,9 @@ Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne K
 
 ## Änderungen
 
+**1.4.1**
+- Direktverbindung liefert jetzt auch Soll-Hashrate, Pool, angenommene und abgelehnte Shares, Laufzeit, Lüfter, Effizienz, Ø Temperatur und aktive Chips – bereits verbundene Miner werden beim Neustart automatisch nachgetragen
+
 **1.4.0**
 - Miner direkt verbinden – ohne hass-miner: IP eintragen oder im Netzwerk suchen, Zugangsdaten optional, automatische Zuordnung aller Miner-Sensoren, Neustart und Trennen auf der Seite
 

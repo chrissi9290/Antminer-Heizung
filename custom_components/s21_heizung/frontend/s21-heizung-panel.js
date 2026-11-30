@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.4.0";
+const PANEL_VERSION = "1.4.1";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,

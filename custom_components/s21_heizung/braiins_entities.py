@@ -126,7 +126,7 @@ class Wert(_Base, SensorEntity):
         self._get = getter
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = dclass
-        self._attr_state_class = sclass if unit else None
+        self._attr_state_class = sclass if (unit or sclass == SensorStateClass.TOTAL_INCREASING) else None
 
     @property
     def native_value(self) -> Any:
@@ -161,7 +161,12 @@ def sensoren(nr: str, conn: dict[str, Any]) -> list[SensorEntity]:
         Wert(nr, conn, "tuner", "Tuner", lambda d: d.get("tuner"), None, None, "mdi:tune"),
         Wert(nr, conn, "fehler", "Fehler", lambda d: d.get("fehler"), None, None, "mdi:alert"),
         Wert(nr, conn, "laufzeit", "Laufzeit", lambda d: d.get("uptime_s"), "s", SensorDeviceClass.DURATION, "mdi:timer", None),
+        Wert(nr, conn, "soll_hashrate", "Soll-Hashrate", lambda d: d.get("soll_hashrate"), "TH/s", None, "mdi:speedometer-medium"),
+        Wert(nr, conn, "shares_ok", "Shares angenommen", lambda d: d.get("shares_ok"), None, None, "mdi:check-circle", SensorStateClass.TOTAL_INCREASING),
+        Wert(nr, conn, "shares_abgelehnt", "Shares abgelehnt", lambda d: d.get("shares_abgelehnt"), None, None, "mdi:close-circle", SensorStateClass.TOTAL_INCREASING),
     ]
+    for f in range(4):
+        out.append(Wert(nr, conn, f"luefter{f + 1}", f"Lüfter {f + 1}", (lambda i: lambda d: (d.get("lueft") or [None] * 4)[i] if i < len(d.get("lueft") or []) else None)(f), "U/min", None, "mdi:fan"))
     anzahl = max(3, len((conn["coord"].data or {}).get("boards") or []))
     for i in range(min(anzahl, 4)):
         b = i + 1
