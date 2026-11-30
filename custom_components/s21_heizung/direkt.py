@@ -1,0 +1,316 @@
+"""Direktverbindung zum Miner – ohne hass-miner, über die Bibliothek pyasic.
+
+pyasic wird beim ersten Verbinden nachinstalliert (dieselbe Version wie hass-miner),
+damit die Integration auch ohne pyasic startet.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import logging
+import time
+from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
+
+PYASIC_VERSION = "0.78.8"
+POLL_S = 15
+FEHLER_BIS_OFFLINE = 3
+
+
+# --------------------------------------------------------------------------- pyasic laden
+def _import_pyasic() -> Any:
+    try:
+        mod = importlib.import_module("pyasic")
+        if hasattr(mod, "get_miner"):
+            return mod
+    except ImportError:
+        pass
+    return None
+
+
+async def pyasic_laden(hass: Any) -> Any:
+    """pyasic importieren, bei Bedarf installieren. Gibt das Modul zurück oder wirft RuntimeError."""
+    mod = await hass.async_add_executor_job(_import_pyasic)
+    if mod:
+        return mod
+    from homeassistant.util.package import install_package
+
+    _LOGGER.info("Antminer Heizung: installiere pyasic==%s", PYASIC_VERSION)
+    ok = await hass.async_add_executor_job(install_package, f"pyasic=={PYASIC_VERSION}")
+    if not ok:
+        raise RuntimeError(f"pyasic {PYASIC_VERSION} konnte nicht installiert werden")
+    importlib.invalidate_caches()
+    mod = await hass.async_add_executor_job(_import_pyasic)
+    if not mod:
+        raise RuntimeError("pyasic ist installiert, lässt sich aber nicht laden")
+    return mod
+
+
+# --------------------------------------------------------------------------- Werte lesen
+def _num(v: Any) -> float | None:
+    if v is None:
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def ths(h: Any) -> float | None:
+    """Hashrate in TH/s – egal ob pyasic sie als Zahl oder als Objekt mit Einheit liefert."""
+    if h is None:
+        return None
+    for conv in ("into_unit", "into"):
+        fn = getattr(h, conv, None)
+        unit = getattr(h, "unit", None)
+        if fn and unit is not None:
+            th = getattr(type(unit), "TH", None)
+            if th is not None:
+                try:
+                    r = fn(th)
+                    v = _num(getattr(r, "value", r))
+                    if v is not None:
+                        return round(v, 3)
+                except Exception:  # noqa: BLE001
+                    pass
+    v = _num(getattr(h, "value", h))
+    if v is None:
+        return None
+    if v > 1e9:  # Rohwert in H/s
+        v /= 1e12
+    return round(v, 3)
+
+
+def _attr(obj: Any, *names: str) -> Any:
+    for n in names:
+        v = getattr(obj, n, None)
+        if v is not None:
+            return v
+    return None
+
+
+def auswerten(d: Any) -> dict[str, Any]:
+    """pyasic-MinerData in ein einfaches Wörterbuch übersetzen."""
+    boards = []
+    for b in list(getattr(d, "hashboards", None) or []):
+        boards.append(
+            {
+                "slot": _attr(b, "slot", "position"),
+                "temp": _num(_attr(b, "temp", "board_temperature")),
+                "chip_temp": _num(_attr(b, "chip_temp", "outlet_chip_temperature", "inlet_chip_temperature")),
+                "hashrate": ths(getattr(b, "hashrate", None)),
+                "chips": _num(_attr(b, "chips", "working_chips")),
+                "expected_chips": _num(getattr(b, "expected_chips", None)),
+                "freq": _num(getattr(b, "frequency", None)),
+                "volt": _num(getattr(b, "voltage", None)),
+            }
+        )
+    boards.sort(key=lambda x: (x["slot"] is None, x["slot"] or 0))
+    fans = [_num(getattr(f, "speed", None)) for f in list(getattr(d, "fans", None) or [])]
+    eff = _num(_attr(d, "efficiency_fract", "efficiency"))
+    watt = _num(getattr(d, "wattage", None))
+    hr = ths(getattr(d, "hashrate", None))
+    if eff is None and watt and hr:
+        eff = round(watt / hr, 2)
+    return {
+        "hostname": getattr(d, "hostname", None),
+        "mac": getattr(d, "mac", None),
+        "make": str(getattr(d, "make", "") or ""),
+        "model": str(getattr(d, "model", "") or ""),
+        "firmware": str(_attr(d, "fw_ver", "fw_version", "firmware") or ""),
+        "is_mining": getattr(d, "is_mining", None),
+        "hashrate": hr,
+        "expected_hashrate": ths(getattr(d, "expected_hashrate", None)),
+        "wattage": watt,
+        "wattage_limit": _num(getattr(d, "wattage_limit", None)),
+        "efficiency": eff,
+        "temperature": _num(_attr(d, "temperature_avg", "temperature")),
+        "uptime": _num(getattr(d, "uptime", None)),
+        "boards": boards,
+        "fans": fans,
+    }
+
+
+# --------------------------------------------------------------------------- Client
+class PyasicClient:
+    """Miner über pyasic – dieselbe Technik wie hass-miner, für alle gängigen Firmwares.
+
+    Gleiche Schnittstelle wie BraiinsClient, damit Entitäten und Seite beides nutzen können.
+    """
+
+    def __init__(self, hass: Any, ip: str, user: str = "", password: str = "", rpc_pw: str = "") -> None:
+        self.hass = hass
+        self.ip = ip.strip().replace("http://", "").replace("https://", "").rstrip("/")
+        self.user = user
+        self.password = password
+        self.rpc_pw = rpc_pw
+        self.miner: Any = None
+        self._lock = asyncio.Lock()
+
+    async def login(self) -> None:
+        from .braiins import BraiinsError
+
+        try:
+            pa = await pyasic_laden(self.hass)
+        except RuntimeError as err:
+            raise BraiinsError(str(err)) from err
+        try:
+            miner = await asyncio.wait_for(pa.get_miner(self.ip), timeout=30)
+        except Exception as err:  # noqa: BLE001
+            raise BraiinsError(f"Miner unter {self.ip} nicht erreichbar ({err})") from err
+        if miner is None:
+            raise BraiinsError(f"Unter {self.ip} wurde kein Miner gefunden")
+        api = getattr(miner, "rpc", None) or getattr(miner, "api", None)
+        if api is not None and getattr(api, "pwd", None) is not None and self.rpc_pw:
+            api.pwd = self.rpc_pw
+        for iface, user, pw in ((getattr(miner, "web", None), self.user, self.password), (getattr(miner, "ssh", None), self.user, self.password)):
+            if iface is None:
+                continue
+            if user and hasattr(iface, "username"):
+                iface.username = user
+            if pw and hasattr(iface, "pwd"):
+                iface.pwd = pw
+        self.miner = miner
+
+    async def _m(self) -> Any:
+        async with self._lock:
+            if self.miner is None:
+                await self.login()
+        return self.miner
+
+    async def abrufen(self) -> dict[str, Any]:
+        from .braiins import BraiinsError
+
+        m = await self._m()
+        try:
+            try:
+                d = await asyncio.wait_for(m.get_data(), timeout=25)
+            except Exception as err:  # noqa: BLE001 – VNish: ohne config noch einmal
+                if "config" not in str(err).lower():
+                    raise
+                d = await asyncio.wait_for(m.get_data(exclude=["config"]), timeout=25)
+        except Exception as err:  # noqa: BLE001
+            self.miner = None
+            raise BraiinsError(f"Miner {self.ip} antwortet nicht ({err})") from err
+        return umsetzen(auswerten(d), m)
+
+    async def _cmd(self, name: str, *args: Any) -> None:
+        from .braiins import BraiinsError
+
+        m = await self._m()
+        fn = getattr(m, name, None)
+        if fn is None:
+            raise BraiinsError(f"Diese Firmware kann „{name}“ nicht")
+        try:
+            await fn(*args)
+        except Exception as err:  # noqa: BLE001 – manche Firmware antwortet leer, führt aber aus
+            if name in ("stop_mining", "resume_mining"):
+                _LOGGER.warning("Antminer Heizung: %s %s meldet: %s", self.ip, name, err)
+                return
+            raise BraiinsError(f"{name}: {err}") from err
+
+    async def pause(self) -> None:
+        await self._cmd("stop_mining")
+
+    async def fortsetzen(self) -> None:
+        await self._cmd("resume_mining")
+
+    async def start(self) -> None:
+        await self._cmd("resume_mining")
+
+    async def stopp(self) -> None:
+        await self._cmd("stop_mining")
+
+    async def neustart(self) -> None:
+        await self._cmd("restart_backend")
+
+    async def reboot(self) -> None:
+        await self._cmd("reboot")
+
+    async def led(self, an: bool) -> None:
+        await self._cmd("fault_light_on" if an else "fault_light_off")
+
+    async def leistungsziel(self, watt: int) -> None:
+        m = await self._m()
+        if not getattr(m, "supports_set_power_limit", True):
+            from .braiins import BraiinsError
+
+            raise BraiinsError("Diese Firmware erlaubt kein Leistungsziel")
+        await self._cmd("set_power_limit", int(watt))
+
+
+def umsetzen(d: dict[str, Any], miner: Any = None) -> dict[str, Any]:
+    """pyasic-Werte in dasselbe Format wie braiins.parse() bringen."""
+    boards = []
+    for b in d.get("boards") or []:
+        boards.append(
+            {
+                "id": b.get("slot"),
+                "an": True,
+                "hashrate": b.get("hashrate"),
+                "temp": b.get("temp"),
+                "chip_temp": b.get("chip_temp"),
+                "einlass": None,
+                "auslass": None,
+                "chips": b.get("chips"),
+                "freq": b.get("freq"),
+                "volt": b.get("volt"),
+            }
+        )
+    temps = [x["temp"] for x in boards if x["temp"] is not None]
+    chip = [x["chip_temp"] for x in boards if x["chip_temp"] is not None]
+    mining = d.get("is_mining")
+    if mining is None:
+        mining = (d.get("wattage") or 0) > 200 or (d.get("hashrate") or 0) > 1
+    modell = " ".join(x for x in (d.get("make"), d.get("model")) if x) or None
+    return {
+        "online": True,
+        "status_code": 2 if mining else 3,
+        "status": "läuft" if mining else "pausiert",
+        "mining": bool(mining),
+        "leistung": d.get("wattage"),
+        "hashrate": d.get("hashrate"),
+        "effizienz": d.get("efficiency"),
+        "board_temp": round(sum(temps) / len(temps), 1) if temps else d.get("temperature"),
+        "chip_temp_max": max(chip) if chip else None,
+        "einlass": None,
+        "auslass": None,
+        "boards": boards,
+        "chips": sum(x["chips"] for x in boards if x["chips"]) or None,
+        "leistungsziel": d.get("wattage_limit"),
+        "pt_min": None,
+        "pt_max": None,
+        "tuner": "–",
+        "fehler": 0,
+        "fehler_liste": [],
+        "pools": [],
+        "pool": None,
+        "locate": False,
+        "modell": modell,
+        "hostname": d.get("hostname"),
+        "version": d.get("firmware") or None,
+        "uptime_s": d.get("uptime"),
+        "lueft": d.get("fans") or [],
+        "kann_leistung": bool(getattr(miner, "supports_set_power_limit", True)) if miner is not None else True,
+        "kann_aus": bool(getattr(miner, "supports_shutdown", True)) if miner is not None else True,
+    }
+
+
+async def netz_suchen(hass: Any, subnetz: str) -> list[dict[str, Any]]:
+    """Miner im Subnetz finden (z. B. 192.168.1.0/24)."""
+    pa = await pyasic_laden(hass)
+    net_mod = importlib.import_module("pyasic.network")
+    MN = getattr(net_mod, "MinerNetwork")
+    if hasattr(MN, "from_subnet"):
+        net = MN.from_subnet(subnetz)
+    else:
+        net = MN(subnetz)
+    scan = getattr(net, "scan", None) or getattr(net, "scan_network_for_miners")
+    miners = await asyncio.wait_for(scan(), timeout=120)
+    out = []
+    for m in miners or []:
+        out.append({"ip": str(getattr(m, "ip", "")), "modell": " ".join(str(x) for x in (getattr(m, "make", ""), getattr(m, "model", "")) if x)})
+    _ = pa
+    return out

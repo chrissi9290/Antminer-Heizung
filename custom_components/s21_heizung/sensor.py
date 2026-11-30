@@ -38,6 +38,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Antminer Heizung Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
         ]
     )
+    from .braiins_entities import miners, sensoren
+
+    extra = []
+    for nr, conn in miners(hass).items():
+        extra += sensoren(nr, conn)
+    if extra:
+        async_add_entities(extra)
 
 
 class StatusSensor(SensorEntity):

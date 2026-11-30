@@ -3,7 +3,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 [![Prüfen](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml/badge.svg)](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml)
 
-Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hydro, S19 Hydro – alles, was [hass-miner](https://github.com/Schnitzel/hass-miner) steuern kann) zur **Heizung** macht – mit einem Miner oder bis zu vier im selben Kühlkreis. Sie läuft mit Pufferspeicher, PV-Überschuss, Kamin, Ölheizung und Warmwasser. Dazu gehört eine eigene Vollbild-Seite in der Seitenleiste. Alle Sensoren, Grenzwerte und Abläufe stellst du **direkt auf der Seite** ein, ohne YAML.
+Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hydro, S19 Hydro – mit Braiins OS, VNish oder Bitmain-Firmware) zur **Heizung** macht – mit einem Miner oder bis zu vier im selben Kühlkreis. Sie läuft mit Pufferspeicher, PV-Überschuss, Kamin, Ölheizung und Warmwasser. Dazu gehört eine eigene Vollbild-Seite in der Seitenleiste. Alle Sensoren, Grenzwerte und Abläufe stellst du **direkt auf der Seite** ein, ohne YAML.
 
 ![Übersicht](docs/uebersicht.png)
 
@@ -62,7 +62,7 @@ Hell und dunkel, Handy und Tablet: ![](docs/dunkel.png)
 
 - Home Assistant **2024.12** oder neuer
 - [HACS](https://hacs.xyz)
-- [hass-miner](https://github.com/Schnitzel/hass-miner), eingerichtet für deine(n) Miner (Braiins OS, VNish oder Stock-Firmware)
+- ein Miner im selben Netz wie Home Assistant – die Verbindung baut die Seite selbst auf (Einstellungen › Miner verbinden). [hass-miner](https://github.com/Schnitzel/hass-miner) ist nicht mehr nötig, funktioniert aber weiterhin
 - Schaltbare Kühlerpumpe (z. B. Shelly) und Temperaturfühler am Wasserkreis des Miners
 - Optional:
   - Netz- oder PV-Sensor für den Überschuss
@@ -91,7 +91,7 @@ Alles passiert auf der Seite unter **⚙️ Einstellungen**.
 1. **Sensoren zuordnen** (ganz unten). Tipp die Entity-ID ein oder wähl sie aus der Liste. Rechts siehst du sofort den aktuellen Wert: grün heißt passt, rot heißt nicht gefunden.
    - **Miner-Kreis & Puffer:** Puffer oben und unten, Wasser 1 und 2, Miner-Leistung, Kühlerpumpe
    - **Netz-/PV-Sensor:** dein Zähler, so wie er misst. Die Integration erzeugt daraus `sensor.s21_heizung_pv_ueberschuss` (positiv = Überschuss).
-   - **Miner (hass-miner):** Schalter, Power Limit, Hashrate und so weiter
+   - **Miner:** am einfachsten über **Einstellungen › Miner verbinden** – IP eintragen (oder im Netzwerk suchen), fertig. Schalter, Leistungsziel, Hashrate, Temperaturen und Hashboards werden dann automatisch zugeordnet. Wer hass-miner nutzt, kann dessen Entitäten weiter von Hand zuordnen
    - **Pumpen & Wetter:** 2. Umwälzpumpe, Wetter-Entität
    - Optional: Kamin, Ölheizung, Warmwasser, PV-Prognose, Hausspeicher
    - **Speichern**
@@ -165,14 +165,27 @@ Nutzung auf eigene Gefahr. Keine Gewähr für Schäden an Hardware, Anlage oder 
 - **Profile Eco / Normal / Turbo / Auto:** Eco begrenzt auf den Sweet Spot, Turbo erlaubt volle Leistung, Auto wählt selbst (Turbo bei kaltem Puffer und viel PV, Eco nachts und im Kühlerbetrieb). Auch als `select.s21_heizung_profil` für Automationen.
 - **Wächter:** Zieht ein Miner Strom, liefert aber keine Hashrate, kommt eine Push-Nachricht. Auf Wunsch startet die Integration ihn neu – erst über den Schalter, danach per `miner.reboot` (IP in den Einstellungen), höchstens 3× in 24 Stunden.
 - **Hashboard-Wärmebild:** alle drei Boards mit Temperatur, Hashrate, Frequenz, Spannung und aktiven Chips; ein schwächelndes Board wird markiert und per Push gemeldet.
-- **Solo-Lotto:** dein Anteil am Bitcoin-Netz, Chance auf einen eigenen Block pro Tag und Jahr, Hauptgewinn in €. Den Pool stellst du in der Weboberfläche des Miners um – hass-miner bietet dafür keinen Befehl.
+- **Solo-Lotto:** dein Anteil am Bitcoin-Netz, Chance auf einen eigenen Block pro Tag und Jahr, Hauptgewinn in €. Den Pool stellst du in der Weboberfläche des Miners um.
 - **Erfolge und Rekorde:** Meilensteine (Sats, kWh Wärme, Betriebsstunden, Tage ohne Ölbrenner, Ertrag) mit Push, dazu Rekorde wie höchste Hashrate, bester Tag und längste Laufzeit.
+
+## Miner direkt verbinden
+
+Unter **Einstellungen › Miner verbinden** verbindet sich die Integration selbst mit bis zu vier Minern – mit derselben Bibliothek wie hass-miner ([pyasic](https://github.com/UpstreamData/pyasic)), also für Braiins OS, VNish und Bitmain-Firmware. Alternativ gibt es eine Verbindung direkt über die Braiins-OS+-API.
+
+- IP eintragen oder **Im Netzwerk suchen**, dann **Verbinden**
+- Benutzer und Passwort nur, wenn du sie in der Weboberfläche des Miners geändert hast
+- danach werden die eigenen Entitäten (`switch.s21_heizung_miner1_mining`, `number.s21_heizung_miner1_leistungsziel`, `sensor.s21_heizung_miner1_…`) automatisch zugeordnet. Eigene Zuordnungen, etwa eine Steckdose für die Leistungsmessung, bleiben erhalten
+- beim ersten Verbinden installiert Home Assistant pyasic (Version 0.78.8, wie hass-miner) nach
+- Umstieg von hass-miner: verbinden, prüfen, dass alles läuft, dann hass-miner entfernen
 
 ## Kostenlos
 
 Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Datenübertragung an Dritte (außer den Bitcoin-Kursdaten von mempool.space).
 
 ## Änderungen
+
+**1.4.0**
+- Miner direkt verbinden – ohne hass-miner: IP eintragen oder im Netzwerk suchen, Zugangsdaten optional, automatische Zuordnung aller Miner-Sensoren, Neustart und Trennen auf der Seite
 
 **1.3.0**
 - Neuer Reiter „Miner-Labor“: Profile Eco/Normal/Turbo/Auto, Wächter mit automatischem Neustart, Hashboard-Wärmebild mit Warnung, Solo-Lotto, Erfolge und Rekorde

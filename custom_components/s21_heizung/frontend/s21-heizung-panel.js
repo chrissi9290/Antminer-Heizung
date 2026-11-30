@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.3.0";
+const PANEL_VERSION = "1.4.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -379,7 +379,9 @@ class S21HeizungPanel extends HTMLElement {
       this._cfg = r.entities || {};
       this._roles = r.roles || [];
       this._settings = { ...SETTINGS_DEFAULT, ...(r.settings || {}) };
+      this._direkt = r.braiins || {};
       this._buildSettingsForm();
+      this._renderDirekt();
     } catch (e) {
       console.warn("Antminer Heizung: Zuordnung konnte nicht geladen werden", e);
       this._roles = [];
@@ -728,6 +730,8 @@ class S21HeizungPanel extends HTMLElement {
     });
     this.$("rep-btn").addEventListener("click", () => this._report());
     this.$("bk-export").addEventListener("click", () => this._backupExport());
+    this.$("dk-connect").addEventListener("click", () => this._direktConnect());
+    this.$("dk-scan").addEventListener("click", () => this._direktScan());
     this.$("lb-prof").querySelectorAll("[data-prof]").forEach((b) =>
       b.addEventListener("click", () => {
         const id = this.id("profil") || "select.s21_heizung_profil";
@@ -1877,6 +1881,110 @@ class S21HeizungPanel extends HTMLElement {
         <tr><td>Heute</td><td><b>${fmt(h.eur || 0, 2)} € · ${fmt(h.kwh || 0, 1)} kWh</b></td></tr>
       </table><p class="dim small">Gezählt ab Version 1.3.</p>`
     );
+  }
+
+  /* ----- Miner direkt verbinden ----- */
+  _dkMsg(text, cls = "") {
+    const el = this.$("dk-msg");
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  _renderDirekt() {
+    const box = this.$("dk-list");
+    if (!box) return;
+    const d = this._direkt || {};
+    const nrs = Object.keys(d).sort();
+    const badge = this.$("dk-badge");
+    const ok = nrs.filter((n) => d[n].verbunden).length;
+    badge.textContent = nrs.length ? `${ok} von ${nrs.length} verbunden` : "nicht verbunden";
+    badge.className = `badge ${nrs.length && ok === nrs.length ? "ok" : nrs.length ? "warn" : ""}`;
+    box.innerHTML = nrs.length
+      ? `<table class="btable dk-tab"><tr><th>Miner</th><th>Gerät</th><th>Status</th><th></th></tr>${nrs
+          .map((n) => {
+            const m = d[n];
+            const geraet = [m.modell, m.hostname].filter(Boolean).map(escapeHtml).join(" · ") || "–";
+            const st = m.verbunden ? `🟢 ${escapeHtml(m.status || "verbunden")}` : `🔴 ${escapeHtml(m.fehler || "nicht erreichbar")}`;
+            return `<tr><td><b>Miner ${n}</b><br><small class="dim">${escapeHtml(m.ip || "")} · ${m.art === "braiins" ? "Braiins-API" : "pyasic"}</small></td><td>${geraet}${m.version ? `<br><small class="dim">${escapeHtml(m.version)}</small>` : ""}</td><td>${st}</td><td class="dk-act"><button class="ghost small" data-dk-edit="${n}">Ändern</button><button class="ghost small" data-dk-act="restart" data-nr="${n}">Neustart</button><button class="ghost small danger" data-dk-del="${n}">Trennen</button></td></tr>`;
+          })
+          .join("")}</table>`
+      : "";
+    box.querySelectorAll("[data-dk-edit]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const m = d[b.dataset.dkEdit];
+        this.$("dk-nr").value = b.dataset.dkEdit;
+        this.$("dk-ip").value = m.ip || "";
+        this.$("dk-art").value = m.art || "pyasic";
+        this.$("dk-user").value = m.user || "";
+        this.$("dk-pw").value = "";
+        this.$("dk-pw").placeholder = "unverändert";
+        this.$("dk-ip").focus();
+      })
+    );
+    box.querySelectorAll("[data-dk-act]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm(`Mining-Software von Miner ${b.dataset.nr} neu starten?`)) return;
+        try {
+          await this._hass.callWS({ type: "s21_heizung/braiins_action", nr: Number(b.dataset.nr), action: "restart" });
+          this._dkMsg(`✓ Miner ${b.dataset.nr} startet neu`, "ok");
+        } catch (e) {
+          this._dkMsg(`Neustart fehlgeschlagen: ${e.message || e.code}`, "bad");
+        }
+      })
+    );
+    box.querySelectorAll("[data-dk-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm(`Verbindung zu Miner ${b.dataset.dkDel} trennen? Die automatisch zugeordneten Sensoren werden dabei geleert.`)) return;
+        try {
+          await this._hass.callWS({ type: "s21_heizung/braiins_disconnect", nr: Number(b.dataset.dkDel) });
+          this._dkMsg("✓ Getrennt – die Seite lädt gleich neu", "ok");
+          setTimeout(() => this._loadConfig(), 4000);
+        } catch (e) {
+          this._dkMsg(`Trennen fehlgeschlagen: ${e.message || e.code}`, "bad");
+        }
+      })
+    );
+  }
+
+  async _direktConnect() {
+    const ip = this.$("dk-ip").value.trim();
+    if (!ip) {
+      this._dkMsg("Bitte die IP-Adresse des Miners eingeben.", "bad");
+      return;
+    }
+    const nr = Number(this.$("dk-nr").value);
+    const btn = this.$("dk-connect");
+    btn.disabled = true;
+    this._dkMsg("Verbinde … (beim ersten Mal wird pyasic installiert)");
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/braiins_connect", nr, ip, user: this.$("dk-user").value.trim(), password: this.$("dk-pw").value, art: this.$("dk-art").value });
+      this._dkMsg(`✓ ${[r.modell, r.hostname].filter(Boolean).join(" · ") || "Miner"} verbunden – ${r.zugeordnet} Sensoren zugeordnet. Die Seite lädt gleich neu.`, "ok");
+      this.$("dk-pw").value = "";
+      setTimeout(() => this._loadConfig(), 5000);
+    } catch (e) {
+      const why = e.code === "auth" ? "Benutzer oder Passwort falsch" : e.message || e.code || e;
+      this._dkMsg(`Verbinden fehlgeschlagen: ${why}`, "bad");
+    }
+    btn.disabled = false;
+  }
+
+  async _direktScan() {
+    const btn = this.$("dk-scan");
+    btn.disabled = true;
+    this._dkMsg("Suche Miner im Netzwerk … (bis zu 2 Minuten)");
+    this.$("dk-found").innerHTML = "";
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/miner_suchen" });
+      const list = r.miner || [];
+      this._dkMsg(list.length ? `✓ ${list.length} Miner in ${r.subnetz} gefunden` : `Kein Miner in ${r.subnetz} gefunden`, list.length ? "ok" : "bad");
+      this.$("dk-found").innerHTML = list
+        .map((m) => `<div class="dk-hit"><span><b>${escapeHtml(m.ip)}</b> ${escapeHtml(m.modell || "")}</span><button class="ghost small" data-ip="${escapeHtml(m.ip)}">Übernehmen</button></div>`)
+        .join("");
+      this.$("dk-found").querySelectorAll("[data-ip]").forEach((b) => b.addEventListener("click", () => (this.$("dk-ip").value = b.dataset.ip)));
+    } catch (e) {
+      this._dkMsg(`Suche fehlgeschlagen: ${e.message || e.code}`, "bad");
+    }
+    btn.disabled = false;
   }
 
   /* ----- Sicherung ----- */
@@ -3476,6 +3584,26 @@ const TEMPLATE = `
   </section>
 
   <section class="card">
+    <div class="card-head"><h3>Miner verbinden</h3><span class="badge" data-k="dk-badge">–</span></div>
+    <p class="dim">Die Seite verbindet sich direkt mit deinem Miner – dieselbe Technik wie hass-miner (pyasic), für Braiins OS, VNish und Bitmain-Firmware. Nach dem Verbinden werden Schalter, Leistungsziel, Hashrate, Temperaturen und Hashboards automatisch zugeordnet. hass-miner brauchst du danach nicht mehr.</p>
+    <div data-k="dk-list"></div>
+    <div class="dk-form">
+      <label>Miner<span><select data-k="dk-nr"><option value="1">Miner 1</option><option value="2">Miner 2</option><option value="3">Miner 3</option><option value="4">Miner 4</option></select></span></label>
+      <label>IP-Adresse<span><input type="text" data-k="dk-ip" placeholder="z. B. 192.168.1.50" spellcheck="false"></span></label>
+      <label>Verbindung<span><select data-k="dk-art"><option value="pyasic">Automatisch (pyasic)</option><option value="braiins">Braiins OS+ API</option></select></span></label>
+      <label>Benutzer<span><input type="text" data-k="dk-user" placeholder="Standard der Firmware" spellcheck="false" autocomplete="off"></span></label>
+      <label>Passwort<span><input type="password" data-k="dk-pw" placeholder="Standard der Firmware" autocomplete="new-password"></span></label>
+    </div>
+    <div class="ed-actions static">
+      <button class="primary" data-k="dk-connect">Verbinden</button>
+      <button class="ghost" data-k="dk-scan">Im Netzwerk suchen</button>
+      <span class="ed-msg" data-k="dk-msg"></span>
+    </div>
+    <div data-k="dk-found"></div>
+    <p class="dim small">Benutzer und Passwort nur ausfüllen, wenn du sie in der Weboberfläche des Miners geändert hast. Beim ersten Verbinden lädt Home Assistant die Bibliothek pyasic nach – das kann eine Minute dauern.</p>
+  </section>
+
+  <section class="card">
     <h3>Sicherung</h3>
     <p class="dim">Alle Einstellungen, Sensor-Zuordnungen, Grenzwerte und die gelernte Abkühlung als Datei speichern – und nach einer Neuinstallation oder auf einem zweiten System wieder einspielen.</p>
     <div class="ed-actions static">
@@ -3730,6 +3858,24 @@ input[type=range] { width: 100%; accent-color: var(--s21-orange); }
 .et-best { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 8px; font-size: 16px; }
 .et-svg { width: 100%; height: auto; display: block; margin: 8px 0; }
 .btable tr.best td { color: var(--s21-ok); font-weight: 700; }
+
+/* Miner direkt verbinden */
+.dk-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 14px 0 6px; }
+.dk-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--secondary-text-color); }
+.dk-form input, .dk-form select { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ddd); background: var(--card-background-color, #fff); color: var(--primary-text-color); font-size: 14px; }
+.dk-tab td, .dk-tab th { text-align: left; white-space: normal; }
+.dk-tab td.dk-act { white-space: nowrap; text-align: right; }
+.dk-act button { margin-left: 4px; }
+.dk-hit { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--divider-color, #eee); }
+button.danger { color: var(--s21-alarm); }
+@media (max-width: 700px) {
+  .dk-tab, .dk-tab tbody, .dk-tab tr, .dk-tab td { display: block; width: 100%; box-sizing: border-box; text-align: left !important; }
+  .dk-tab tr:first-child { display: none; }
+  .dk-tab tr { padding: 10px 0; border-bottom: 1px solid var(--divider-color, #eee); }
+  .dk-tab td { border: none !important; padding: 2px 0 !important; }
+  .dk-act { white-space: normal; text-align: left; }
+  .dk-act button { margin: 6px 6px 0 0; }
+}
 
 /* Miner-Labor */
 .seg-group.four { grid-template-columns: repeat(4, 1fr); }

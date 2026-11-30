@@ -20,6 +20,9 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from .controller import Controller
 from .const import (
     BACKUP_TYPE,
+    BRAIINS_INTERVAL_S,
+    BRAIINS_KEY,
+    braiins_rollen,
     BETRIEBSART_ENTITY_ID,
     DOMAIN,
     GROUPS,
@@ -45,7 +48,7 @@ _LOGGER = logging.getLogger(__name__)
 
 ROLE_KEYS = {key for roles in GROUPS.values() for key, *_ in roles}
 SETTINGS_KEY = "_settings"
-PLATFORMS = ["sensor", "select", "number", "binary_sensor"]
+PLATFORMS = ["sensor", "select", "number", "binary_sensor", "switch"]
 OFF_STATES = ("unavailable", "unknown")
 
 
@@ -57,7 +60,7 @@ def default_entities() -> dict[str, str]:
 def _entities(entry: ConfigEntry) -> dict[str, str]:
     """Zuordnung: Vorgaben für neue Rollen, gespeicherte Werte, bewusst geleerte ("") weglassen."""
     source = entry.options if any(k != SETTINGS_KEY for k in entry.options) else entry.data
-    stored = {k: v for k, v in source.items() if k != SETTINGS_KEY}
+    stored = {k: v for k, v in source.items() if k != SETTINGS_KEY and not k.startswith("_")}
     merged = {**default_entities(), **stored}
     # Umstellung ab 0.6: PV-Überschuss kommt immer vom eigenen Sensor der Integration.
     pv = merged.get("pv")
@@ -276,7 +279,7 @@ def ws_get_config(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         return
     connection.send_result(
         msg["id"],
-        {"entities": _entities(entry), "roles": _roles_meta(), "settings": _settings(entry), "version": VERSION},
+        {"entities": _entities(entry), "roles": _roles_meta(), "settings": _settings(entry), "version": VERSION, "braiins": _braiins_info(hass, entry)},
     )
 
 
@@ -454,6 +457,211 @@ async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     connection.send_result(msg["id"], {"ok": True})
 
 
+# ---------------------------------------------------------------- Braiins OS+ direkt
+def _braiins_conns(entry: ConfigEntry) -> dict[str, dict[str, str]]:
+    return dict(entry.options.get(BRAIINS_KEY) or {})
+
+
+def _client(hass: HomeAssistant, c: dict[str, Any]) -> Any:
+    """Verbindungsart wählen: pyasic (wie hass-miner, alle Firmwares) oder Braiins-OS+-REST."""
+    if c.get("art") == "braiins":
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        from .braiins import BraiinsClient
+
+        return BraiinsClient(async_get_clientsession(hass), c["ip"], c.get("user") or "root", c.get("password", ""))
+    from .direkt import PyasicClient
+
+    return PyasicClient(hass, c["ip"], c.get("user", ""), c.get("password", ""), c.get("rpc_pw", ""))
+
+
+def _darf_ueberschreiben(eid: str | None) -> bool:
+    """Bei der automatischen Zuordnung nur leere Rollen, hass-miner-Entitäten und eigene ersetzen."""
+    if not eid:
+        return True
+    obj = eid.split(".", 1)[-1]
+    return obj.startswith("s21_heizung_miner") or (obj.startswith("s21_") and not obj.startswith("s21_heizung"))
+
+
+def _braiins_info(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    live = hass.data.get(DOMAIN, {}).get("braiins", {})
+    out = {}
+    for nr, c in _braiins_conns(entry).items():
+        conn = live.get(nr)
+        d = (conn["coord"].data if conn else None) or {}
+        out[nr] = {
+            "ip": c.get("ip"),
+            "user": c.get("user"),
+            "art": c.get("art", "pyasic"),
+            "verbunden": bool(conn and conn["coord"].last_update_success and d.get("online")),
+            "fehler": str(conn["coord"].last_exception) if conn and not conn["coord"].last_update_success and conn["coord"].last_exception else None,
+            **{k: d.get(k) for k in ("modell", "hostname", "version", "status", "tuner", "pool", "pools", "pt_min", "pt_max", "leistungsziel", "fehler_liste", "locate", "mining")},
+        }
+    return out
+
+
+async def _braiins_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    from datetime import timedelta
+
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+    from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
+    from .braiins import BraiinsClient
+
+    live: dict[str, Any] = {}
+    session = async_get_clientsession(hass)
+    for nr, c in _braiins_conns(entry).items():
+        client = _client(hass, c)
+
+        async def _update(client=client) -> dict[str, Any]:
+            from homeassistant.helpers.update_coordinator import UpdateFailed
+
+            from .braiins import BraiinsError
+
+            try:
+                return await client.abrufen()
+            except BraiinsError as err:
+                raise UpdateFailed(str(err)) from err
+
+        coord = DataUpdateCoordinator(hass, _LOGGER, name=f"{DOMAIN}_braiins_{nr}", update_method=_update, update_interval=timedelta(seconds=BRAIINS_INTERVAL_S))
+        await coord.async_refresh()  # darf fehlschlagen: Entitäten sind dann erst einmal nicht verfügbar
+        live[nr] = {"client": client, "coord": coord}
+    hass.data[DOMAIN]["braiins"] = live
+
+
+def _reload_later(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/braiins_connect",
+        vol.Required("nr"): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_MINER)),
+        vol.Required("ip"): str,
+        vol.Optional("user", default=""): str,
+        vol.Optional("password", default=""): str,
+        vol.Optional("rpc_pw", default=""): str,
+        vol.Optional("art", default="pyasic"): vol.In(["pyasic", "braiins"]),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_braiins_connect(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Anmelden testen, Verbindung speichern, Rollen automatisch zuordnen, neu laden."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    from .braiins import BraiinsAuthError, BraiinsClient, BraiinsError
+
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    nr = str(msg["nr"])
+    old = _braiins_conns(entry).get(nr, {})
+    pw = msg["password"] or old.get("password", "")  # leeres Feld = bisheriges Passwort behalten
+    art = msg.get("art", "pyasic")
+    client = _client(hass, {"ip": msg["ip"], "user": msg["user"], "password": pw, "art": art, "rpc_pw": msg.get("rpc_pw", "")})
+    try:
+        await client.login()
+        daten = await client.abrufen()
+    except BraiinsAuthError as err:
+        connection.send_error(msg["id"], "auth", str(err))
+        return
+    except BraiinsError as err:
+        connection.send_error(msg["id"], "unreachable", str(err))
+        return
+    conns = _braiins_conns(entry)
+    conns[nr] = {"ip": client.ip, "user": msg["user"], "password": pw, "art": art, "rpc_pw": msg.get("rpc_pw", "")}
+    stored = {k: v for k, v in entry.options.items() if k not in (SETTINGS_KEY, BRAIINS_KEY)} or {k: v for k, v in entry.data.items() if k != SETTINGS_KEY}
+    rollen = {k: v for k, v in braiins_rollen(nr, len(daten.get("boards") or []) or 3).items() if _darf_ueberschreiben(stored.get(k))}
+    settings = dict(entry.options.get(SETTINGS_KEY, {}))
+    if int(nr) > int(float(settings.get("miner_anzahl", 1) or 1)):
+        settings["miner_anzahl"] = float(nr)
+    hass.config_entries.async_update_entry(entry, options={**stored, **rollen, BRAIINS_KEY: conns, SETTINGS_KEY: settings})
+    connection.send_result(
+        msg["id"],
+        {"modell": daten.get("modell"), "hostname": daten.get("hostname"), "version": daten.get("version"), "boards": len(daten.get("boards") or []), "zugeordnet": len(rollen), "pt_min": daten.get("pt_min"), "pt_max": daten.get("pt_max")},
+    )
+    _reload_later(hass, entry)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/braiins_disconnect", vol.Required("nr"): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_MINER))})
+@websocket_api.require_admin
+@callback
+def ws_braiins_disconnect(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    nr = str(msg["nr"])
+    conns = _braiins_conns(entry)
+    conns.pop(nr, None)
+    eigene = braiins_rollen(nr, 4)
+    stored = {k: v for k, v in entry.options.items() if k not in (SETTINGS_KEY, BRAIINS_KEY)}
+    for key, eid in eigene.items():
+        if stored.get(key) == eid:
+            stored[key] = ""
+    hass.config_entries.async_update_entry(entry, options={**stored, BRAIINS_KEY: conns, SETTINGS_KEY: entry.options.get(SETTINGS_KEY, {})})
+    connection.send_result(msg["id"], {"ok": True})
+    _reload_later(hass, entry)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/braiins_action",
+        vol.Required("nr"): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_MINER)),
+        vol.Required("action"): vol.In(["pause", "resume", "start", "stop", "restart", "reboot", "led_an", "led_aus", "leistungsziel"]),
+        vol.Optional("watt"): vol.Coerce(int),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_braiins_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    from .braiins import BraiinsError
+
+    conn = hass.data.get(DOMAIN, {}).get("braiins", {}).get(str(msg["nr"]))
+    if not conn:
+        connection.send_error(msg["id"], "not_connected", f"Miner {msg['nr']} ist nicht verbunden")
+        return
+    c = conn["client"]
+    a = msg["action"]
+    try:
+        if a == "leistungsziel":
+            await c.leistungsziel(int(msg.get("watt") or 0))
+        else:
+            await {"pause": c.pause, "resume": c.fortsetzen, "start": c.start, "stop": c.stopp, "restart": c.neustart, "reboot": c.reboot}.get(a, lambda: c.led(a == "led_an"))()
+    except BraiinsError as err:
+        connection.send_error(msg["id"], "failed", str(err))
+        return
+    await conn["coord"].async_request_refresh()
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/miner_suchen", vol.Optional("subnetz"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_miner_suchen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Miner im Heimnetz suchen (pyasic)."""
+    from .direkt import netz_suchen
+
+    subnetz = msg.get("subnetz")
+    if not subnetz:
+        try:
+            from homeassistant.components import network
+
+            ip = await network.async_get_source_ip(hass)
+            subnetz = ".".join(ip.split(".")[:3]) + ".0/24"
+        except Exception:  # noqa: BLE001
+            connection.send_error(msg["id"], "no_subnet", "Netz konnte nicht ermittelt werden – bitte IP-Bereich angeben")
+            return
+    try:
+        gefunden = await netz_suchen(hass, subnetz)
+    except Exception as err:  # noqa: BLE001
+        connection.send_error(msg["id"], "scan_failed", f"Suche fehlgeschlagen: {err}")
+        return
+    connection.send_result(msg["id"], {"subnetz": subnetz, "miner": gefunden})
+
+
 # ---------------------------------------------------------------- Einrichtung
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Seite, Schnittstelle und Push-Nachrichten einrichten."""
@@ -462,7 +670,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 
@@ -480,6 +688,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     notifier = Notifier(hass, entry)
     notifier.start()
     store["notifier"] = notifier
+
+    await _braiins_start(hass, entry)
 
     controller = Controller(hass, lambda: _entities(entry), lambda: _settings(entry), notifier)
     await controller.async_load()
@@ -534,5 +744,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if controller:
         controller.stop()
     hass.data.get(DOMAIN, {}).pop("pv_sensor", None)
+    for conn in hass.data.get(DOMAIN, {}).pop("braiins", {}).values():
+        await conn["coord"].async_shutdown()
     frontend.async_remove_panel(hass, PANEL_URL)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

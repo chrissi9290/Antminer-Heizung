@@ -285,6 +285,16 @@ class Labor:
             await c.switch(m["switch"], False)
             await asyncio.sleep(20)
             await c.switch(m["switch"], True)
+        elif (bc := c.hass.data.get("s21_heizung", {}).get("braiins", {}).get(nr)):
+            try:
+                if stufe == 1:
+                    art = "Direktverbindung: Mining-Software neu gestartet"
+                    await bc["client"].neustart()
+                else:
+                    art = "Direktverbindung: Miner neu gebootet"
+                    await bc["client"].reboot()
+            except Exception as err:  # noqa: BLE001
+                art = f"Neustart über Direktverbindung fehlgeschlagen ({err})"
         else:
             if ip:
                 art = "Neustart per IP (miner.reboot)"

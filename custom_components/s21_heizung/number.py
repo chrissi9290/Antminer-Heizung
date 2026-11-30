@@ -12,6 +12,11 @@ from .const import DOMAIN, NUMBER_ENTITY, NUMBERS
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([S21Number(key, *spec) for key, spec in NUMBERS.items()])
+    from .braiins_entities import PowerTarget, miners
+
+    extra = [PowerTarget(nr, conn) for nr, conn in miners(hass).items()]
+    if extra:
+        async_add_entities(extra)
 
 
 class S21Number(RestoreNumber):

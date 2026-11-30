@@ -1,7 +1,7 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -254,3 +254,46 @@ MAX_MINER = 4
 PROFIL_ENTITY_ID = "select.s21_heizung_profil"
 WAERME_ENTITY_ID = "sensor.s21_heizung_waerme"
 
+
+# Braiins OS+ direkt (ohne Fremd-Integration)
+BRAIINS_KEY = "_braiins"  # in den Optionen: {"1": {"ip":…, "user":…, "password":…}, …}
+BRAIINS_INTERVAL_S = 10
+
+
+def braiins_eid(platform: str, nr: int | str, key: str) -> str:
+    return f"{platform}.s21_heizung_miner{nr}_{key}"
+
+
+def braiins_rollen(nr: int | str, boards: int = 3) -> dict[str, str]:
+    """Welche Rollen beim Verbinden automatisch auf die eigenen Miner-Entitäten zeigen."""
+    n = int(nr)
+    e = lambda p, k: braiins_eid(p, n, k)  # noqa: E731
+    if n == 1:
+        r = {
+            "miner_switch": e("switch", "mining"),
+            "power_limit": e("number", "leistungsziel"),
+            "leistung": e("sensor", "leistung"),
+            "hashrate": e("sensor", "hashrate"),
+            "efficiency": e("sensor", "effizienz"),
+            "avg_temp": e("sensor", "boardtemp"),
+            "fluid_temp": e("sensor", "auslass"),
+            "chips": e("sensor", "chips"),
+            "pool": e("sensor", "pool"),
+            "uptime": e("sensor", "laufzeit"),
+        }
+        for b in range(1, min(3, boards) + 1):
+            r[f"board{b}_temp"] = e("sensor", f"board{b}_temp")
+            r[f"board{b}_hash"] = e("sensor", f"board{b}_hashrate")
+            r[f"board{b}_chips"] = e("sensor", f"board{b}_chips")
+            r[f"board{b}_freq"] = e("sensor", f"board{b}_freq")
+            r[f"board{b}_volt"] = e("sensor", f"board{b}_volt")
+        return r
+    return {
+        f"m{n}_switch": e("switch", "mining"),
+        f"m{n}_power_limit": e("number", "leistungsziel"),
+        f"m{n}_leistung": e("sensor", "leistung"),
+        f"m{n}_hashrate": e("sensor", "hashrate"),
+        f"m{n}_avg_temp": e("sensor", "boardtemp"),
+        f"m{n}_efficiency": e("sensor", "effizienz"),
+        f"m{n}_chips": e("sensor", "chips"),
+    }
