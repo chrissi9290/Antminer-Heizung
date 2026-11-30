@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.4.4";
+const PANEL_VERSION = "1.5.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -427,6 +427,7 @@ class S21HeizungPanel extends HTMLElement {
       this._settings = { ...SETTINGS_DEFAULT, ...(r.settings || {}) };
       this._direkt = r.braiins || {};
       this._buildSettingsForm();
+      if (this._loFill) this._loFill();
       this._renderDirekt();
     } catch (e) {
       console.warn("Antminer Heizung: Zuordnung konnte nicht geladen werden", e);
@@ -903,6 +904,64 @@ class S21HeizungPanel extends HTMLElement {
       this._renderTest(true);
     });
     this.$("lb-et-open").addEventListener("click", () => this.$("et-open").click());
+    /* Fahrplan */
+    this.$("fp-neu").addEventListener("click", () => this._loadFahrplan(true));
+    /* Braiins direkt: LED, Neustart (Delegation) */
+    this.$("lb-bx").addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-bx]");
+      if (!b) return;
+      b.disabled = true;
+      try {
+        await this._hass.callWS({ type: "s21_heizung/braiins_action", nr: Number(b.dataset.nr), action: b.dataset.bx });
+        setTimeout(() => this._loadDirektInfo(true), 1500);
+      } catch (e) {
+        alert(`Fehlgeschlagen: ${e.message || e.code || e}`);
+      }
+      b.disabled = false;
+    });
+    /* Solo-Lotto */
+    const loFill = () => {
+      const st = this._settings || {};
+      this.$("lo-adr").value = st.solo_adresse || "";
+      this.$("lo-pool").value = st.solo_pool || "";
+      this.$("lo-worker").value = st.solo_worker || "";
+      this.$("lo-pw").value = st.pool_passwort || "";
+      this.$("lo-tag").value = String(Math.round(Number(st.lotto_tag) || 0));
+    };
+    this._loFill = loFill;
+    this.$("lo-set").addEventListener("toggle", () => this.$("lo-set").open && loFill());
+    this.$("lo-save").addEventListener("click", async () => {
+      const ok = await this._putSettings({
+        solo_adresse: this.$("lo-adr").value.trim(),
+        solo_pool: this.$("lo-pool").value.trim(),
+        solo_worker: this.$("lo-worker").value.trim(),
+        pool_passwort: this.$("lo-pw").value,
+        lotto_tag: Number(this.$("lo-tag").value),
+      });
+      this._loMsg(ok ? "✓ Gespeichert" : "Speichern fehlgeschlagen", ok ? "ok" : "bad");
+    });
+    const loCall = async (aktion) => {
+      if (aktion === "an" && !confirm("Miner jetzt auf den Solo-Pool umstellen? Solange läuft kein normaler Pool-Ertrag – es zählt nur ein Blockfund.")) return;
+      this._loMsg(aktion === "an" ? "Stelle um …" : "Stelle zurück …");
+      try {
+        await this._hass.callWS({ type: "s21_heizung/lotto", aktion });
+        this._loMsg(aktion === "an" ? "✓ Läuft jetzt solo – viel Glück!" : "✓ Zurück beim normalen Pool", "ok");
+        setTimeout(() => this._loadDirektInfo(true), 3000);
+      } catch (e) {
+        this._loMsg(e.message || e.code || String(e), "bad");
+      }
+    };
+    this.$("lo-an").addEventListener("click", () => loCall("an"));
+    this.$("lo-aus").addEventListener("click", () => loCall("aus"));
+    /* Teilen-Bild */
+    this.$("lb-share").addEventListener("click", () => this._shareOpen());
+    this.$("sh-close").addEventListener("click", () => (this.$("sh-modal").hidden = true));
+    this.$("sh-modal").addEventListener("click", (ev) => {
+      if (ev.target === this.$("sh-modal")) this.$("sh-modal").hidden = true;
+    });
+    this.$("sh-tabs").querySelectorAll("[data-sh]").forEach((b) => b.addEventListener("click", () => this._shareDraw(b.dataset.sh)));
+    this.$("sh-dl").addEventListener("click", () => this._shareSave(false));
+    this.$("sh-share").addEventListener("click", () => this._shareSave(true));
     this.$("et-close").addEventListener("click", () => (this.$("et-modal").hidden = true));
     this.$("et-modal").addEventListener("click", (ev) => {
       if (ev.target === this.$("et-modal")) this.$("et-modal").hidden = true;
@@ -1229,7 +1288,11 @@ class S21HeizungPanel extends HTMLElement {
     }
     if (this._view === "mining") this._renderMiningLive();
     if (this._view === "auswertung") this._renderAuswertung();
-    if (this._view === "labor") this._renderLabor();
+    if (this._view === "labor") {
+      this._renderLabor();
+      this._loadDirektInfo();
+    }
+    if (this._view === "overview") this._maybeFahrplan();
 
     /* Bilanz, Prognose, Gesundheit, Zeitleiste */
     this._renderBilanz();
@@ -2006,9 +2069,11 @@ class S21HeizungPanel extends HTMLElement {
           <div><span>Im Schnitt ein Block alle</span><b>${years >= 1000 ? fmt(years / 1000, 1) + " Tsd." : fmt(years, 0)} Jahre</b><small>bei ${fmt(ths, 1)} TH/s</small></div>
           <div class="prize"><span>Hauptgewinn</span><b>${fmt(prize, 0)} €</b><small>${fmt(b.reward, 3)} BTC inkl. Gebühren</small></div>
         </div>
-        <p class="dim small">Beim Solo-Mining bekommst du alles oder nichts: Findet dein Miner einen Block, gehört dir die ganze Belohnung – sonst gibt es nichts. Der Pool lässt sich über hass-miner nicht umstellen; trage einen Solo-Pool in der Weboberfläche deines Miners ein, wenn du es probieren willst. Zahlen gerechnet aus Netz-Schwierigkeit und deiner aktuellen Hashrate.</p>`
+        <p class="dim small">Beim Solo-Mining bekommst du alles oder nichts: Findet dein Miner einen Block, gehört dir die ganze Belohnung – sonst gibt es nichts. Mit „Auf Solo umstellen“ wechselt dein Miner per Klick auf den Solo-Pool – und genauso zurück. Zahlen gerechnet aus Netz-Schwierigkeit und deiner aktuellen Hashrate.</p>`
       );
     } else set("lb-lo", `<p class="dim">${b ? "Warte auf Hashrate – der Miner muss laufen." : "Bitcoin-Netzdaten werden geladen …"}</p>`);
+    this._renderLotto();
+    this._renderBraiinsLabor();
     /* Erfolge */
     const er = lab.erfolge || [];
     const done = er.filter((e) => e.am).length;
@@ -2044,6 +2109,384 @@ class S21HeizungPanel extends HTMLElement {
         <tr><td>Heute</td><td><b>${fmt(h.eur || 0, 2)} € · ${fmt(h.kwh || 0, 1)} kWh</b></td></tr>
       </table><p class="dim small">Gezählt ab Version 1.3.</p>`
     );
+  }
+
+  /* ----- Solo-Lotto & Braiins direkt (Labor) ----- */
+  _loMsg(text, cls = "") {
+    const el = this.$("lo-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  async _loadDirektInfo(force = false) {
+    if (!this._hass || this._dkInfoBusy) return;
+    if (!force && Date.now() - (this._dkInfoAt || 0) < 20000) return;
+    this._dkInfoBusy = true;
+    this._dkInfoAt = Date.now();
+    try {
+      this._direkt = await this._hass.callWS({ type: "s21_heizung/braiins_info" });
+    } catch (e) {
+      /* ältere Version oder nicht eingerichtet */
+    }
+    this._dkInfoBusy = false;
+    this._renderBraiinsLabor();
+  }
+
+  _renderBraiinsLabor() {
+    const box = this.$("lb-bx");
+    if (!box) return;
+    const d = this._direkt || {};
+    const nrs = Object.keys(d).sort();
+    const badge = this.$("lb-bx-badge");
+    if (!nrs.length) {
+      badge.textContent = "nicht verbunden";
+      badge.className = "badge";
+      const html = `<p class="dim">Verbinde deinen Miner unter Einstellungen → „Miner verbinden“ (Verbindung „Braiins OS+ API“). Dann siehst du hier Tuner-Status, Fehler in Klartext und kannst die Such-LED einschalten.</p>`;
+      if (box.innerHTML !== html) box.innerHTML = html;
+      return;
+    }
+    let fehlerN = 0;
+    const tunerCls = (t) => ({ stabil: "ok", tunt: "warn", Vorheizen: "warn", Fehler: "bad", aus: "" })[t] ?? "";
+    const tunerTxt = (t) =>
+      ({
+        stabil: "Autotuning fertig – der Miner läuft mit den eingelernten Frequenzen.",
+        tunt: "Autotuning läuft – Hashrate und Effizienz schwanken noch, das ist normal (kann einige Stunden dauern).",
+        Vorheizen: "Der Miner heizt die Chips vor, bevor er tunt.",
+        Fehler: "Das Autotuning meldet einen Fehler – Miner neu starten, sonst Leistungsziel ändern.",
+        aus: "Autotuning ist ausgeschaltet.",
+      })[t] || "Kein Tuner-Status (nur mit der Verbindung „Braiins OS+ API“).";
+    const html = nrs
+      .map((nr) => {
+        const m = d[nr];
+        const fl = m.fehler_liste || [];
+        fehlerN += fl.length;
+        const led = !!m.locate;
+        const braiins = m.art === "braiins";
+        const pools = (m.pools || []).map((p) => `<li class="${p.aktiv ? "akt" : ""}">${p.aktiv ? "▶" : p.alive === false ? "✕" : "·"} ${escapeHtml(p.url || "")}${p.user ? ` <span class="dim">(${escapeHtml(String(p.user).slice(0, 28))})</span>` : ""}${p.best ? ` <span class="dim">· bester Share ${escapeHtml(String(p.best))}</span>` : ""}</li>`).join("");
+        const fehler = fl.length
+          ? `<ul class="bx-err">${fl
+              .map(
+                (e) =>
+                  `<li><b>${escapeHtml(e.art || "Meldung")}</b>${e.teile && e.teile.length ? ` · ${escapeHtml(e.teile.join(", "))}` : ""}<br><span>${escapeHtml(e.text || "")}</span>${e.rat ? `<br><small class="dim">👉 ${escapeHtml(e.rat)}</small>` : ""}${e.hinweis ? `<br><small class="dim">Miner: ${escapeHtml(e.hinweis)}</small>` : ""}${e.wann ? `<br><small class="dim">${escapeHtml(new Date(e.wann).toLocaleString("de-DE"))}</small>` : ""}</li>`
+              )
+              .join("")}</ul>`
+          : `<p class="ok-line">✓ Keine Fehler gemeldet</p>`;
+        return `<div class="bx">
+          <div class="bx-head"><b>Miner ${nr}</b><span class="dim">${escapeHtml(m.modell || "")} ${m.version ? "· " + escapeHtml(m.version) : ""} · ${escapeHtml(m.ip || "")}</span>
+            <span class="badge ${m.verbunden ? "ok" : "bad"}">${m.verbunden ? escapeHtml(m.status || "verbunden") : "offline"}</span></div>
+          <div class="bx-grid">
+            <div><span>Autotuning</span><b class="${tunerCls(m.tuner)}">${escapeHtml(m.tuner || "–")}</b><small class="dim">${tunerTxt(m.tuner)}</small></div>
+            <div><span>Such-LED</span><b>${led ? "💡 blinkt" : "aus"}</b><small class="dim">Lässt die LED am Miner blinken, damit du ihn findest.</small>
+              <button class="${led ? "ghost" : "primary"} small" data-bx="${led ? "led_aus" : "led_an"}" data-nr="${nr}" ${braiins || m.verbunden ? "" : "disabled"}>${led ? "LED aus" : "🔦 LED blinken"}</button></div>
+          </div>
+          ${pools ? `<div class="bx-pools"><span class="dim small">Pools</span><ul>${pools}</ul></div>` : ""}
+          <div class="bx-fehler"><span class="dim small">Fehler in Klartext</span>${fehler}</div>
+        </div>`;
+      })
+      .join("");
+    badge.textContent = fehlerN ? `${fehlerN} Meldung${fehlerN > 1 ? "en" : ""}` : "alles gut";
+    badge.className = `badge ${fehlerN ? "warn" : "ok"}`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  _renderLotto() {
+    const sa = (this.st("status") || {}).attributes || {};
+    const lo = sa.lotto || {};
+    const akt = lo.aktiv || {};
+    const n = Object.keys(akt).length;
+    const b = this.$("lo-badge");
+    if (!b) return;
+    b.textContent = n ? "🎰 läuft solo" : lo.tag ? `Lotto-Tag: ${lo.tag}` : "normaler Pool";
+    b.className = `badge ${n ? "warn" : ""}`;
+    this.$("lo-an").disabled = n > 0;
+    this.$("lo-aus").disabled = n === 0;
+    const adr = (this._settings || {}).solo_adresse;
+    let html = "";
+    if (n) {
+      const seit = Object.values(akt)[0].seit;
+      const h = seit ? (Date.now() - new Date(seit).getTime()) / 3600e3 : NaN;
+      html += `<p>Solo seit <b>${seit ? new Date(seit).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}</b>${Number.isFinite(h) ? ` (${fmt(h, 1)} h)` : ""} auf <b>${escapeHtml(Object.values(akt)[0].pool || "")}</b>${Object.values(akt)[0].auto ? " · Lotto-Tag" : ""}.</p>`;
+    } else if (!adr) html += `<p class="dim">Trage unten deine Bitcoin-Adresse ein – dann geht es mit einem Klick los.</p>`;
+    if (lo.fehler) html += `<p class="bad-line">⚠ ${escapeHtml(lo.fehler)}</p>`;
+    const v = lo.verlauf || [];
+    if (v.length) html += `<p class="dim small">Zuletzt: ${v.slice().reverse().map((x) => `${escapeHtml(x.wann)} ${escapeHtml(x.was)}`).join(" · ")}</p>`;
+    if (this.$("lo-state").innerHTML !== html) this.$("lo-state").innerHTML = html;
+  }
+
+  /* ----- Fahrplan heute & morgen ----- */
+  _maybeFahrplan() {
+    if (!this._fpAt || Date.now() - this._fpAt > 15 * 60e3) this._loadFahrplan(false);
+  }
+
+  async _loadFahrplan(neu) {
+    if (!this._hass || this._fpBusy) return;
+    this._fpBusy = true;
+    this._fpAt = Date.now();
+    try {
+      this._fp = await this._hass.callWS({ type: "s21_heizung/fahrplan", neu: !!neu });
+    } catch (e) {
+      this._fp = { ok: false, grund: e.message || "nicht verfügbar" };
+    }
+    this._fpBusy = false;
+    this._renderFahrplan();
+  }
+
+  _renderFahrplan() {
+    const fp = this._fp;
+    const box = this.$("fp-chart");
+    if (!box || !fp) return;
+    const badge = this.$("fp-badge");
+    if (!fp.ok || !(fp.stunden || []).length) {
+      box.innerHTML = `<p class="dim">${escapeHtml(fp.grund || "Noch kein Fahrplan.")}</p>`;
+      badge.textContent = "–";
+      return;
+    }
+    const st = fp.stunden;
+    const wd = (iso) => new Date(iso).toLocaleDateString("de-DE", { weekday: "short" });
+    const hm = (iso) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const heuteKey = new Date(st[0].t).toDateString();
+    const wann = (iso) => (new Date(iso).toDateString() === heuteKey ? `heute ${hm(iso)}` : `${wd(iso)} ${hm(iso)}`);
+    badge.textContent = fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
+    badge.className = `badge ${fp.kamin_ab ? "warn" : "ok"}`;
+    /* Zusammenfassung */
+    const tage = fp.tage || {};
+    const keys = Object.keys(tage).sort();
+    const preis = Number(this._settings.strompreis) || 0;
+    const tile = (lbl, k) => {
+      const t = tage[k] || {};
+      return `<div class="gw-stat"><span>${lbl}</span><b>${fmt(t.stunden || 0, 1)} h</b><small>${fmt(t.miner_kwh || 0, 1)} kWh Miner${t.netz_kwh > 0.05 ? ` · ${fmt(t.netz_kwh, 1)} kWh Netz ≈ ${fmt(t.netz_kwh * preis, 2)} €` : " · nur PV"}</small></div>`;
+    };
+    const sum =
+      (keys[0] ? tile("Heute noch", keys[0]) : "") +
+      (keys[1] ? tile("Morgen", keys[1]) : "") +
+      `<div class="gw-stat"><span>Puffer voll</span><b>${fp.voll_um ? wann(fp.voll_um) : "–"}</b><small>${fp.voll_um ? "Miner regelt dann ab" : "wird bis morgen nicht voll"}</small></div>` +
+      `<div class="gw-stat"><span>Kamin / Öl nötig</span><b>${fp.kamin_ab ? wann(fp.kamin_ab) : "nicht nötig"}</b><small>${fp.kamin_ab ? `Puffer oben unter ${fmt(this._settings.puffer_min_nutz)} °C` : "bis Mitternacht morgen"}</small></div>`;
+    if (this.$("fp-sum").innerHTML !== sum) this.$("fp-sum").innerHTML = sum;
+    /* Diagramm */
+    const W = 760, H = 210, L = 34, R = 34, T = 12, B = 26;
+    const n = st.length;
+    const bw = (W - L - R) / n;
+    const maxW = Math.max(1000, ...st.map((x) => Math.max(x.w, x.pv)));
+    const y = (w) => T + (H - T - B) * (1 - w / maxW);
+    const temps = st.map((x) => x.oben);
+    const tMin = Math.floor(Math.min(20, ...temps) / 5) * 5;
+    const tMax = Math.ceil(Math.max(70, ...temps) / 5) * 5;
+    const yt = (t) => T + (H - T - B) * (1 - (t - tMin) / (tMax - tMin));
+    let svg = "";
+    for (let g = 0; g <= 4; g++) {
+      const yy = T + ((H - T - B) * g) / 4;
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="grid"/>`;
+      svg += `<text x="${L - 4}" y="${yy + 4}" text-anchor="end" class="axis">${fmt((maxW * (4 - g)) / 4 / 1000, 1)}</text>`;
+      svg += `<text x="${W - R + 4}" y="${yy + 4}" class="axis">${fmt(tMax - ((tMax - tMin) * g) / 4)}°</text>`;
+    }
+    svg += `<text x="${L - 4}" y="${H - 6}" text-anchor="end" class="axis">kW</text>`;
+    /* PV-Fläche */
+    let pvPath = `M${L},${y(0)}`;
+    st.forEach((x, k) => (pvPath += ` L${L + k * bw + bw / 2},${y(x.pv)}`));
+    pvPath += ` L${L + (n - 1) * bw + bw / 2},${y(0)} Z`;
+    svg += `<path d="${pvPath}" class="fp-pv"/>`;
+    /* Balken */
+    st.forEach((x, k) => {
+      const x0 = L + k * bw + 1;
+      const d = new Date(x.t);
+      if (x.w > 0) {
+        const pvTeil = Math.max(0, x.w - x.netz);
+        svg += `<g><title>${hm(x.t)}: ${fmt(x.w)} W${x.netz ? ` (davon ${fmt(x.netz)} W Netz)` : ""} · PV ${fmt(x.pv)} W · Puffer oben ${fmt(x.oben, 1)} °C${x.aussen != null ? ` · außen ${fmt(x.aussen)} °C` : ""} · ${escapeHtml(x.grund)}</title>
+          <rect x="${x0}" y="${y(pvTeil)}" width="${Math.max(1, bw - 2)}" height="${y(0) - y(pvTeil)}" class="fp-b"/>
+          ${x.netz ? `<rect x="${x0}" y="${y(x.w)}" width="${Math.max(1, bw - 2)}" height="${y(pvTeil) - y(x.w)}" class="fp-bn"/>` : ""}</g>`;
+      } else {
+        svg += `<rect x="${x0}" y="${T}" width="${Math.max(1, bw - 2)}" height="${H - T - B}" class="fp-hit"><title>${hm(x.t)}: Miner aus – ${escapeHtml(x.grund)} · PV ${fmt(x.pv)} W · Puffer oben ${fmt(x.oben, 1)} °C</title></rect>`;
+      }
+      if (d.getHours() === 0 && d.getMinutes() === 0 && k > 0) {
+        svg += `<line x1="${L + k * bw}" x2="${L + k * bw}" y1="${T}" y2="${H - B}" class="fp-mid"/><text x="${L + k * bw + 4}" y="${T + 10}" class="axis">morgen</text>`;
+      }
+      if (d.getHours() % 3 === 0 && d.getMinutes() === 0) svg += `<text x="${L + k * bw}" y="${H - 8}" text-anchor="middle" class="axis">${d.getHours()}</text>`;
+    });
+    /* Puffer-Linie */
+    svg += `<polyline points="${st.map((x, k) => `${L + k * bw + bw / 2},${yt(x.oben)}`).join(" ")}" class="fp-t"/>`;
+    const leer = Number(this._settings.puffer_min_nutz) || 35;
+    if (leer >= tMin && leer <= tMax) svg += `<line x1="${L}" x2="${W - R}" y1="${yt(leer)}" y2="${yt(leer)}" class="fp-leer"/>`;
+    const mark = (iso, txt, cls) => {
+      const k = st.findIndex((x) => x.t === iso);
+      if (k < 0) return "";
+      const xx = L + k * bw + bw / 2;
+      return `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" class="${cls}"/><text x="${xx + 3}" y="${T + 22}" class="axis ${cls}">${txt}</text>`;
+    };
+    if (fp.voll_um) svg += mark(fp.voll_um, "voll", "fp-mv");
+    if (fp.kamin_ab) svg += mark(fp.kamin_ab, "Kamin", "fp-mk");
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg fp-svg" role="img" aria-label="Fahrplan heute und morgen">${svg}</svg>`;
+    const notes = [];
+    if (!fp.gelernt) notes.push("Abkühlung noch nicht gelernt – gerechnet mit 0,8 K/h");
+    if (fp.pv_fehlt) notes.push("keine PV-Prognose zugeordnet – ohne Sonne gerechnet");
+    if (fp.modus && fp.modus !== "Automatik") notes.push(`Steuerung steht auf „${fp.modus}“ – der Plan zeigt, was die Automatik täte`);
+    notes.push(`gerechnet ${hm(fp.berechnet)} aus PV-Prognose, Wettervorhersage, Pufferstand und gelernter Abkühlung`);
+    this._set("fp-note", notes.join(" · ") + ".");
+  }
+
+  /* ----- Teilen-Bild ----- */
+  _shareOpen() {
+    this.$("sh-modal").hidden = false;
+    const lab = ((this.st("status") || {}).attributes || {}).labor || {};
+    const mk = new Date().toISOString().slice(0, 7);
+    this._shareDraw((lab.monate || {})[mk] ? "monat" : "gesamt");
+  }
+
+  _shareWerte(mode) {
+    const lab = ((this.st("status") || {}).attributes || {}).labor || {};
+    const mon = lab.monate || {};
+    const now = new Date();
+    const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    let v, titel;
+    if (mode === "gesamt") {
+      v = lab.zaehler || {};
+      titel = "Seit Inbetriebnahme";
+      v = { ...v, oelfrei: v.oelfrei_tage };
+    } else {
+      const d = mode === "vormonat" ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
+      v = mon[key(d)] || {};
+      titel = d.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+    }
+    const st = this._settings || {};
+    const oelKwh = (Number(st.oelpreis) || 0) / ((Number(st.oel_kwh_liter) || 10) * ((Number(st.kesselwirkungsgrad) || 85) / 100));
+    return {
+      titel,
+      leer: !Object.keys(v).length,
+      waerme: v.waerme_kwh || 0,
+      sats: v.sats || 0,
+      ertrag: v.ertrag_eur || 0,
+      gewinn: v.gewinn_eur || 0,
+      stunden: v.stunden || 0,
+      strom: v.strom_kwh || 0,
+      oel_eur: (v.waerme_kwh || 0) * oelKwh,
+      oelfrei: v.oelfrei,
+    };
+  }
+
+  _shareDraw(mode) {
+    this._shareMode = mode;
+    this.$("sh-tabs").querySelectorAll("[data-sh]").forEach((b) => b.classList.toggle("sel", b.dataset.sh === mode));
+    const w = this._shareWerte(mode);
+    const S = 1080, Hh = 1350;
+    const cv = document.createElement("canvas");
+    cv.width = S;
+    cv.height = Hh;
+    const c = cv.getContext("2d");
+    const F = (wt, px) => `${wt} ${px}px Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+    const OR = "#F08A24";
+    c.fillStyle = "#111318";
+    c.fillRect(0, 0, S, Hh);
+    let g = c.createRadialGradient(S - 120, 120, 20, S - 120, 120, 700);
+    g.addColorStop(0, "rgba(240,138,36,.35)");
+    g.addColorStop(1, "rgba(240,138,36,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, Hh);
+    g = c.createRadialGradient(80, Hh - 80, 10, 80, Hh - 80, 600);
+    g.addColorStop(0, "rgba(64,140,255,.16)");
+    g.addColorStop(1, "rgba(64,140,255,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, Hh);
+    const P = 84;
+    c.textBaseline = "alphabetic";
+    c.fillStyle = OR;
+    c.font = F(800, 30);
+    c.fillText("A N T M I N E R   H E I Z U N G", P, 120);
+    c.fillStyle = "#fff";
+    c.font = F(900, 92);
+    c.fillText("Mein Miner heizt.", P, 230);
+    c.fillStyle = "#9aa3b2";
+    c.font = F(600, 40);
+    c.fillText(w.titel, P, 292);
+    /* Held: Wärme */
+    const rr = (x, y, ww, hh, r, fill, stroke) => {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + ww, y, x + ww, y + hh, r);
+      c.arcTo(x + ww, y + hh, x, y + hh, r);
+      c.arcTo(x, y + hh, x, y, r);
+      c.arcTo(x, y, x + ww, y, r);
+      c.closePath();
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke) {
+        c.strokeStyle = stroke;
+        c.lineWidth = 3;
+        c.stroke();
+      }
+    };
+    rr(P, 350, S - 2 * P, 300, 36, "rgba(240,138,36,.10)", "rgba(240,138,36,.55)");
+    c.fillStyle = "#c9cfda";
+    c.font = F(700, 36);
+    c.fillText("🔥  Wärme in den Puffer", P + 44, 420);
+    c.fillStyle = OR;
+    c.font = F(900, 150);
+    const wk = fmt(w.waerme, 0);
+    c.fillText(wk, P + 40, 590);
+    const wkW = c.measureText(wk).width;
+    c.fillStyle = "#fff";
+    c.font = F(800, 64);
+    c.fillText("kWh", P + 60 + wkW, 590);
+    /* Kacheln */
+    const tiles = [
+      ["₿", "erheizt", `${fmt(w.sats)} sats`],
+      ["🛢️", "Öl gespart", `${fmt(w.oel_eur, 0)} €`],
+      ["💶", "Bitcoin-Ertrag", `${fmt(w.ertrag, 2)} €`],
+      ["⏱", "Laufzeit", `${fmt(w.stunden, 0)} h`],
+      ["⚡", "Strom → Wärme", `${fmt(w.strom, 0)} kWh`],
+      w.oelfrei != null && this._settings.oel_aktiv ? ["🌿", "Tage ohne Öl", `${fmt(w.oelfrei)}`] : ["📈", "nach Netzstrom", `${fmt(w.gewinn, 2)} €`],
+    ];
+    const tw = (S - 2 * P - 30) / 2, th = 150;
+    tiles.forEach(([ic, lbl, val], k) => {
+      const x = P + (k % 2) * (tw + 30);
+      const yy = 690 + Math.floor(k / 2) * (th + 26);
+      rr(x, yy, tw, th, 28, "#1b1f27");
+      c.fillStyle = "#9aa3b2";
+      c.font = F(700, 30);
+      c.fillText(`${ic}  ${lbl}`, x + 32, yy + 56);
+      c.fillStyle = "#fff";
+      let px = 54;
+      c.font = F(900, px);
+      while (c.measureText(val).width > tw - 60 && px > 24) c.font = F(900, (px -= 4));
+      c.fillText(val, x + 32, yy + 122);
+    });
+    /* Fuß */
+    c.fillStyle = "#6f7889";
+    c.font = F(600, 28);
+    c.fillText("Heizen mit Bitcoin-Mining · Home Assistant", P, Hh - 86);
+    c.fillStyle = OR;
+    c.font = F(800, 30);
+    c.fillText("Antminer Heizung – kostenlos auf GitHub", P, Hh - 42);
+    this._shareCanvas = cv;
+    this.$("sh-img").src = cv.toDataURL("image/png");
+    this._set("sh-note", w.leer ? (mode === "gesamt" ? "Noch keine Werte gezählt." : "Für diesen Monat gibt es noch keine Werte – Monatswerte zählt die Heizung ab Version 1.5.") : "Echte Zahlen deiner Anlage. Öl gespart = Wärme × Ölpreis ÷ (Heizwert × Kesselwirkungsgrad).");
+  }
+
+  _shareSave(teilen) {
+    const cv = this._shareCanvas;
+    if (!cv) return;
+    const name = `Antminer-Heizung-${this._shareMode === "gesamt" ? "gesamt" : new Date().toISOString().slice(0, 7)}.png`;
+    cv.toBlob(async (blob) => {
+      if (!blob) return;
+      const file = new File([blob], name, { type: "image/png" });
+      if (teilen && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "Mein Miner heizt", text: "Meine Heizung mit Bitcoin-Miner 🔥₿" });
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return;
+        }
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        a.remove();
+      }, 2000);
+      if (teilen) this._set("sh-note", "Teilen geht in diesem Browser nicht direkt – das Bild wurde heruntergeladen. Du kannst es jetzt in WhatsApp oder Instagram auswählen.");
+    }, "image/png");
   }
 
   /* ----- Miner direkt verbinden ----- */
@@ -3441,6 +3884,14 @@ const TEMPLATE = `
     <div class="gw-legend"><span><i class="e"></i>Ertrag</span><span><i class="g"></i>nach Netzstrom</span><span class="dim">je Stunde · letzte 24 h</span></div>
   </section>
 
+  <section class="card fahrplan">
+    <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
+    <div class="fp-sum" data-k="fp-sum"></div>
+    <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
+    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span></div>
+    <p class="dim small" data-k="fp-note"></p>
+  </section>
+
   <div class="grid two">
     <section class="card">
       <div class="card-head">
@@ -3712,6 +4163,10 @@ const TEMPLATE = `
       </section>
     </div>
     <section class="card">
+      <div class="card-head"><h3>Miner direkt · Braiins</h3><span class="badge" data-k="lb-bx-badge">–</span></div>
+      <div data-k="lb-bx"><p class="dim">Wird geladen …</p></div>
+    </section>
+    <section class="card">
       <div class="card-head"><h3>Effizienztest · Sweet Spot</h3><span class="badge" data-k="lb-et-badge">–</span><button class="primary small" data-k="lb-et-open">⏱ Test öffnen</button></div>
       <div data-k="lb-et"></div>
     </section>
@@ -3720,8 +4175,23 @@ const TEMPLATE = `
       <div class="hb-wrap" data-k="lb-hb"></div>
     </section>
     <section class="card lotto">
-      <div class="card-head"><h3>Solo-Lotto</h3><span class="dim small" data-k="lb-lo-src"></span></div>
+      <div class="card-head"><h3>Solo-Lotto</h3><span class="badge" data-k="lo-badge">–</span><span class="dim small" data-k="lb-lo-src"></span></div>
       <div data-k="lb-lo"></div>
+      <div class="lo-ctl">
+        <div class="lo-state" data-k="lo-state"></div>
+        <div class="lo-btns"><button class="primary" data-k="lo-an">🎰 Auf Solo umstellen</button><button class="ghost" data-k="lo-aus">↩ Zurück zum normalen Pool</button><span class="ed-msg" data-k="lo-msg"></span></div>
+        <details class="lo-set" data-k="lo-set"><summary>Solo-Pool &amp; Lotto-Tag einstellen</summary>
+          <div class="lo-form">
+            <label class="wide">Deine Bitcoin-Adresse (der Gewinn geht direkt dorthin)<input type="text" data-k="lo-adr" placeholder="bc1q…" spellcheck="false"></label>
+            <label class="wide">Solo-Pool<input type="text" data-k="lo-pool" placeholder="stratum+tcp://solo.ckpool.org:3333" spellcheck="false"></label>
+            <label>Worker-Name<input type="text" data-k="lo-worker" spellcheck="false"></label>
+            <label>Lotto-Tag (automatisch)<select data-k="lo-tag"><option value="0">aus</option><option value="1">jeden Montag</option><option value="2">jeden Dienstag</option><option value="3">jeden Mittwoch</option><option value="4">jeden Donnerstag</option><option value="5">jeden Freitag</option><option value="6">jeden Samstag</option><option value="7">jeden Sonntag</option></select></label>
+            <label>Passwort deiner normalen Pools<input type="text" data-k="lo-pw" spellcheck="false"></label>
+            <div class="lo-save"><button class="primary small" data-k="lo-save">Speichern</button></div>
+          </div>
+          <p class="dim small">Beim Umstellen merkt sich die Heizung deine bisherigen Pools und stellt sie beim Zurückschalten wieder her. Die Braiins API gibt Pool-Passwörter nicht heraus – deshalb wird beim Zurückstellen das Passwort von oben benutzt (bei Braiins Pool und den meisten Pools egal, Standard „x“). Am Lotto-Tag schaltet die Heizung um 0 Uhr auf Solo und am nächsten Tag zurück. Geht nur mit der Verbindung „Braiins OS+ API“.</p>
+        </details>
+      </div>
     </section>
     <section class="card">
       <div class="card-head"><h3>Erfolge</h3><span class="badge" data-k="lb-er-badge">–</span></div>
@@ -3729,7 +4199,7 @@ const TEMPLATE = `
     </section>
     <div class="grid two">
       <section class="card"><h3>Rekorde</h3><div data-k="lb-re"></div></section>
-      <section class="card"><h3>Gesamt seit Beginn</h3><div data-k="lb-ge"></div></section>
+      <section class="card"><div class="card-head"><h3>Gesamt seit Beginn</h3><button class="primary small" data-k="lb-share">📸 Teilen-Bild</button></div><div data-k="lb-ge"></div></section>
     </div>
   </div>
 
@@ -3802,6 +4272,15 @@ const TEMPLATE = `
 </div>
 
 <!-- ===================== EFFIZIENZTEST ===================== -->
+<div class="modal" data-k="sh-modal" hidden>
+  <div class="modal-box sh-box">
+    <div class="card-head"><h3>Teilen-Bild</h3><div class="tabs" data-k="sh-tabs"><button data-sh="monat">Dieser Monat</button><button data-sh="vormonat">Letzter Monat</button><button data-sh="gesamt">Gesamt</button></div><button class="ghost small" data-k="sh-close">✕</button></div>
+    <div class="sh-prev"><img data-k="sh-img" alt="Vorschau Teilen-Bild"></div>
+    <p class="dim small" data-k="sh-note"></p>
+    <div class="ed-actions static"><button class="primary" data-k="sh-share">📤 Teilen</button><button class="ghost" data-k="sh-dl">⬇ Herunterladen</button></div>
+  </div>
+</div>
+
 <div class="modal" data-k="et-modal" hidden>
   <div class="modal-box">
     <div class="card-head"><h3>Effizienztest · Sweet Spot finden</h3><button class="ghost small" data-k="et-close">✕</button></div>
@@ -4078,6 +4557,48 @@ button.danger { color: var(--s21-alarm); }
 .lo-grid b { font-size: 24px; font-weight: 800; }
 .lo-grid small { font-size: 12px; color: var(--secondary-text-color); }
 .lo-grid .prize b { color: var(--s21-orange); }
+.lo-ctl { border-top: 1px solid var(--divider-color, rgba(127,127,127,.2)); margin-top: 8px; padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lo-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.lo-btns button[disabled] { opacity: .45; cursor: default; }
+.lo-set summary { cursor: pointer; font-weight: 600; }
+.lo-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin: 12px 0 6px; }
+.lo-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
+.lo-form label.wide { grid-column: span 3; }
+.lo-form input, .lo-form select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); min-width: 0; }
+.lo-save { display: flex; align-items: flex-end; }
+@media (max-width: 700px) { .lo-form { grid-template-columns: 1fr; } .lo-form label.wide { grid-column: auto; } }
+.bad-line { color: var(--error-color, #db4437); }
+.ok-line { color: var(--success-color, #43a047); margin: 6px 0; }
+.bx + .bx { border-top: 1px solid var(--divider-color, rgba(127,127,127,.2)); margin-top: 14px; padding-top: 14px; }
+.bx-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.bx-head .badge { margin-left: auto; }
+.bx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.bx-grid > div { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.bx-grid span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.bx-grid b { font-size: 20px; }
+.bx-grid b.ok { color: var(--success-color, #43a047); } .bx-grid b.warn { color: var(--s21-orange); } .bx-grid b.bad { color: var(--error-color, #db4437); }
+.bx-grid button { margin-top: 4px; }
+@media (max-width: 700px) { .bx-grid { grid-template-columns: 1fr; } }
+.bx-pools ul, .bx-err { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; word-break: break-all; }
+.bx-pools li.akt { font-weight: 700; }
+.bx-pools, .bx-fehler { margin-top: 12px; }
+.bx-err li { padding: 8px 10px; border-radius: 10px; background: rgba(240,138,36,.10); word-break: normal; }
+.fp-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 10px; }
+@media (max-width: 900px) { .fp-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fp-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 700px) { .fp-svg { min-width: 680px; } }
+.fp-svg .fp-b { fill: var(--s21-orange); } .fp-svg .fp-bn { fill: #e2574c; }
+.fp-svg .fp-pv { fill: rgba(255,200,40,.22); stroke: rgba(230,180,20,.8); stroke-width: 1.5; }
+.fp-svg .fp-t { fill: none; stroke: #3b82f6; stroke-width: 2.5; stroke-linejoin: round; }
+.fp-svg .fp-leer { stroke: #3b82f6; stroke-dasharray: 3 4; opacity: .5; }
+.fp-svg .fp-mid { stroke: var(--secondary-text-color); stroke-dasharray: 4 4; opacity: .6; }
+.fp-svg .fp-hit { fill: transparent; }
+.fp-svg line.fp-mv { stroke: #43a047; stroke-width: 1.5; } .fp-svg text.fp-mv { fill: #43a047; }
+.fp-svg line.fp-mk { stroke: #e2574c; stroke-width: 1.5; } .fp-svg text.fp-mk { fill: #e2574c; }
+.gw-legend i.fp-n { background: #e2574c; } .gw-legend i.fp-pv { background: rgba(255,200,40,.6); } .gw-legend i.fp-t { background: #3b82f6; height: 3px; }
+.sh-box { width: min(560px, 100%); }
+.sh-box .card-head { flex-wrap: wrap; }
+.sh-prev img { width: 100%; border-radius: 14px; display: block; background: #111318; aspect-ratio: 4 / 5; }
 .badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .bdg { border: 1px solid var(--divider-color, #e5e5e5); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; opacity: .65; }
 .bdg.got { opacity: 1; border-color: rgba(240,138,36,.6); background: linear-gradient(135deg, rgba(240,138,36,.12), transparent); }

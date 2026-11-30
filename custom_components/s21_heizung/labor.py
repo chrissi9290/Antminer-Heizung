@@ -81,6 +81,9 @@ def board_pruefen(hashes: list[float | None]) -> tuple[int | None, float | None]
     return i, (h - schnitt) / schnitt * 100
 
 
+MONAT_KEYS = ("sats", "ertrag_eur", "gewinn_eur", "stunden", "strom_kwh", "waerme_kwh")
+
+
 class Labor:
     """Läuft im Regeltakt mit. Speichert Zähler, Rekorde und freigeschaltete Erfolge."""
 
@@ -91,6 +94,7 @@ class Labor:
         self.rekorde: dict[str, dict[str, Any]] = dict(d.get("rekorde") or {})
         self.erfolge: dict[str, str] = dict(d.get("erfolge") or {})
         self.tag: dict[str, Any] = dict(d.get("tag") or {})
+        self.monate: dict[str, dict[str, float]] = {k: {a: float(b) for a, b in v.items()} for k, v in (d.get("monate") or {}).items() if isinstance(v, dict)}
         self.wache: dict[str, Any] = {"zustand": "ok", "neustarts": list(d.get("neustarts") or [])}
         self._last = time.monotonic()
         self._lauf_seit: float | None = None
@@ -102,7 +106,7 @@ class Labor:
         self.geaendert = False
 
     def daten(self) -> dict[str, Any]:
-        return {"zaehler": self.zaehler, "rekorde": self.rekorde, "erfolge": self.erfolge, "tag": self.tag, "neustarts": self.wache["neustarts"][-20:]}
+        return {"zaehler": self.zaehler, "rekorde": self.rekorde, "erfolge": self.erfolge, "tag": self.tag, "monate": self.monate, "neustarts": self.wache["neustarts"][-20:]}
 
     # ---------------------------------------------------------------- Takt
     async def tick(self) -> None:
@@ -160,6 +164,12 @@ class Labor:
 
     def _add(self, key: str, v: float) -> None:
         self.zaehler[key] = self.zaehler.get(key, 0.0) + v
+        if key in MONAT_KEYS:
+            m = self.monate.setdefault(dt_util.now().strftime("%Y-%m"), {})
+            m[key] = m.get(key, 0.0) + v
+            if len(self.monate) > 24:
+                for alt in sorted(self.monate)[:-24]:
+                    self.monate.pop(alt, None)
         self.geaendert = True
 
     def _tag_abschliessen(self) -> None:
@@ -174,6 +184,8 @@ class Labor:
                 self.zaehler["oelfrei_tage"] = 0.0
             else:
                 self._add("oelfrei_tage", 1)
+                m = self.monate.setdefault(d[:7], {})
+                m["oelfrei"] = m.get("oelfrei", 0.0) + 1
         self.zaehler["bester_tag_eur"] = float((self.rekorde.get("bester_tag_eur") or {}).get("wert", 0.0))
 
     # ---------------------------------------------------------------- Rekorde
@@ -319,6 +331,7 @@ class Labor:
             "zaehler": {k: round(v, 3) for k, v in self.zaehler.items()},
             "rekorde": self.rekorde,
             "erfolge": self.erfolge_liste(),
+            "monate": {k: {a: round(b, 3) for a, b in v.items()} for k, v in sorted(self.monate.items())[-13:]},
             "heute": {"eur": round(self.tag.get("eur", 0.0), 3), "kwh": round(self.tag.get("kwh", 0.0), 2)},
             "wache": {"zustand": self.wache["zustand"], "neustarts": self.wache["neustarts"][-5:]},
             "board": self.board,

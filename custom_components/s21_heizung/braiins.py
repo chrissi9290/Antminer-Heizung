@@ -70,6 +70,56 @@ def _status_code(details: dict[str, Any]) -> int | None:
     return None
 
 
+FEHLER_ART = [
+    (("fan", "cooling"), "Lüfter / Kühlung", "Lüfter oder Pumpe prüfen, Kühlkreis entlüften."),
+    (("overheat", "temperature", "too hot", "temp"), "Überhitzung", "Wasserdurchfluss und Vorlauftemperatur prüfen."),
+    (("psu", "power supply", "voltage"), "Netzteil / Spannung", "Netzteil, Stecker und Netzspannung prüfen."),
+    (("hashboard", "chain", "board", "asic", "chip"), "Hashboard", "Board-Stecker prüfen; bleibt es, Miner neu starten."),
+    (("pool", "stratum", "connection", "network", "dns"), "Pool / Netzwerk", "Internet und Pool-Adresse prüfen."),
+    (("tuner", "tuning", "autotun"), "Autotuning", "Tuner läuft neu ein – meist ohne Eingriff erledigt."),
+]
+
+
+def tuner_text(v: Any) -> str:
+    if isinstance(v, int):
+        return TUNER.get(v, "–")
+    t = str(v or "").lower()
+    for k, txt in (("stable", "stabil"), ("tuning", "tunt"), ("error", "Fehler"), ("disabled", "aus"), ("preheat", "Vorheizen"), ("running", "laufend")):
+        if k in t:
+            return txt
+    return "–" if not t else str(v)
+
+
+def fehler_klartext(liste: Any) -> list[dict[str, Any]]:
+    """Fehler der Braiins API in verständliche Einträge umsetzen."""
+    out = []
+    for e in liste if isinstance(liste, list) else []:
+        if not isinstance(e, dict):
+            continue
+        msg = str(e.get("message") or "")
+        codes = [c for c in e.get("error_codes") or [] if isinstance(c, dict)]
+        teile = [str(c.get("name")) + (f" {c.get('index')}" if c.get("index") is not None else "") for c in e.get("components") or [] if isinstance(c, dict) and c.get("name")]
+        text = " ".join([msg] + [str(c.get("reason") or "") for c in codes]).lower()
+        art, rat = "Meldung", ""
+        for keys, a, r in FEHLER_ART:
+            if any(k in text for k in keys):
+                art, rat = a, r
+                break
+        hint = next((str(c.get("hint")) for c in codes if c.get("hint")), "")
+        out.append(
+            {
+                "wann": e.get("timestamp"),
+                "art": art,
+                "text": msg or next((str(c.get("reason")) for c in codes if c.get("reason")), "Unbekannter Fehler"),
+                "teile": teile,
+                "code": next((c.get("code") for c in codes if c.get("code") is not None), None),
+                "rat": rat or hint,
+                "hinweis": hint if hint and hint != (rat or hint) else "",
+            }
+        )
+    return out
+
+
 def parse(raw: dict[str, Any]) -> dict[str, Any]:
     """Rohdaten der Endpunkte in die Werte umsetzen, die die Heizung braucht."""
     details = raw.get("details") or {}
@@ -110,7 +160,16 @@ def parse(raw: dict[str, Any]) -> dict[str, Any]:
     for grp in raw.get("pools") or []:
         for p in (grp.get("pools") or []) if isinstance(grp, dict) else []:
             if isinstance(p, dict):
-                pools.append({"url": p.get("url"), "user": p.get("user"), "aktiv": bool(p.get("active")), "alive": bool(p.get("alive", True))})
+                pools.append(
+                    {
+                        "url": p.get("url"),
+                        "user": p.get("user"),
+                        "gruppe": grp.get("name"),
+                        "aktiv": bool(p.get("active")),
+                        "alive": bool(p.get("alive", True)),
+                        "best": _g(p, "stats", "best_share_str") or _num(_g(p, "stats", "best_share")),
+                    }
+                )
     pt = raw.get("power_target")
     if pt is None:
         pt = _num(_g(raw.get("mode") or {}, "tunermode", "target", "powertarget", "power_target", "watt"))
@@ -132,9 +191,9 @@ def parse(raw: dict[str, Any]) -> dict[str, Any]:
         "leistungsziel": pt,
         "pt_min": _num(_g(cons, "tuner_constraints", "power_target", "min", "watt")),
         "pt_max": _num(_g(cons, "tuner_constraints", "power_target", "max", "watt")),
-        "tuner": TUNER.get(_g(raw.get("tuner_state") or {}, "overall_tuner_state"), "–"),
+        "tuner": tuner_text(_g(raw.get("tuner_state") or {}, "overall_tuner_state")),
         "fehler": len(_g(raw.get("errors") or {}, "errors", default=[]) or []),
-        "fehler_liste": (_g(raw.get("errors") or {}, "errors", default=[]) or [])[:5],
+        "fehler_liste": fehler_klartext(_g(raw.get("errors") or {}, "errors", default=[]) or [])[:8],
         "pools": pools,
         "pool": next((p["url"] for p in pools if p["aktiv"]), None),
         "locate": bool(raw.get("locate")),
@@ -246,6 +305,12 @@ class BraiinsClient:
 
     async def led(self, an: bool) -> None:
         await self._req("put", "actions/locate", an)
+
+    async def pools_lesen(self) -> Any:
+        return await self._req("get", "pools/")
+
+    async def pools_setzen(self, gruppen: list[dict[str, Any]]) -> None:
+        await self._req("put", "pools/batch", gruppen)
 
     async def leistungsziel(self, watt: int) -> None:
         await self._req("put", "performance/power-target", {"watt": int(watt)})

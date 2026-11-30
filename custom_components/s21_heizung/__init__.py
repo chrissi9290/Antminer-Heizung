@@ -462,6 +462,62 @@ async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     connection.send_result(msg["id"], {"ok": True})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/fahrplan", vol.Optional("neu"): bool})
+@websocket_api.async_response
+async def ws_fahrplan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Fahrplan heute/morgen (Stundenwerte) für die Seite."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    if msg.get("neu") or not ctrl.fahrplan:
+        await ctrl.fahrplan_rechnen(sofort=True)
+    connection.send_result(msg["id"], ctrl.fahrplan)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/lotto",
+        vol.Required("aktion"): vol.In(["an", "aus"]),
+        vol.Optional("nr"): vol.Coerce(str),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_lotto(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Solo-Lotto ein- oder ausschalten (alle verbundenen Miner oder einer)."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None or ctrl.lotto is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    nrs = [msg["nr"]] if msg.get("nr") else sorted(hass.data.get(DOMAIN, {}).get("braiins", {}).keys())
+    if not nrs:
+        connection.send_error(msg["id"], "not_connected", "Kein Miner direkt verbunden (Einstellungen → Miner verbinden).")
+        return
+    fehler = []
+    for nr in nrs:
+        err = await (ctrl.lotto.an(nr) if msg["aktion"] == "an" else ctrl.lotto.aus(nr))
+        if err:
+            fehler.append(f"Miner {nr}: {err}" if len(nrs) > 1 else err)
+    for nr in nrs:
+        conn = hass.data.get(DOMAIN, {}).get("braiins", {}).get(nr)
+        if conn:
+            await conn["coord"].async_request_refresh()
+    ctrl.publish()
+    if fehler:
+        connection.send_error(msg["id"], "failed", " ".join(fehler))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/braiins_info"})
+@callback
+def ws_braiins_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Live-Infos der direkt verbundenen Miner (Tuner, Fehler, LED, Pools)."""
+    entry = _entry(hass)
+    connection.send_result(msg["id"], _braiins_info(hass, entry) if entry else {})
+
+
 # ---------------------------------------------------------------- Braiins OS+ direkt
 def _braiins_conns(entry: ConfigEntry) -> dict[str, dict[str, str]]:
     return dict(entry.options.get(BRAIINS_KEY) or {})
@@ -687,7 +743,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

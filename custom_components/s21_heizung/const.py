@@ -1,7 +1,7 @@
 """Konstanten für die Antminer-Heizung-Integration (Domain bleibt s21_heizung für bestehende Installationen)."""
 
 DOMAIN = "s21_heizung"
-VERSION = "1.4.4"
+VERSION = "1.5.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -188,6 +188,12 @@ SETTINGS: dict[str, float | str] = {
     "miner_ips": "",  # IP-Adressen der Miner (Komma-getrennt) für miner.reboot
     "push_board": 1.0,  # Push, wenn ein Hashboard schwächelt
     "push_erfolge": 1.0,  # Push bei neuen Erfolgen
+    # Solo-Lotto
+    "solo_pool": "stratum+tcp://solo.ckpool.org:3333",
+    "solo_adresse": "",  # eigene Bitcoin-Adresse für den Blockfund
+    "solo_worker": "antminer",
+    "pool_passwort": "x",  # Passwort der normalen Pools beim Zurückstellen
+    "lotto_tag": 0.0,  # 0 = aus, 1 = Montag … 7 = Sonntag
     # Regelung und Ablauf
     "regel_intervall_min": 10.0,  # Minuten zwischen Leistungsänderungen (Automatik)
     "pumpe2_mit": 1.0,  # Wärmetauscher-Pumpe im Pufferbetrieb mit dem Miner starten
@@ -214,7 +220,7 @@ SETTINGS: dict[str, float | str] = {
     "push_pumpe": 1.0,
     "push_offline": 1.0,
 }
-SETTINGS_TEXT = {"notify_dienst", "miner_ips"}
+SETTINGS_TEXT = {"notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

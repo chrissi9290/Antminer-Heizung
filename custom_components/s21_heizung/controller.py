@@ -202,6 +202,11 @@ class Controller:
         self.labor = Labor(self)
         self._labor_saved = 0.0
         self.test_ergebnis: dict[str, Any] = {}
+        self.fahrplan: dict[str, Any] = {}
+        self._fahrplan_at = -1e9
+        self._wetter_h: list[tuple[Any, float]] = []
+        self._wetter_at = -1e9
+        self.lotto: Any = None
 
     # ---------------------------------------------------------------- Lesen
     def ent(self, role: str) -> str | None:
@@ -365,6 +370,9 @@ class Controller:
             await self.netzwerk.aktualisieren()
             self.calc_ertrag()
             self.learn()
+            await self.fahrplan_rechnen()
+            if self.lotto:
+                await self.lotto.tick()
             await self.labor.tick()
             if self.labor.geaendert and time.monotonic() - self._labor_saved > 300:
                 self.labor.geaendert = False
@@ -720,6 +728,79 @@ class Controller:
         self.vorheizen = bool(reasons) and 8 <= hour < 18
         self.vorheiz_grund = ", ".join(reasons)
 
+    # ---------------------------------------------------------------- Fahrplan heute/morgen
+    async def _wetter_stunden(self) -> None:
+        if time.monotonic() - self._wetter_at < 3600:
+            return
+        self._wetter_at = time.monotonic()
+        wid = self.ent("wetter")
+        if not wid:
+            self._wetter_h = []
+            return
+        try:
+            resp = await self.hass.services.async_call(
+                "weather", "get_forecasts", {"entity_id": wid, "type": "hourly"}, blocking=True, return_response=True
+            )
+        except Exception:  # noqa: BLE001
+            return
+        out = []
+        for item in (resp or {}).get(wid, {}).get("forecast", []) or []:
+            t = dt_util.parse_datetime(str(item.get("datetime", "")))
+            v = _num(item.get("temperature"))
+            if t and v is not None:
+                out.append((dt_util.as_local(t), v))
+        self._wetter_h = out
+
+    def _temp_um(self, t: Any) -> float | None:
+        if self._wetter_h:
+            best = min(self._wetter_h, key=lambda x: abs((x[0] - t).total_seconds()))
+            if abs((best[0] - t).total_seconds()) <= 3 * 3600:
+                return best[1]
+        return self.aussen()
+
+    def _sonne(self) -> dict[str, tuple[float, float]]:
+        st = self.hass.states.get("sun.sun")
+        if not st:
+            return {}
+        auf = dt_util.parse_datetime(str(st.attributes.get("next_rising", "")))
+        unter = dt_util.parse_datetime(str(st.attributes.get("next_setting", "")))
+        if not auf or not unter:
+            return {}
+        a, u = dt_util.as_local(auf), dt_util.as_local(unter)
+        ha, hu = a.hour + a.minute / 60, u.hour + u.minute / 60
+        heute = dt_util.now().date()
+        return {heute.isoformat(): (ha, hu), (heute + timedelta(days=1)).isoformat(): (ha, hu)}
+
+    async def fahrplan_rechnen(self, sofort: bool = False) -> None:
+        if not sofort and time.monotonic() - self._fahrplan_at < 900:
+            return
+        self._fahrplan_at = time.monotonic()
+        from .fahrplan import simulieren
+
+        await self._wetter_stunden()
+        cfg = self._settings()
+        liter = float(cfg.get("puffer_liter") or 1000)
+        try:
+            self.fahrplan = simulieren(
+                dt_util.now(),
+                decide,
+                self.inputs(),
+                self.heizbedarf,
+                self.f("pv_prognose_rest"),
+                self.f("pv_prognose_morgen"),
+                self._temp_um,
+                lambda a: self.lern.rate(a)[0],
+                liter * 1.163,
+                float(cfg.get("grundlast_w") or 400),
+                float(cfg.get("puffer_min_nutz") or 35),
+                float(cfg.get("wasseranteil") or 90) / 100,
+                self._sonne(),
+            )
+            self.fahrplan["modus"] = self.mode()
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Antminer Heizung: Fahrplan konnte nicht gerechnet werden")
+            self.fahrplan = {"ok": False, "grund": "Fehler beim Rechnen"}
+
     # ---------------------------------------------------------------- Hinweis Hähne umstellen
     async def suggest(self) -> None:
         now = time.monotonic()
@@ -867,10 +948,13 @@ class Controller:
         self.lern = Abkuehlung(data.get("kurve"))
         self.test_ergebnis = data.get("effizienztest") or {}
         self.labor = Labor(self, data.get("labor"))
+        from .lotto import Lotto
+
+        self.lotto = Lotto(self, data.get("lotto"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -911,4 +995,6 @@ class Controller:
             "kamin_an": self.kamin_an(),
             "hausspeicher_ok": self.speicher_ok,
             "effizienztest": self.test.status() if self.test else self.test_ergebnis,
+            "fahrplan": {k: self.fahrplan.get(k) for k in ("voll_um", "kamin_ab", "berechnet")},
+            "lotto": self.lotto.status() if self.lotto else {},
         }

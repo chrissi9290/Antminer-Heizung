@@ -165,8 +165,14 @@ Nutzung auf eigene Gefahr. Keine Gewähr für Schäden an Hardware, Anlage oder 
 - **Profile Eco / Normal / Turbo / Auto:** Eco begrenzt auf den Sweet Spot, Turbo erlaubt volle Leistung, Auto wählt selbst (Turbo bei kaltem Puffer und viel PV, Eco nachts und im Kühlerbetrieb). Auch als `select.s21_heizung_profil` für Automationen.
 - **Wächter:** Zieht ein Miner Strom, liefert aber keine Hashrate, kommt eine Push-Nachricht. Auf Wunsch startet die Integration ihn neu – erst über den Schalter, danach per `miner.reboot` (IP in den Einstellungen), höchstens 3× in 24 Stunden.
 - **Hashboard-Wärmebild:** alle drei Boards mit Temperatur, Hashrate, Frequenz, Spannung und aktiven Chips; ein schwächelndes Board wird markiert und per Push gemeldet.
-- **Solo-Lotto:** dein Anteil am Bitcoin-Netz, Chance auf einen eigenen Block pro Tag und Jahr, Hauptgewinn in €. Den Pool stellst du in der Weboberfläche des Miners um.
+- **Solo-Lotto:** dein Anteil am Bitcoin-Netz, Chance auf einen eigenen Block pro Tag und Jahr, Hauptgewinn in €. Mit einem Klick auf einen Solo-Pool umstellen und zurück (Braiins-OS+-API), auf Wunsch automatisch an einem festen Wochentag („Lotto-Tag“).
+- **Miner direkt · Braiins:** Autotuning-Status, Fehlermeldungen in Klartext mit Hinweis, was zu tun ist, Pools mit bestem Share, Such-LED per Knopf.
+- **Teilen-Bild:** erzeugt aus deinen echten Zahlen (Monat, Vormonat oder gesamt) ein Bild zum Teilen – für WhatsApp, Instagram & Co.
 - **Erfolge und Rekorde:** Meilensteine (Sats, kWh Wärme, Betriebsstunden, Tage ohne Ölbrenner, Ertrag) mit Push, dazu Rekorde wie höchste Hashrate, bester Tag und längste Laufzeit.
+
+## Fahrplan heute & morgen
+
+Auf der Übersicht rechnet die Integration Stunde für Stunde voraus, was die Automatik tun wird: wann der Miner läuft, mit wie viel Watt, wie viel davon aus PV und wie viel aus dem Netz, wie sich der Puffer entwickelt, wann er voll ist und ab wann Kamin oder Öl nötig werden. Dafür nutzt sie dieselbe Regel-Logik wie die Automatik, die PV-Prognose für heute und morgen, die stündliche Wettervorhersage und die gelernte Abkühlung des Puffers. Neu gerechnet wird alle 15 Minuten.
 
 ## Miner direkt verbinden
 
@@ -183,6 +189,12 @@ Unter **Einstellungen › Miner verbinden** verbindet sich die Integration selbs
 Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Datenübertragung an Dritte (außer den Bitcoin-Kursdaten von mempool.space).
 
 ## Änderungen
+
+**1.5.0**
+- Fahrplan heute & morgen auf der Übersicht: Laufzeiten, Leistung (PV/Netz), Pufferverlauf, „Puffer voll“ und „Kamin/Öl nötig ab“
+- Solo-Lotto per Klick: Miner auf einen Solo-Pool umstellen und zurück, bisherige Pools werden gesichert; optionaler Lotto-Tag
+- Miner-Labor: Karte „Miner direkt · Braiins“ mit Tuner-Status, Fehlern in Klartext, Pools und Such-LED
+- Teilen-Bild mit echten Zahlen (Monat, Vormonat, gesamt); Monatswerte werden ab dieser Version gezählt
 
 **1.4.4**
 - Pumpen je Betriebsart: im Pufferbetrieb laufen Miner-Pumpe und Wärmetauscher-Pumpe, im Kühlerbetrieb nur die Notkühler-Pumpe. Beim Umschalten wechselt die Integration die Pumpen selbst (erst die neue an, dann die alten aus); Notaus und Pumpenüberwachung prüfen immer die Pumpe der aktiven Betriebsart
