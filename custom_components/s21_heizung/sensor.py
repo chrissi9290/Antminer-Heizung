@@ -36,6 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             WaermeSensor(),
             EuroSensor(ERTRAG_ENTITY_ID, "ertrag", "Antminer Heizung Ertrag pro Stunde", "mdi:bitcoin"),
             EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Antminer Heizung Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
+            *[ZaehlerSensor(*z) for z in ZAEHLER],
         ]
     )
     from .braiins_entities import miners, sensoren
@@ -253,5 +254,72 @@ class WaermeSensor(RestoreSensor):
         self._last_w = w
         self._attr_native_value = round(self._kwh, 3)
         self._attr_extra_state_attributes = {"leistung_w": round(w)}
+        if self.hass and self.platform:
+            self.async_write_ha_state()
+
+
+def _kw(ctrl, key: str) -> float:
+    e = ctrl.ertrag or {}
+    if key == "strom":
+        return ctrl.total_power() / 1000
+    if key == "netz":
+        return float(e.get("netzanteil_w") or 0) / 1000
+    if key == "pv":
+        return float(e.get("pv_anteil_w") or 0) / 1000
+    if key == "sats":
+        return float(e.get("sats_h") or 0) if ctrl.total_power() > 200 else 0.0
+    if key == "ertrag":
+        return float(e.get("ertrag") or 0) if ctrl.total_power() > 200 else 0.0
+    return 0.0
+
+
+# entity_id-Endung, Name, Schlüssel, Einheit, Geräteklasse, Statusklasse, Symbol
+ZAEHLER = [
+    ("strom", "Antminer Heizung Miner-Strom", "strom", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:lightning-bolt"),
+    ("netzstrom", "Antminer Heizung Miner-Netzstrom", "netz", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:transmission-tower"),
+    ("pvstrom", "Antminer Heizung Miner-PV-Strom", "pv", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:solar-power"),
+    ("sats", "Antminer Heizung Bitcoin erheizt", "sats", "sats", None, SensorStateClass.TOTAL_INCREASING, "mdi:bitcoin"),
+    ("ertrag_gesamt", "Antminer Heizung Ertrag gesamt", "ertrag", "EUR", SensorDeviceClass.MONETARY, SensorStateClass.TOTAL, "mdi:cash"),
+]
+
+
+class ZaehlerSensor(RestoreSensor):
+    """Zähler fürs Energie-Dashboard und die Langzeitstatistik (integriert die Leistung bzw. den Wert pro Stunde)."""
+
+    _attr_should_poll = False
+
+    def __init__(self, suffix: str, name: str, key: str, unit, dc, sc, icon: str) -> None:
+        self.entity_id = f"sensor.s21_heizung_{suffix}"
+        self._attr_unique_id = f"s21_heizung_{suffix}"
+        self._attr_name = name
+        self._key = key
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_class = dc
+        self._attr_state_class = sc
+        self._attr_icon = icon
+        self._attr_suggested_display_precision = 0 if key == "sats" else 2 if key == "ertrag" else 3
+        self._wert = 0.0
+        self._last: float | None = None
+        self._last_rate = 0.0
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        try:
+            self._wert = float(last.native_value) if last and last.native_value is not None else 0.0
+        except (TypeError, ValueError):
+            self._wert = 0.0
+        self._attr_native_value = round(self._wert, 3)
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_UPDATE, self._update))
+
+    @callback
+    def _update(self) -> None:
+        ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+        now = time.monotonic()
+        if self._last is not None:
+            self._wert += self._last_rate * min(now - self._last, 60.0) / 3600
+        self._last = now
+        self._last_rate = max(0.0, _kw(ctrl, self._key)) if ctrl else 0.0
+        self._attr_native_value = round(self._wert, 0 if self._key == "sats" else 4)
         if self.hass and self.platform:
             self.async_write_ha_state()

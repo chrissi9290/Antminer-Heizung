@@ -7,7 +7,19 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 ![Übersicht](docs/uebersicht.png)
 
-> Die Bilder zeigen Beispieldaten.
+> Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
+
+### Neu in 2.0
+- **Online-Demo** zum Ausprobieren ohne Installation: `docs/demo` – auf GitHub unter Settings → Pages → „Deploy from branch“, Ordner `/docs` einschalten, dann erreichbar unter `https://chrissi9290.github.io/Antminer-Heizung/demo/` (mit `?lang=en` auf Englisch).
+- **Einrichtungs-Assistent:** Schritt für Schritt Miner, Puffer, Strom, Pumpen – passende Sensoren werden vorgeschlagen.
+- **Demo-Modus:** Die ganze Seite mit Beispieldaten ausprobieren, ohne dass etwas geschaltet wird.
+- **Englisch:** Seite und Dashboard-Karte auf Deutsch oder Englisch (folgt der Home-Assistant-Sprache, umstellbar).
+- **Diagnose-Download** für Fehlerberichte, Passwörter geschwärzt.
+- **Lohnt sich das?** Live-Grenze, bis zu welchem Strompreis Mining + Wärme günstiger ist als Öl/Holz – auf Wunsch steuert die Automatik danach.
+- **Wärmebedarf des Hauses lernen:** kWh pro Tag je Außentemperatur, Heizgrenze, Vorhersage für heute und morgen.
+- **Klügere Strombörse:** plant Netzstrom über den ganzen Zeitraum, auch Vorladen in billigen Nächten, in feinen Leistungsstufen.
+- **Dashboard-Karte** `custom:antminer-heizung-card` für jedes Dashboard.
+- **Energie-Dashboard:** Zähler für Miner-Strom, Netz- und PV-Anteil, Wärme, erheizte Sats und Ertrag.
 
 ---
 
@@ -211,7 +223,29 @@ Unter **Einstellungen › Miner verbinden** verbindet sich die Integration selbs
 
 Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Datenübertragung an Dritte (außer den Bitcoin-Kursdaten von mempool.space).
 
+## Dashboard-Karte
+
+Die Karte wird automatisch geladen. Im Dashboard „Karte hinzufügen“ → „Antminer Heizung“ wählen oder per YAML:
+
+```yaml
+type: custom:antminer-heizung-card
+fahrplan: true   # Mini-Fahrplan der nächsten 24 h
+title: Heizung   # optional
+```
+
+## Energie-Dashboard
+
+Neue Zähler (Langzeitstatistik): `sensor.s21_heizung_strom` (Miner-Strom), `sensor.s21_heizung_netzstrom`, `sensor.s21_heizung_pvstrom`, `sensor.s21_heizung_waerme` (Wärme ins Wasser), `sensor.s21_heizung_sats` und `sensor.s21_heizung_ertrag_gesamt` (€). Miner-Strom kannst du im Energie-Dashboard unter „Einzelne Geräte“ hinzufügen.
+
 ## Änderungen
+
+**2.0.0**
+- Einrichtungs-Assistent, Demo-Modus, englische Oberfläche, Diagnose-Download
+- „Lohnt sich das?“: Rentabilitätsgrenze (Bitcoin je kWh + Wärmewert gegen Strompreis), optional als Steuerung
+- Wärmebedarf des Hauses lernen (Tagesbilanz je Außentemperatur), Fahrplan nutzt ihn als Ersatz für noch nicht gelernte Abkühlung
+- Strombörse: Planung über den ganzen Zeitraum in 500-W-Schritten statt ganzer Stunden mit Volllast
+- Dashboard-Karte `custom:antminer-heizung-card`
+- Energie-Zähler für Energie-Dashboard und Statistik
 
 **1.7.0**
 - Fahrplan-Steuerung: Strategien Regelung, PV, Strombörse (günstigste Stunden mit Soll-Temperatur), Wärmebedarf (Soll Tag/Nacht) und Manuell (Zeitfenster je Wochentag: an mit x W, aus, Puffer auf Temperatur)

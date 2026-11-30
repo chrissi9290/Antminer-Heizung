@@ -252,6 +252,11 @@ class Controller:
         self._wetter_at = -1e9
         self.lotto: Any = None
         self.plan_stunden: dict[Any, dict[str, Any]] = {}
+        from .hauswaerme import Hauswaerme
+
+        self.haus = Hauswaerme()
+        self._haus_last: float | None = None
+        self.rent: dict[str, Any] = {}
         self._plan_key = ""
         self.preise: dict[Any, float] = {}
         self.preis_klasse: dict[Any, str] = {}
@@ -818,12 +823,8 @@ class Controller:
                 _LOGGER.debug("Antminer Heizung: tibber.get_prices fehlgeschlagen", exc_info=True)
         self.preise = je_stunde(werte, dt_util.as_local)
         cfg = self._settings()
-        self.preis_klasse = einordnen(
-            self.preise,
-            float(cfg.get("dyn_billig_ct") or 0),
-            int(float(cfg.get("dyn_billig_stunden") or 0)),
-            float(cfg.get("dyn_teuer_ct") or 0),
-        )
+        self.calc_rentabel()
+        self.preis_klasse = einordnen(self.preise, *self._schwellen())
         self._preise_quelle = quelle if self.preise else ""
 
     def _stunde(self, t: Any) -> Any:
@@ -841,7 +842,13 @@ class Controller:
         return p
 
     def preis_modus_um(self, t: Any) -> str:
-        if not self.cfg("dyn_steuern"):
+        rent = bool(self.cfg("rentabel_steuern")) and bool(self.rent)
+        if not self.cfg("dyn_steuern") and not rent:
+            return ""
+        if not self.preise:
+            if rent:  # fester Tarif: Netzstrom nur, wenn er günstiger heizt als Öl/Holz
+                ct = self.aktueller_preis() * 100
+                return "billig" if ct < self.rent["grenze_kuehler_ct"] else "teuer" if ct >= self.rent["grenze_ct"] else ""
             return ""
         return self.preis_klasse.get(self._stunde(t), "")
 
@@ -918,7 +925,7 @@ class Controller:
                 self.f("pv_prognose_rest"),
                 self.f("pv_prognose_morgen"),
                 self._temp_um,
-                lambda a: self.lern.rate(a)[0],
+                self.rate_k_h,
                 liter * 1.163,
                 float(cfg.get("grundlast_w") or 400),
                 float(cfg.get("puffer_min_nutz") or 35),
@@ -940,7 +947,10 @@ class Controller:
                     stunden.append(h)
                     h += timedelta(hours=1)
                 preis = (lambda t: self.preis_um(t)) if self.preise else (lambda t: None)
-                self.plan_stunden, self.fahrplan = planer.boerse(sim, stunden, cfg, preis, festpreis, maxw, self.nv("puffer_aus"))
+                billig, _, _ = self._schwellen()
+                self.plan_stunden, self.fahrplan = planer.boerse(
+                    sim, stunden, {**cfg, "dyn_billig_ct": billig}, preis, festpreis, maxw, self.nv("puffer_aus"), float(basis["minw"])
+                )
             elif strategie == "regelung":
                 self.plan_stunden = {}
                 self.fahrplan = sim(None)
@@ -1061,6 +1071,9 @@ class Controller:
 
     # ---------------------------------------------------------------- Ertrag
     def calc_ertrag(self) -> None:
+        if time.monotonic() - getattr(self, "_rent_at", -1e9) > 300:
+            self._rent_at = time.monotonic()
+            self.calc_rentabel()
         hs = sum(hashrate_hs(self.f(m["hashrate"]), self.attr(m["hashrate"], "unit_of_measurement")) for m in self.miners())
         self.ertrag = berechne(
             hs,
@@ -1100,9 +1113,103 @@ class Controller:
         if self.lern.geaendert:
             self.lern.geaendert = False
             self.save()
+        self._haus_messen(mittel, aussen)
         h, n = self.lern.reicht_h(mittel, float(self.cfg("puffer_min_nutz") or 35), aussen)
         r, _ = self.lern.rate(aussen)
         self.reicht = {"reicht_h": round(h, 2) if h is not None else None, "rate": round(r, 2) if r is not None else None, "messungen": n, "aussen": aussen}
+
+    def cap_wh_k(self) -> float:
+        return float(self.cfg("puffer_liter") or 1000) * 1.163
+
+    def _haus_messen(self, mittel: float | None, aussen: float | None) -> None:
+        now = time.monotonic()
+        dt_h = (now - self._haus_last) / 3600 if self._haus_last is not None else 0.0
+        self._haus_last = now
+        cfg = self._settings()
+        miner_kw = 0.0 if self.kuehler() else self.total_power() / 1000 * float(cfg.get("wasseranteil") or 90) / 100
+        oel_kw = 0.0
+        if cfg.get("oel_aktiv") and self.labor._oel_an():
+            oel_kw = float(cfg.get("oel_duese_lh") or 0) * float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100
+        kamin = self.f("kamin_waerme") if self.ent("kamin_waerme") else None
+        if self.haus.messen(
+            dt_util.now().date().isoformat(),
+            dt_h,
+            mittel * self.cap_wh_k() / 1000 if mittel is not None else None,
+            aussen,
+            miner_kw,
+            oel_kw,
+            kamin,
+            bool(cfg.get("kamin_aktiv")) and self.kamin_an(),
+        ):
+            self.save()
+
+    def rate_k_h(self, aussen: float | None) -> float | None:
+        """Abkühlung des Puffers in K/h: gelernt, sonst aus dem Wärmebedarf des Hauses."""
+        r = self.lern.rate(aussen)[0]
+        if r is None:
+            kw = self.haus.kw(aussen)
+            if kw is not None:
+                r = kw * 1000 / self.cap_wh_k()
+        return r
+
+    def haus_status(self) -> dict[str, Any]:
+        cap = self.cap_wh_k()
+        anteil = float(self.cfg("wasseranteil") or 90) / 100
+        miner_tag = self.profil_max() * len(self.miners()) / 1000 * 24 * anteil
+
+        def rate_kw(t: float) -> float | None:
+            r = self.lern.rate(t)[0]
+            return r * cap / 1000 if r is not None else None
+
+        out = self.haus.status(self.aussen(), miner_tag, rate_kw)
+        # Vorhersage heute/morgen aus der Wettervorhersage
+        tage: dict[str, list[float]] = {}
+        for t, v in self._wetter_h:
+            tage.setdefault(t.date().isoformat(), []).append(v)
+        out["vorhersage"] = [
+            {"datum": d, "aussen": round(sum(v) / len(v), 1), "kwh": round(self.haus.kwh_tag(sum(v) / len(v)), 1) if self.haus.kwh_tag(sum(v) / len(v)) is not None else None}
+            for d, v in sorted(tage.items())[:3]
+            if len(v) >= 12
+        ]
+        return out
+
+    # ---------------------------------------------------------------- Rentabilität
+    def calc_rentabel(self) -> None:
+        from .ertrag import rentabel
+
+        cfg = self._settings()
+        jth = 0.0
+        pts = (self.test_ergebnis or {}).get("punkte") or []
+        sw = (self.test_ergebnis or {}).get("sweet_w")
+        best = next((p for p in pts if p.get("ziel") == sw), None)
+        if best and best.get("jth"):
+            jth = float(best["jth"])
+        if not jth:
+            effs = [self.f(m["efficiency"]) for m in self.miners() if m.get("efficiency")]
+            effs = [e for e in effs if e and 5 < e < 60]
+            jth = sum(effs) / len(effs) if effs else 16.0
+        if cfg.get("oel_aktiv"):
+            w = float(cfg.get("oelpreis") or 0) / max(0.1, float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100)
+            ersatz = "Öl"
+        else:
+            w = float(cfg.get("holzpreis_rm") or 0) / max(1.0, float(cfg.get("holz_kwh_rm") or 2100) * float(cfg.get("kamin_wirkungsgrad") or 75) / 100)
+            ersatz = "Holz"
+        r = rentabel(self.netzwerk.daten, self.f("btc_kurs"), float(cfg.get("pool_gebuehr") or 0), jth, w, float(cfg.get("wasseranteil") or 90) / 100)
+        if r:
+            jetzt = self.aktueller_preis() * 100
+            r.update(ersatz=ersatz, jetzt_ct=round(jetzt, 2), lohnt_heizen=jetzt < r["grenze_ct"], lohnt_immer=jetzt < r["grenze_kuehler_ct"])
+        self.rent = r
+
+    def _schwellen(self) -> tuple[float, int, float]:
+        """Preisgrenzen (billig ct, günstigste N Stunden, teuer ct) – mit Rentabilität, wenn eingeschaltet."""
+        cfg = self._settings()
+        billig = float(cfg.get("dyn_billig_ct") or 0)
+        n = int(float(cfg.get("dyn_billig_stunden") or 0))
+        teuer = float(cfg.get("dyn_teuer_ct") or 0)
+        if cfg.get("rentabel_steuern") and self.rent:
+            billig = max(billig, self.rent["grenze_kuehler_ct"])
+            teuer = min(teuer, self.rent["grenze_ct"]) if teuer > 0 else self.rent["grenze_ct"]
+        return billig, n, teuer
 
     async def async_load(self) -> None:
         from homeassistant.helpers.storage import Store
@@ -1112,13 +1219,16 @@ class Controller:
         self.lern = Abkuehlung(data.get("kurve"))
         self.test_ergebnis = data.get("effizienztest") or {}
         self.labor = Labor(self, data.get("labor"))
+        from .hauswaerme import Hauswaerme
+
+        self.haus = Hauswaerme(data.get("haus"))
         from .lotto import Lotto
 
         self.lotto = Lotto(self, data.get("lotto"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten()}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1164,6 +1274,8 @@ class Controller:
             "strompreis_dyn": bool(self.preise),
             "strompreis_klasse": self.preis_modus_um(dt_util.now()) if self.preise else "",
             "fahrplan_strategie": str(self.cfg("fp_strategie") or "regelung"),
+            "rentabel": self.rent,
+            "haus": {"heute_kwh": self.haus.kwh_tag(self.aussen()), "heizgrenze": (self.haus.modell or {}).get("heizgrenze"), "tage": len(self.haus.punkte)},
             "fahrplan_vorgabe": (self.plan_um(dt_util.now()) or {}).get("grund", ""),
             "lotto": self.lotto.status() if self.lotto else {},
         }

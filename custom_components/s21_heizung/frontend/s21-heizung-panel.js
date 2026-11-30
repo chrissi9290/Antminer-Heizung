@@ -2,7 +2,7 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-const PANEL_VERSION = "1.7.0";
+const PANEL_VERSION = "2.0.0";
 
 const SETTINGS_DEFAULT = {
   strompreis: 0.26,
@@ -231,8 +231,9 @@ const HIST_HOURS = 24;
 const HIST_REFRESH_MS = 5 * 60 * 1000;
 
 /* ---------- Hilfsfunktionen ---------- */
+let LOCALE = "de-DE";
 const fmt = (v, d = 0) =>
-  Number.isFinite(v) ? v.toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
+  Number.isFinite(v) ? v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
 
 function tempColor(t) {
   if (!Number.isFinite(t)) return "#8a8f98";
@@ -248,6 +249,15 @@ function tempColor(t) {
     }
   }
   return `rgb(${stops[stops.length - 1][1]})`;
+}
+
+/* Zahlen in Texten (für die Übersetzung): 2.410 · 0,218 · 12:30 · −5 */
+const NUM_RE = /[−-]?\d+(?:[.,:]\d+)*/g;
+function enNum(m) {
+  if (LOCALE !== "de-DE" || m.includes(":")) return m;
+  const groups = m.replace(/^[−-]/, "").split(/[.,]/);
+  if (m.split(".").length > 2 && groups.slice(1).some((g) => g.length !== 3)) return m; /* Datum */
+  return m.replace(/[.,]/g, (c) => (c === "." ? "," : "."));
 }
 
 function escapeHtml(s) {
@@ -308,9 +318,25 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   set hass(h) {
+    this._realHass = h;
+    if (!this._lang) {
+      let l = null;
+      try {
+        l = localStorage.getItem("s21_lang");
+      } catch (e) {}
+      this._lang = l || ((h && h.language) || "de").toLowerCase().startsWith("de") ? (l || "de") : "en";
+    }
+    if (this._demo) {
+      if (this._menu) this._menu.hass = h;
+      return;
+    }
+    this._setHass(h);
+  }
+
+  _setHass(h) {
     this._hass = h;
     if (!this._built) this._build();
-    if (this._menu) this._menu.hass = h;
+    if (this._menu) this._menu.hass = this._realHass || h;
     if (!this._cfgRequested) this._loadConfig();
     if (!this._updTimer) {
       this._updTimer = setTimeout(() => {
@@ -430,6 +456,7 @@ class S21HeizungPanel extends HTMLElement {
       this._buildSettingsForm();
       if (this._loFill) this._loFill();
       this._dyFill();
+      setTimeout(() => this._wzMaybeAuto(), 600);
       if (!this._fsDirty) this._fsFill();
       this._renderDirekt();
     } catch (e) {
@@ -911,6 +938,23 @@ class S21HeizungPanel extends HTMLElement {
     this.$("fp-neu").addEventListener("click", () => this._loadFahrplan(true));
     this.$("fpo-open").addEventListener("click", () => this._setView("fahrplan"));
     this._fsSetup();
+    this._wzSetup();
+    this.$("wz-open").addEventListener("click", () => this._wzOpen());
+    this.$("demo-open").addEventListener("click", () => this._demoStart());
+    this.$("demo-stop").addEventListener("click", () => this._demoStop());
+    this.$("diag-btn").addEventListener("click", () => this._diagnose());
+    this.$("lang-sel").value = this._lang || "de";
+    if (this._lang === "en") this._applyLang();
+    this.$("lang-sel").addEventListener("change", (ev) => this._setLang(ev.target.value));
+    this.$("rt-an").addEventListener("change", () => (this._rtDirty = true));
+    this.$("rt-save").addEventListener("click", async () => {
+      const ok = await this._putSettings({ rentabel_steuern: this.$("rt-an").checked ? 1 : 0 });
+      this._rtDirty = false;
+      const m = this.$("rt-msg");
+      m.textContent = ok ? "✓ Gespeichert" : "Fehler";
+      m.className = `ed-msg ${ok ? "ok" : "bad"}`;
+      if (ok) this._loadFahrplan(true);
+    });
     this.$("dy-save").addEventListener("click", async () => {
       const num = (k) => Math.max(0, parseFloat(String(this.$(k).value).replace(",", ".")) || 0);
       const ok = await this._putSettings({ dyn_steuern: this.$("dy-an").checked ? 1 : 0, dyn_billig_ct: num("dy-billig"), dyn_billig_stunden: Math.min(24, Math.round(num("dy-n"))), dyn_teuer_ct: num("dy-teuer") });
@@ -1153,7 +1197,7 @@ class S21HeizungPanel extends HTMLElement {
       const h = (V * WH_PER_L_K * (aus - mean)) / 1000 / trend.kw;
       full = h > 48 ? "> 2 Tage" : `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} min`;
       const at = new Date(Date.now() + h * 3600e3);
-      fullSrc = `ca. ${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr (bis ${fmt(aus)} °C)`;
+      fullSrc = `ca. ${at.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })} Uhr (bis ${fmt(aus)} °C)`;
     } else if (trend) fullSrc = "Puffer lädt gerade nicht";
     // Reichweite: bis „Puffer leer“ (Mindesttemperatur) – gelernte Abkühlung, sonst aktueller Trend
     let reicht = "–";
@@ -1174,7 +1218,7 @@ class S21HeizungPanel extends HTMLElement {
     } else if (trend) [reicht, reichtSrc] = ["stabil", "kaum Entnahme · lernt noch"];
     if (Number.isFinite(hReicht)) {
       const at = new Date(Date.now() + hReicht * 3600e3);
-      reicht = hReicht > 48 ? "> 2 Tage" : `${at.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+      reicht = hReicht > 48 ? "> 2 Tage" : `${at.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })} Uhr`;
       if (at.toDateString() !== new Date().toDateString() && hReicht <= 48) reichtSrc = `morgen, ${reichtSrc}`;
       const kH2 = this.num("kamin_heiss");
       const kK2 = this.num("kamin_kalt");
@@ -1645,10 +1689,10 @@ class S21HeizungPanel extends HTMLElement {
     if (this._bilanzTab === "month") html += this._recAll ? this._calendarHtml() : "";
     if (this._bilanzTab === "month" && this._calDay != null) {
       const d = new Date(this._calDay);
-      html += `<div class="day-head"><b>${d.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" })}</b><button class="ghost small" data-cal="back">Ganzer Monat</button></div>`;
+      html += `<div class="day-head"><b>${d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })}</b><button class="ghost small" data-cal="back">Ganzer Monat</button></div>`;
     }
     if (this._bilanzTab === "year" && this._yearStart)
-      html += `<div class="day-head"><b>Seit ${this._yearStart.toLocaleDateString("de-DE", { month: "long", year: "numeric" })}</b></div>`;
+      html += `<div class="day-head"><b>Seit ${this._yearStart.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })}</b></div>`;
     const e = this._period();
     if (!this._recToday && !this._recAll && !e) html += `<p class="dim">Wird berechnet …</p>`;
     else if (!e || !e.n)
@@ -1799,7 +1843,7 @@ class S21HeizungPanel extends HTMLElement {
     const pctW = Number.isFinite(hours) ? Math.min(100, (hours / iv) * 100) : 0;
     this.$("wartung-bar").style.width = `${pctW}%`;
     this.$("wartung-bar").className = pctW >= 100 ? "bad" : pctW >= 90 ? "warn" : "";
-    this._set("wartung-txt", !(s.wartung_letzte > 0) ? "Nach der nächsten Wartung „Wartung erledigt“ tippen – dann zählt der Zähler die Betriebsstunden." : Number.isFinite(hours) ? `${fmt(hours)} / ${fmt(iv)} h · letzte Wartung ${new Date(s.wartung_letzte * 1000).toLocaleDateString("de-DE")}` : "");
+    this._set("wartung-txt", !(s.wartung_letzte > 0) ? "Nach der nächsten Wartung „Wartung erledigt“ tippen – dann zählt der Zähler die Betriebsstunden." : Number.isFinite(hours) ? `${fmt(hours)} / ${fmt(iv)} h · letzte Wartung ${new Date(s.wartung_letzte * 1000).toLocaleDateString(LOCALE)}` : "");
 
     const bad = items.filter((i) => i.st === "bad").length;
     const warn = items.filter((i) => i.st === "warn").length;
@@ -2185,7 +2229,7 @@ class S21HeizungPanel extends HTMLElement {
           ? `<ul class="bx-err">${fl
               .map(
                 (e) =>
-                  `<li><b>${escapeHtml(e.art || "Meldung")}</b>${e.teile && e.teile.length ? ` · ${escapeHtml(e.teile.join(", "))}` : ""}<br><span>${escapeHtml(e.text || "")}</span>${e.rat ? `<br><small class="dim">👉 ${escapeHtml(e.rat)}</small>` : ""}${e.hinweis ? `<br><small class="dim">Miner: ${escapeHtml(e.hinweis)}</small>` : ""}${e.wann ? `<br><small class="dim">${escapeHtml(new Date(e.wann).toLocaleString("de-DE"))}</small>` : ""}</li>`
+                  `<li><b>${escapeHtml(e.art || "Meldung")}</b>${e.teile && e.teile.length ? ` · ${escapeHtml(e.teile.join(", "))}` : ""}<br><span>${escapeHtml(e.text || "")}</span>${e.rat ? `<br><small class="dim">👉 ${escapeHtml(e.rat)}</small>` : ""}${e.hinweis ? `<br><small class="dim">Miner: ${escapeHtml(e.hinweis)}</small>` : ""}${e.wann ? `<br><small class="dim">${escapeHtml(new Date(e.wann).toLocaleString(LOCALE))}</small>` : ""}</li>`
               )
               .join("")}</ul>`
           : `<p class="ok-line">✓ Keine Fehler gemeldet</p>`;
@@ -2223,7 +2267,7 @@ class S21HeizungPanel extends HTMLElement {
     if (n) {
       const seit = Object.values(akt)[0].seit;
       const h = seit ? (Date.now() - new Date(seit).getTime()) / 3600e3 : NaN;
-      html += `<p>Solo seit <b>${seit ? new Date(seit).toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}</b>${Number.isFinite(h) ? ` (${fmt(h, 1)} h)` : ""} auf <b>${escapeHtml(Object.values(akt)[0].pool || "")}</b>${Object.values(akt)[0].auto ? " · Lotto-Tag" : ""}.</p>`;
+      html += `<p>Solo seit <b>${seit ? new Date(seit).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}</b>${Number.isFinite(h) ? ` (${fmt(h, 1)} h)` : ""} auf <b>${escapeHtml(Object.values(akt)[0].pool || "")}</b>${Object.values(akt)[0].auto ? " · Lotto-Tag" : ""}.</p>`;
     } else if (!adr) html += `<p class="dim">Trage unten deine Bitcoin-Adresse ein – dann geht es mit einem Klick los.</p>`;
     if (lo.fehler) html += `<p class="bad-line">⚠ ${escapeHtml(lo.fehler)}</p>`;
     const v = lo.verlauf || [];
@@ -2263,8 +2307,8 @@ class S21HeizungPanel extends HTMLElement {
       return;
     }
     const st = fp.stunden;
-    const wd = (iso) => new Date(iso).toLocaleDateString("de-DE", { weekday: "short" });
-    const hm = (iso) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const wd = (iso) => new Date(iso).toLocaleDateString(LOCALE, { weekday: "short" });
+    const hm = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
     const heuteKey = new Date(st[0].t).toDateString();
     const wann = (iso) => (new Date(iso).toDateString() === heuteKey ? `heute ${hm(iso)}` : `${wd(iso)} ${hm(iso)}`);
     const bt = fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
@@ -2374,12 +2418,14 @@ class S21HeizungPanel extends HTMLElement {
     this._set("fp-note", notes.join(" · ") + ".");
     /* Strompreis-Karte */
     this._renderPreis(fp, wann);
+    this._renderRentabel(fp);
+    this._renderHaus(fp);
     /* Stundentabelle */
     const rows = st
       .map((x) => {
         const d = new Date(x.t);
         const neuerTag = d.getHours() === 0 && d.getMinutes() === 0;
-        return `${neuerTag ? `<tr class="fp-day"><td colspan="8">${d.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "2-digit" })}</td></tr>` : ""}<tr class="${x.w ? "on" : ""}">
+        return `${neuerTag ? `<tr class="fp-day"><td colspan="8">${d.toLocaleDateString(LOCALE, { weekday: "long", day: "2-digit", month: "2-digit" })}</td></tr>` : ""}<tr class="${x.w ? "on" : ""}">
           <td>${hm(x.t)}</td><td><b>${x.w ? fmt(x.w) + " W" : "–"}</b></td><td>${fmt(x.pv)} W</td><td class="${x.netz ? "netz" : ""}">${x.netz ? fmt(x.netz) + " W" : "–"}</td>
           <td class="${x.klasse ? "pk-" + x.klasse : ""}">${x.preis != null ? fmt(x.preis, 1) : "–"}</td><td>${fmt(x.oben, 1)} °C</td><td>${x.aussen != null ? fmt(x.aussen) + " °C" : "–"}</td><td class="dim">${escapeHtml(x.grund)}</td></tr>`;
       })
@@ -2406,6 +2452,82 @@ class S21HeizungPanel extends HTMLElement {
     const k = sa.strompreis_klasse || "";
     b.textContent = Number.isFinite(p) ? `${fmt(p * 100, 1)} ct${k === "billig" ? " · günstig" : k === "teuer" ? " · teuer" : ""}${sa.strompreis_dyn ? "" : " · fest"}` : "–";
     b.className = `badge ${k === "billig" ? "ok" : k === "teuer" ? "warn" : ""}`;
+  }
+
+  _renderRentabel(fp) {
+    const box = this.$("rt-body");
+    if (!box) return;
+    const r = fp.rentabel || {};
+    const b = this.$("rt-badge");
+    if (!r.grenze_ct) {
+      box.innerHTML = `<p class="dim">Bitcoin-Netzdaten werden geladen …</p>`;
+      b.textContent = "–";
+      return;
+    }
+    const j = r.jetzt_ct;
+    b.textContent = r.lohnt_immer ? "lohnt sich immer" : r.lohnt_heizen ? "lohnt sich zum Heizen" : `${r.ersatz} ist günstiger`;
+    b.className = `badge ${r.lohnt_heizen ? "ok" : "warn"}`;
+    const max = Math.max(r.grenze_ct * 1.4, j * 1.15, 10);
+    const pos = (v) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
+    const html = `
+      <p class="rt-verdict ${r.lohnt_heizen ? "ok" : "bad"}">${r.lohnt_immer ? "✅ Strom ist so billig, dass sich Mining sogar ohne Wärmebedarf lohnt." : r.lohnt_heizen ? `✅ Heizen mit dem Miner ist gerade günstiger als mit ${r.ersatz}.` : `⚠️ Mit Netzstrom ist ${r.ersatz} gerade günstiger – Miner am besten nur mit PV.`}</p>
+      <div class="rt-scale">
+        <div class="rt-zone z1" style="width:${pos(r.grenze_kuehler_ct)}"></div>
+        <div class="rt-zone z2" style="left:${pos(r.grenze_kuehler_ct)};width:calc(${pos(r.grenze_ct)} - ${pos(r.grenze_kuehler_ct)})"></div>
+        <div class="rt-zone z3" style="left:${pos(r.grenze_ct)};right:0"></div>
+        <div class="rt-mark" style="left:${pos(j)}"><span>jetzt ${fmt(j, 1)} ct</span></div>
+      </div>
+      <div class="rt-leg"><span><i class="z1"></i>lohnt immer (unter ${fmt(r.grenze_kuehler_ct, 1)} ct)</span><span><i class="z2"></i>lohnt zum Heizen (bis ${fmt(r.grenze_ct, 1)} ct)</span><span><i class="z3"></i>${escapeHtml(r.ersatz)} günstiger</span></div>
+      <div class="gw-stats">
+        <div class="gw-stat"><span>Bitcoin je kWh</span><b>${fmt(r.mining_ct, 1)} ct</b><small>${fmt(r.sats_kwh)} sats · bei ${fmt(r.jth, 1)} J/TH</small></div>
+        <div class="gw-stat"><span>Wärme je kWh</span><b>${fmt(r.waerme_ct, 1)} ct</b><small>ersetzt ${escapeHtml(r.ersatz)}</small></div>
+        <div class="gw-stat"><span>Grenze mit Wärmebedarf</span><b>${fmt(r.grenze_ct, 1)} ct</b><small>Ertrag + Wärme</small></div>
+        <div class="gw-stat"><span>Hashprice</span><b>${fmt(r.hashprice_eur * 100, 2)} ct</b><small>je TH/s und Tag</small></div>
+      </div>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+    const cb = this.$("rt-an");
+    if (document.activeElement !== cb && !this._rtDirty) cb.checked = !!fp.rentabel_steuern;
+  }
+
+  _renderHaus(fp) {
+    const box = this.$("hw-body");
+    if (!box) return;
+    const h = fp.haus || {};
+    const m = h.modell;
+    const pts = h.punkte || [];
+    const est = (h.aus_abkuehlung || []).filter((p) => p[1] != null);
+    const b = this.$("hw-badge");
+    b.textContent = m ? `${pts.length} Tage gelernt` : `${pts.length} von ${h.min_punkte || 5} Tagen`;
+    b.className = `badge ${m ? "ok" : ""}`;
+    const kwhAt = (t) => (m ? Math.max(0, m.a + m.b * t) : null);
+    const W = 520, H = 220, L = 40, R = 12, T = 12, B = 28;
+    const xs = [-15, 20];
+    const ys = [0, Math.max(20, ...pts.map((p) => p[1]), ...est.map((p) => p[1]), m ? kwhAt(-15) : 0) * 1.1];
+    const X = (t) => L + ((t - xs[0]) / (xs[1] - xs[0])) * (W - L - R);
+    const Y = (k) => T + (1 - (k - ys[0]) / (ys[1] - ys[0])) * (H - T - B);
+    let svg = "";
+    for (let g = 0; g <= 4; g++) {
+      const v = (ys[1] * g) / 4;
+      svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end" class="axis">${fmt(v)}</text>`;
+    }
+    for (let t = -15; t <= 20; t += 5) svg += `<text x="${X(t)}" y="${H - 8}" text-anchor="middle" class="axis">${t}°</text>`;
+    if (est.length > 1) svg += `<polyline points="${est.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")}" class="hw-est"/>`;
+    if (m) svg += `<line x1="${X(-15)}" y1="${Y(kwhAt(-15))}" x2="${X(Math.min(20, m.heizgrenze))}" y2="${Y(kwhAt(Math.min(20, m.heizgrenze)))}" class="hw-fit"/>`;
+    const minerTag = h.miner_kwh_tag || 0;
+    if (minerTag > 0 && minerTag < ys[1]) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(minerTag)}" y2="${Y(minerTag)}" class="hw-miner"/><text x="${W - R - 4}" y="${Y(minerTag) - 4}" text-anchor="end" class="axis hw-miner-t">Miner max. ${fmt(minerTag)} kWh/Tag</text>`;
+    pts.forEach((p) => (svg += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" class="hw-pt"><title>${escapeHtml(p[2] || "")}: ${fmt(p[0], 1)} °C · ${fmt(p[1], 1)} kWh</title></circle>`));
+    const vh = (h.vorhersage || []).filter((v) => v.kwh != null);
+    const bei = (t) => (m ? kwhAt(t) : (est.find((p) => p[0] === t) || [])[1]);
+    const b5 = bei(-5);
+    const html = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg hw-svg" role="img" aria-label="Wärmebedarf je Außentemperatur">${svg}</svg>
+      <div class="gw-legend"><span><i class="hw-p"></i>gemessene Tage</span><span><i class="hw-f"></i>gelernter Bedarf</span><span><i class="hw-e"></i>Schätzung aus der Abkühlung</span></div>
+      <div class="gw-stats">
+        <div class="gw-stat"><span>Heizgrenze</span><b>${m ? fmt(m.heizgrenze, 1) + " °C" : "–"}</b><small>darüber kein Heizbedarf</small></div>
+        <div class="gw-stat"><span>Bei −5 °C</span><b>${b5 != null ? fmt(b5) + " kWh" : "–"}</b><small>${b5 && minerTag ? `Miner deckt bis ${fmt(Math.min(100, (minerTag / b5) * 100))} %` : "pro Tag"}</small></div>
+        ${vh.map((v, i) => `<div class="gw-stat"><span>${i === 0 ? "Heute" : i === 1 ? "Morgen" : new Date(v.datum).toLocaleDateString(LOCALE, { weekday: "long" })}</span><b>${fmt(v.kwh)} kWh</b><small>Ø ${fmt(v.aussen, 1)} °C außen</small></div>`).join("")}
+      </div>
+      <p class="dim small">${m ? `Gelernt aus ${m.n} Tagen (Bestimmtheit ${fmt(m.r2 * 100)} %). ` : `Gelernt wird jeden Tag aus der Bilanz: Wärme vom Miner, Kamin (mit Wärmemengenzähler) und Ölbrenner minus Änderung im Puffer. Tage mit Kamin ohne Zähler zählen nicht. Bis genug Tage da sind, schätzt die Heizung aus der gelernten Abkühlung. `}Der Fahrplan nutzt den Bedarf, solange die Abkühlung für eine Temperatur noch nicht gelernt ist.</p>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
   }
 
   _renderPreis(fp, wann) {
@@ -2578,6 +2700,390 @@ class S21HeizungPanel extends HTMLElement {
     this._set("fs-jetzt", strat === "regelung" ? "" : sa.fahrplan_vorgabe ? `Jetzt: ${sa.fahrplan_vorgabe}` : "");
   }
 
+  /* ----- Einrichtungs-Assistent ----- */
+  _wzSteps() {
+    return [
+      { id: "start", t: "Willkommen" },
+      { id: "miner", t: "Miner" },
+      { id: "puffer", t: "Puffer & Wasser", roles: [["puffer_oben", 1], ["puffer_unten", 1], ["wasser1", 1], ["wasser2", 0]], txt: "Temperaturfühler im Pufferspeicher (oben und unten) und im Wasserkreis des Miners (Vorlauf/Rücklauf). Damit regelt die Heizung und schaltet bei zu heißem Wasser sofort ab." },
+      { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["pv_prognose_rest", 0], ["pv_prognose_morgen", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. Alles andere ist optional." },
+      { id: "pumpen", t: "Pumpen & Ventil", roles: [["kuehlpumpe", 1], ["pumpe2", 0], ["pumpe_kuehler", 0], ["ventil", 0]], txt: "Ohne laufende Miner-Pumpe startet der Miner nie – fällt sie aus, schaltet die Heizung sofort ab (Notaus)." },
+      { id: "heizung", t: "Heizung & Wetter", roles: [["aussentemp", 0], ["wetter", 0], ["kamin_temp", 0], ["oel_leistung", 0]], set: [["puffer_liter", "num", "Puffer gesamt", "l", 50], ["kamin_aktiv", "bool", "Kamin / Holzofen vorhanden"], ["oel_aktiv", "bool", "Öl- oder Gasheizung als Reserve vorhanden"]], txt: "Optional – damit werden Vorheizen, Fahrplan, Wärmebedarf und die Kosten-Vergleiche genauer." },
+      { id: "fertig", t: "Fertig" },
+    ];
+  }
+
+  _wzOpen() {
+    const sug = this._autoSuggest ? this._autoSuggest() : {};
+    const map = {};
+    (this._roles || []).forEach((r) => (map[r.key] = (this._cfg || {})[r.key] || (sug[r.key] && sug[r.key].id) || ""));
+    this._wz = { i: 0, map, sug, set: { ...this._settings } };
+    this.$("wz-modal").hidden = false;
+    this._wzRender();
+  }
+
+  _wzRole(key, pflicht) {
+    const r = (this._roles || []).find((x) => x.key === key);
+    if (!r) return "";
+    const v = this._wz.map[key] || "";
+    const s = v && this._hass.states[v];
+    const val = s ? `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""} · ${s.attributes.friendly_name || ""}` : v ? "⚠ nicht gefunden" : pflicht ? "Pflichtfeld" : "optional";
+    const vorschlag = this._wz.sug[key] && this._wz.sug[key].id === v && !(this._cfg || {})[key];
+    const opts = Object.keys(this._hass.states)
+      .filter((id) => r.domains.includes(id.split(".")[0]))
+      .sort()
+      .map((id) => `<option value="${id}">${escapeHtml(this._hass.states[id].attributes.friendly_name || "")}</option>`)
+      .join("");
+    return `<label class="wz-f ${pflicht && !s ? "need" : ""} ${vorschlag ? "sug" : ""}"><span>${escapeHtml(r.label)}${pflicht ? " *" : ""}</span>
+      <input type="text" list="wz-dl-${key}" data-wz="${key}" value="${escapeHtml(v)}" spellcheck="false" placeholder="${r.domains.join(", ")}.…">
+      <datalist id="wz-dl-${key}">${opts}</datalist><small>${vorschlag ? "Vorschlag · " : ""}${escapeHtml(val)}</small></label>`;
+  }
+
+  _wzRender() {
+    const steps = this._wzSteps();
+    const w = this._wz;
+    const st = steps[w.i];
+    this.$("wz-steps").innerHTML = steps.map((s, i) => `<span class="${i === w.i ? "cur" : i < w.i ? "done" : ""}">${i + 1}. ${s.t}</span>`).join("");
+    let html = "";
+    if (st.id === "start") {
+      html = `<h2>Antminer Heizung einrichten</h2>
+        <p>In sechs kurzen Schritten verbindest du Miner, Pufferspeicher, Strom und Pumpen. Passende Sensoren schlägt der Assistent selbst vor (orange markiert) – du musst sie nur prüfen.</p>
+        <div class="wz-lang"><span>Sprache / Language:</span><button class="${this._lang === "de" ? "sel" : ""}" data-lang="de">🇩🇪 Deutsch</button><button class="${this._lang === "en" ? "sel" : ""}" data-lang="en">🇬🇧 English</button></div>
+        <div class="wz-big"><button class="primary" data-wzgo="1">Los geht's →</button><button class="ghost" data-wzdemo>🎬 Erst die Demo ansehen</button></div>
+        <p class="dim small">Nichts wird geschaltet, bevor du am Ende auf „Speichern“ drückst. Den Assistenten findest du jederzeit unter Einstellungen → Hilfe.</p>`;
+    } else if (st.id === "miner") {
+      const d = this._direkt || {};
+      const verb = Object.entries(d).map(([nr, m]) => `<li>✓ Miner ${nr}: ${escapeHtml(m.modell || m.ip || "")} ${m.verbunden ? "" : "(offline)"}</li>`).join("");
+      html = `<h2>Miner verbinden</h2>
+        ${verb ? `<ul class="wz-ok">${verb}</ul><p class="dim">Weitere Miner kannst du später unter Einstellungen → Miner verbinden hinzufügen.</p>` : `
+        <p>Am einfachsten: direkt per IP-Adresse verbinden (Braiins OS, VNish oder Bitmain-Firmware). Danach werden Schalter, Leistung, Hashrate und Temperaturen automatisch zugeordnet.</p>
+        <div class="wz-row"><input type="text" data-k="wz-ip" placeholder="IP-Adresse, z. B. 192.168.1.50"><select data-k="wz-art"><option value="pyasic">Automatisch (pyasic)</option><option value="braiins">Braiins OS+ API</option></select><button class="primary" data-wzconnect>Verbinden</button><button class="ghost" data-wzscan>Im Netz suchen</button></div>
+        <div data-k="wz-found"></div><p class="ed-msg" data-k="wz-msg"></p>
+        <details><summary>Ich nutze hass-miner oder eigene Entitäten</summary>${this._wzRole("miner_switch", 0)}${this._wzRole("power_limit", 0)}${this._wzRole("hashrate", 0)}</details>`}`;
+    } else if (st.id === "fertig") {
+      const req = ["puffer_oben", "puffer_unten", "wasser1", "netz", "kuehlpumpe"];
+      const minerOk = Object.keys(this._direkt || {}).length || w.map.miner_switch;
+      const rows = [...req.map((k) => [((this._roles || []).find((r) => r.key === k) || {}).label || k, !!(w.map[k] && this._hass.states[w.map[k]])]), ["Miner", !!minerOk]];
+      const ok = rows.every((r) => r[1]);
+      html = `<h2>${ok ? "Alles bereit 🎉" : "Fast fertig"}</h2>
+        <ul class="wz-check">${rows.map(([l, v]) => `<li class="${v ? "ok" : "bad"}">${v ? "✓" : "✗"} ${escapeHtml(l)}</li>`).join("")}</ul>
+        ${ok ? `<p>Speichern übernimmt die Zuordnung. Danach kannst du direkt auf Automatik schalten – oder erst in Ruhe im Handbetrieb testen.</p>` : `<p class="bad-line">Ohne die rot markierten Sensoren kann die Automatik nicht sicher laufen. Du kannst trotzdem speichern und später ergänzen.</p>`}
+        <div class="wz-big"><button class="primary" data-wzsave="auto" ${ok ? "" : "disabled"}>Speichern &amp; Automatik einschalten</button><button class="ghost" data-wzsave="hand">Speichern (Handbetrieb)</button></div>
+        <p class="ed-msg" data-k="wz-msg"></p>`;
+    } else {
+      html = `<h2>${st.t}</h2><p class="dim">${st.txt || ""}</p><div class="wz-fields">${st.roles.map(([k, p]) => this._wzRole(k, p)).join("")}</div>`;
+      if (st.set)
+        html += `<div class="wz-fields">${st.set
+          .map(([k, typ, l, u, step]) =>
+            typ === "bool"
+              ? `<label class="chk"><input type="checkbox" data-wzs="${k}" ${Number(w.set[k]) ? "checked" : ""}> ${l}</label>`
+              : `<label class="wz-f"><span>${l}</span><span class="u"><input type="number" step="${step}" min="0" data-wzs="${k}" value="${w.set[k] ?? ""}"> ${u}</span></label>`
+          )
+          .join("")}</div>`;
+    }
+    this.$("wz-body").innerHTML = html;
+    this.$("wz-back").hidden = w.i === 0;
+    this.$("wz-next").hidden = st.id === "start" || st.id === "fertig";
+  }
+
+  _wzCollect() {
+    const w = this._wz;
+    this.$("wz-body").querySelectorAll("[data-wz]").forEach((i) => (w.map[i.dataset.wz] = i.value.trim()));
+    this.$("wz-body").querySelectorAll("[data-wzs]").forEach((i) => (w.set[i.dataset.wzs] = i.type === "checkbox" ? (i.checked ? 1 : 0) : parseFloat(String(i.value).replace(",", ".")) || 0));
+  }
+
+  _wzSetup() {
+    const body = this.$("wz-body");
+    this.$("wz-close").addEventListener("click", () => {
+      this.$("wz-modal").hidden = true;
+      try {
+        localStorage.setItem("s21_wz_skip", "1");
+      } catch (e) {}
+    });
+    this.$("wz-back").addEventListener("click", () => {
+      this._wzCollect();
+      this._wz.i = Math.max(0, this._wz.i - 1);
+      this._wzRender();
+    });
+    this.$("wz-next").addEventListener("click", () => {
+      this._wzCollect();
+      this._wz.i = Math.min(this._wzSteps().length - 1, this._wz.i + 1);
+      this._wzRender();
+    });
+    body.addEventListener("input", (ev) => {
+      const k = ev.target.dataset && ev.target.dataset.wz;
+      if (!k) return;
+      this._wz.map[k] = ev.target.value.trim();
+      const s = this._hass.states[this._wz.map[k]];
+      const small = ev.target.parentElement.querySelector("small");
+      if (small) small.textContent = s ? `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""} · ${s.attributes.friendly_name || ""}` : this._wz.map[k] ? "⚠ nicht gefunden" : "";
+      ev.target.parentElement.classList.toggle("need", false);
+    });
+    body.addEventListener("click", async (ev) => {
+      const t = ev.target.closest("button");
+      if (!t) return;
+      const msg = (x, c = "") => {
+        const m = this.$("wz-msg");
+        if (m) {
+          m.textContent = x;
+          m.className = `ed-msg ${c}`;
+        }
+      };
+      if (t.dataset.lang) {
+        this._setLang(t.dataset.lang);
+        this._wzRender();
+      } else if (t.dataset.wzgo) {
+        this._wz.i = 1;
+        this._wzRender();
+      } else if (t.hasAttribute("data-wzdemo")) {
+        this.$("wz-modal").hidden = true;
+        this._demoStart();
+      } else if (t.hasAttribute("data-wzconnect") || t.dataset.wzip) {
+        const ip = t.dataset.wzip || this.$("wz-ip").value.trim();
+        if (!ip) return msg("Bitte IP-Adresse eingeben.", "bad");
+        t.disabled = true;
+        msg("Verbinde … (beim ersten Mal wird pyasic installiert, bis zu einer Minute)");
+        try {
+          const r = await this._hass.callWS({ type: "s21_heizung/braiins_connect", nr: 1, ip, art: this.$("wz-art") ? this.$("wz-art").value : "pyasic" });
+          msg(`✓ ${r.modell || "Miner"} verbunden – ${r.zugeordnet} Sensoren zugeordnet.`, "ok");
+          setTimeout(async () => {
+            await this._loadConfig();
+            Object.assign(this._wz.map, Object.fromEntries(Object.entries(this._cfg).filter(([, v]) => v)));
+            this._wzRender();
+          }, 5000);
+        } catch (e) {
+          msg(`Verbinden fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+        }
+        t.disabled = false;
+      } else if (t.hasAttribute("data-wzscan")) {
+        t.disabled = true;
+        msg("Suche Miner im Netzwerk … (bis zu 2 Minuten)");
+        try {
+          const r = await this._hass.callWS({ type: "s21_heizung/miner_suchen" });
+          const list = r.miner || [];
+          this.$("wz-found").innerHTML = list.map((m) => `<button class="ghost small" data-wzip="${escapeHtml(m.ip)}">${escapeHtml(m.ip)} · ${escapeHtml(m.modell || "")} verbinden</button>`).join(" ");
+          msg(list.length ? `✓ ${list.length} gefunden` : "Kein Miner gefunden – IP von Hand eintragen", list.length ? "ok" : "bad");
+        } catch (e) {
+          msg(`Suche fehlgeschlagen: ${e.message || e}`, "bad");
+        }
+        t.disabled = false;
+      } else if (t.dataset.wzsave) {
+        this._wzCollect();
+        t.disabled = true;
+        try {
+          const entities = {};
+          (this._roles || []).forEach((r) => {
+            const v = this._wz.map[r.key];
+            if (v !== undefined && v !== ((this._cfg || {})[r.key] || "")) entities[r.key] = v;
+          });
+          if (Object.keys(entities).length) {
+            const r = await this._hass.callWS({ type: "s21_heizung/set_entities", entities });
+            this._cfg = r.entities || this._cfg;
+          }
+          const keys = ["netz_negativ", "strompreis", "puffer_liter", "kamin_aktiv", "oel_aktiv"];
+          await this._putSettings(Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])));
+          if (t.dataset.wzsave === "auto") {
+            const id = this.id("steuerung") || "select.s21_heizung_steuerung";
+            await this._hass.callService("select", "select_option", { entity_id: id, option: "Automatik" });
+          }
+          try {
+            localStorage.setItem("s21_wz_skip", "1");
+          } catch (e) {}
+          msg("✓ Gespeichert", "ok");
+          setTimeout(() => {
+            this.$("wz-modal").hidden = true;
+            this._loadConfig();
+            this._setView("overview");
+          }, 900);
+        } catch (e) {
+          msg(`Speichern fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+          t.disabled = false;
+        }
+      }
+    });
+  }
+
+  _wzMaybeAuto() {
+    if (this._demo || !this._roles || !this._roles.length) return;
+    let skip = false;
+    try {
+      skip = localStorage.getItem("s21_wz_skip") === "1";
+    } catch (e) {}
+    const c = this._cfg || {};
+    const fehlt = ["puffer_oben", "kuehlpumpe"].some((k) => !c[k]) || (!c.miner_switch && !Object.keys(this._direkt || {}).length);
+    if (fehlt && !skip && this.$("wz-modal").hidden) this._wzOpen();
+  }
+
+  /* ----- Demo ----- */
+  async _demoStart() {
+    try {
+      const mod = await import(new URL(`./s21-heizung-demo.js?v=${PANEL_VERSION}`, import.meta.url).href);
+      this._demoBack = { cfg: this._cfg, settings: this._settings, direkt: this._direkt, view: this._view };
+      this._demo = mod.demoHass(this._roles, (h) => this._setHass(h));
+      this._resetCaches();
+      this.$("demo-bar").hidden = false;
+      this._setHass(this._demo.hass);
+      this._setView("overview");
+    } catch (e) {
+      alert(`Demo konnte nicht geladen werden: ${e.message || e}`);
+    }
+  }
+
+  _demoStop() {
+    this._demo = null;
+    this.$("demo-bar").hidden = true;
+    this._resetCaches();
+    this._setHass(this._realHass);
+  }
+
+  _resetCaches() {
+    this._cfgRequested = false;
+    this._hist = null;
+    this._histAt = 0;
+    this._statsAt = 0;
+    this._eventsAt = 0;
+    this._yearAt = 0;
+    this._rangeData = {};
+    this._mining = null;
+    this._fp = null;
+    this._fpAt = 0;
+    this._dkInfoAt = 0;
+    this._direkt = {};
+  }
+
+  /* ----- Sprache ----- */
+  _setLang(l) {
+    this._lang = l === "en" ? "en" : "de";
+    try {
+      localStorage.setItem("s21_lang", this._lang);
+    } catch (e) {}
+    if (this._applyLang) this._applyLang();
+  }
+
+  /* ----- Diagnose ----- */
+  async _diagnose() {
+    try {
+      const data = await this._hass.callWS({ type: "s21_heizung/diagnose" });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `antminer-heizung-diagnose-${new Date().toISOString().slice(0, 16).replace(":", "")}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) {
+      alert(`Diagnose fehlgeschlagen: ${e.message || e.code || e}`);
+    }
+  }
+
+  /* ----- Übersetzung (Englisch) ----- */
+  async _applyLang() {
+    const en = this._lang === "en";
+    if (en && !this._en) {
+      try {
+        const mod = await import(new URL(`./s21-heizung-en.js?v=${PANEL_VERSION}`, import.meta.url).href);
+        this._en = mod.EN || {};
+      } catch (e) {
+        console.warn("Antminer Heizung: English translation not loaded", e);
+        return;
+      }
+    }
+    LOCALE = en ? "en-GB" : "de-DE";
+    if (this.$("lang-sel")) this.$("lang-sel").value = this._lang;
+    if (!this._trDone || this._trDone.size > 20000) this._trDone = new Set();
+    if (en) {
+      if (!this._mo) {
+        this._mo = new MutationObserver((muts) => {
+          for (const m of muts) {
+            if (m.type === "characterData") this._trNode(m.target);
+            else m.addedNodes.forEach((n) => this._trTree(n));
+          }
+        });
+        this._mo.observe(this.shadowRoot, { subtree: true, childList: true, characterData: true });
+      }
+      this._trTree(this.shadowRoot);
+      this._update();
+    } else if (this._mo) {
+      this._mo.disconnect();
+      this._mo = null;
+      location.reload();
+    }
+  }
+
+  _tr(t, depth = 0) {
+    const dict = this._en;
+    if (!dict || !t) return null;
+    const trim = t.trim();
+    if (!trim || !/[A-Za-zÄÖÜäöüß]/.test(trim)) return null;
+    if (dict[trim] !== undefined) return t.replace(trim, dict[trim]);
+    const nums = [];
+    const key = trim.replace(NUM_RE, (m) => {
+      nums.push(m);
+      return "#";
+    });
+    const tpl = dict[key];
+    if (tpl === undefined) {
+      if (depth > 0) return null;
+      const pre = trim.match(/^([^\p{L}\d#„“"(]+ )(.+)$/u);
+      if (pre) {
+        const r = this._tr(pre[2], 1);
+        if (r !== null) return t.replace(trim, pre[1] + r);
+      }
+      /* Zusammengesetzte Texte: Teile einzeln übersetzen (·, –, Klammern, Doppelpunkt) */
+      const parts = trim.split(/( · | – |: |, | \(|\)$|\) \()/);
+      if (parts.length < 2) return null;
+      let hit = false;
+      const out = parts
+        .map((p) => {
+          if (!p || /^( · | – |: |, | \(|\)|\) \()$/.test(p)) return p;
+          const r = this._tr(p, 1);
+          if (r !== null) hit = true;
+          return r !== null ? r : p;
+        })
+        .join("");
+      return hit ? t.replace(trim, out) : null;
+    }
+    let i = 0;
+    const out = tpl.replace(/#/g, () => enNum(nums[i++] ?? ""));
+    return t.replace(trim, out);
+  }
+
+  _trNode(n) {
+    if (n.nodeType !== 3) return;
+    const p = n.parentNode && n.parentNode.nodeName;
+    if (p === "STYLE" || p === "SCRIPT") return;
+    if (this._trDone.has(n.data)) return;
+    const r = this._tr(n.data);
+    if (r !== null && r !== n.data) {
+      this._trDone.add(r);
+      n.data = r;
+    }
+  }
+
+  _trTree(root) {
+    if (!root) return;
+    if (root.nodeType === 3) return this._trNode(root);
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let n = tw.currentNode;
+    while (n) {
+      if (n.nodeType === 3) this._trNode(n);
+      else if (n.getAttribute) {
+        for (const a of ["title", "placeholder", "aria-label"]) {
+          const v = n.getAttribute(a);
+          if (v && !this._trDone.has(v)) {
+            const r = this._tr(v);
+            if (r !== null && r !== v) {
+              this._trDone.add(r);
+              n.setAttribute(a, r);
+            }
+          }
+        }
+      }
+      n = tw.nextNode();
+    }
+  }
+
   /* ----- Teilen-Bild ----- */
   _shareOpen() {
     this.$("sh-modal").hidden = false;
@@ -2599,7 +3105,7 @@ class S21HeizungPanel extends HTMLElement {
     } else {
       const d = mode === "vormonat" ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
       v = mon[key(d)] || {};
-      titel = d.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+      titel = d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
     }
     const st = this._settings || {};
     const oelKwh = (Number(st.oelpreis) || 0) / ((Number(st.oel_kwh_liter) || 10) * ((Number(st.kesselwirkungsgrad) || 85) / 100));
@@ -2883,7 +3389,7 @@ class S21HeizungPanel extends HTMLElement {
       this._bkMsg("Das ist keine Sicherung der Antminer Heizung.", "bad");
       return;
     }
-    const wann = data.erstellt ? new Date(data.erstellt).toLocaleString("de-DE") : "unbekannt";
+    const wann = data.erstellt ? new Date(data.erstellt).toLocaleString(LOCALE) : "unbekannt";
     if (!confirm(`Sicherung vom ${wann} (Version ${data.version || "?"}) einspielen?\n\nDie aktuellen Einstellungen und Zuordnungen werden überschrieben.`)) return;
     try {
       const r = await this._hass.callWS({ type: "s21_heizung/import", data });
@@ -2994,7 +3500,7 @@ class S21HeizungPanel extends HTMLElement {
       html = this._events
         .map((e) => {
           const d = new Date(e.t);
-          const time = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+          const time = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
           const day = d.toDateString() === today ? "" : "gestern ";
           return `<div class="ev ${e.cls ? "lv-" + e.cls : ""}"><span class="ev-time">${day}${time}</span><span class="ev-dot">${e.icon}</span><span class="ev-text">${escapeHtml(e.text)}${e.sub ? `<small>${escapeHtml(e.sub)}</small>` : ""}</span></div>`;
         })
@@ -3166,7 +3672,7 @@ class S21HeizungPanel extends HTMLElement {
     this._set("ki-pv", Number.isFinite(pv) ? `${fmt(pv)} W` : "–");
     this._set("ki-full", full || "–");
     this._set("ki-status", status && status !== "unknown" ? status : "");
-    this._set("ki-clock", new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }));
+    this._set("ki-clock", new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }));
     k.classList.toggle("alarm", (status || "").includes("NOTAUS"));
   }
 
@@ -3720,7 +4226,7 @@ class S21HeizungPanel extends HTMLElement {
       if (saved >= inv) return "erreicht 🎉";
       if (!(rate > 0)) return "– (aktuell kein Gewinn)";
       const d = new Date(Date.now() + ((inv - saved) / rate) * 864e5);
-      return d.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+      return d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
     };
     const badge = this.$("am-badge");
     badge.className = `badge ${saved >= inv ? "ok" : "warn"}`;
@@ -3733,7 +4239,7 @@ class S21HeizungPanel extends HTMLElement {
       </div>
       <div class="am-bar"><div style="width:${pct}%"></div></div>
       <div class="rows">
-        <div><span>Seit</span><b>${new Date(start).toLocaleDateString("de-DE")} (${fmt(days)} Tage)</b></div>
+        <div><span>Seit</span><b>${new Date(start).toLocaleDateString(LOCALE)} (${fmt(days)} Tage)</b></div>
         <div><span>Wärme erzeugt</span><b>${fmt(b.waerme, 0)} kWh · ersetzt ${fmt(b.oelL, 0)} l Öl</b></div>
         <div><span>Bitcoin-Ertrag (geschätzt)</span><b>${Number.isFinite(b.btc) ? `${fmt(b.btc * 1e8)} sats · ${fmt(b.btcEur, 2)} €` : "–"}</b></div>
         <div><span>Amortisiert bei aktuellem Tempo (30 Tage: ${fmt(last30, 2)} €/Tag)</span><b>${when(last30)}</b></div>
@@ -3840,7 +4346,7 @@ ${row("Betriebsstunden", fmt(a.hours, 0))}${row(`Stromkosten Netz (${fmt(s.strom
 ${row(`Gleiche Wärme mit Öl (${fmt(s.oelpreis, 2)} €/l)`, `${fmt(b.oelL, 1)} l · ${fmt(b.oelEur, 2)} €`)}${row("Bitcoin-Ertrag (geschätzt)", Number.isFinite(b.btc) ? `${fmt(b.btc * 1e8)} sats · ${fmt(b.btcEur, 2)} €` : "–")}${row("Vorteil gegenüber Öl", `${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €`)}
 </table>
 <h2>Amortisation</h2><table>${row("Investiert", `${fmt(inv, 0)} €`)}${row("Vorteil seit Inbetriebnahme", `${fmt(saved, 2)} €`)}${row("Amortisiert", `${fmt(inv > 0 ? Math.min(100, (saved / inv) * 100) : 0)} %`)}</table>
-<p class="small">Erstellt am ${new Date().toLocaleString("de-DE")} mit Antminer Heizung v${PANEL_VERSION}. Wärme geschätzt mit ${fmt(s.wasseranteil)} % der Miner-Leistung; Öl mit ${fmt(s.oel_kwh_liter, 1)} kWh/l und ${fmt(s.kesselwirkungsgrad)} % Kesselwirkungsgrad; Bitcoin-Ertrag aus Energie, Effizienz und Netzwerk-Schwierigkeit ohne Transaktionsgebühren.</p>
+<p class="small">Erstellt am ${new Date().toLocaleString(LOCALE)} mit Antminer Heizung v${PANEL_VERSION}. Wärme geschätzt mit ${fmt(s.wasseranteil)} % der Miner-Leistung; Öl mit ${fmt(s.oel_kwh_liter, 1)} kWh/l und ${fmt(s.kesselwirkungsgrad)} % Kesselwirkungsgrad; Bitcoin-Ertrag aus Energie, Effizienz und Netzwerk-Schwierigkeit ohne Transaktionsgebühren.</p>
 <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
     const w = window.open("", "_blank");
     if (w) {
@@ -3960,8 +4466,8 @@ ${row(`Gleiche Wärme mit Öl (${fmt(s.oelpreis, 2)} €/l)`, `${fmt(b.oelL, 1)}
       })
       .join("");
     const tl = m.span > 36 * 3600e3
-      ? d.toLocaleString("de-DE", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })
-      : d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      ? d.toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
     tip.innerHTML = `<div class="tip-time">${tl}</div>${rows}`;
     tip.style.display = "block";
     const px = ev.clientX - wrap.getBoundingClientRect().left;
@@ -3992,6 +4498,7 @@ const TEMPLATE = `
 </nav>
 
 <div class="page">
+  <div class="demo-bar" data-k="demo-bar" hidden>🎬 <b>Demo</b> – Beispieldaten, es wird nichts geschaltet. <button class="primary small" data-k="demo-stop">Demo beenden</button></div>
   <div data-k="alarms"></div>
   <div class="view" data-view="overview">
 
@@ -4245,6 +4752,18 @@ const TEMPLATE = `
           <div class="lo-save"><button class="primary small" data-k="dy-save">Speichern</button><span class="ed-msg" data-k="dy-msg"></span></div>
         </div>
         <p class="dim small">In der Strategie „Strombörse“ gilt nur „Günstig unter“: darunter wird immer geladen. <b>Günstig:</b> Der Miner lädt den Puffer mit Netzstrom bis kurz unter die Abschalttemperatur – auch wenn er noch nicht kalt ist. <b>Teuer:</b> kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert (Kamin und Öl bleiben die Reserve). 0 = aus. Alle Sicherheitsgrenzen, Kamin-Stopp und Netzbezug-Grenze gelten weiter.</p>
+      </section>
+    </div>
+    <div class="grid two">
+      <section class="card">
+        <div class="card-head"><h3>Lohnt sich das?</h3><span class="badge" data-k="rt-badge">–</span></div>
+        <div data-k="rt-body"></div>
+        <div class="ed-actions static"><label class="chk"><input type="checkbox" data-k="rt-an"> Netzstrom nur nutzen, wenn es sich lohnt</label><button class="primary small" data-k="rt-save">Speichern</button><span class="ed-msg" data-k="rt-msg"></span></div>
+        <p class="dim small">Eingeschaltet: Über der Grenze „mit Wärmebedarf“ nimmt der Miner keinen Netzstrom (Öl bzw. Holz heizt dann günstiger); unter der Grenze „lohnt immer“ lädt er den Puffer auch ohne Wärmebedarf. Gilt in den Strategien Regelung und Strombörse, mit festem und dynamischem Tarif.</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Wärmebedarf deines Hauses</h3><span class="badge" data-k="hw-badge">–</span></div>
+        <div data-k="hw-body"></div>
       </section>
     </div>
     <section class="card">
@@ -4558,6 +5077,17 @@ const TEMPLATE = `
   </section>
 
   <section class="card">
+    <h3>Hilfe &amp; Diagnose</h3>
+    <div class="ed-actions static">
+      <button class="primary" data-k="wz-open">🧭 Einrichtungs-Assistent</button>
+      <button class="ghost" data-k="demo-open">🎬 Demo ansehen</button>
+      <button class="ghost" data-k="diag-btn">🩺 Diagnose herunterladen</button>
+      <label class="lang-sel">Sprache / Language <select data-k="lang-sel"><option value="de">Deutsch</option><option value="en">English</option></select></label>
+    </div>
+    <p class="dim small">Bei Problemen die Diagnose-Datei an den Fehlerbericht hängen (GitHub → Issues). Passwörter, Bitcoin-Adresse und Benutzernamen sind darin geschwärzt.</p>
+  </section>
+
+  <section class="card">
     <h3>Sicherung</h3>
     <p class="dim">Alle Einstellungen, Sensor-Zuordnungen, Grenzwerte und die gelernte Abkühlung als Datei speichern – und nach einer Neuinstallation oder auf einem zweiten System wieder einspielen.</p>
     <div class="ed-actions static">
@@ -4589,6 +5119,14 @@ const TEMPLATE = `
 </div>
 
 <!-- ===================== EFFIZIENZTEST ===================== -->
+<div class="modal" data-k="wz-modal" hidden>
+  <div class="modal-box wz-box">
+    <div class="card-head"><div class="wz-steps" data-k="wz-steps"></div><button class="ghost small" data-k="wz-close" title="Schließen">✕</button></div>
+    <div data-k="wz-body"></div>
+    <div class="ed-actions static wz-nav"><button class="ghost" data-k="wz-back">← Zurück</button><button class="primary" data-k="wz-next">Weiter →</button></div>
+  </div>
+</div>
+
 <div class="modal" data-k="sh-modal" hidden>
   <div class="modal-box sh-box">
     <div class="card-head"><h3>Teilen-Bild</h3><div class="tabs" data-k="sh-tabs"><button data-sh="monat">Dieser Monat</button><button data-sh="vormonat">Letzter Monat</button><button data-sh="gesamt">Gesamt</button></div><button class="ghost small" data-k="sh-close">✕</button></div>
@@ -4935,6 +5473,42 @@ button.danger { color: var(--s21-alarm); }
 .fs-jetzt { font-weight: 600; margin: 8px 0 0; }
 .fp-svg .fp-soll { fill: none; stroke: var(--s21-orange); stroke-width: 2; stroke-dasharray: 6 4; }
 .gw-legend i.fp-s { background: var(--s21-orange); height: 3px; }
+.rt-verdict { font-weight: 700; font-size: 16px; margin: 4px 0 14px; } .rt-verdict.ok { color: #2e7d32; } .rt-verdict.bad { color: #d84336; }
+.rt-scale { position: relative; height: 18px; border-radius: 9px; overflow: visible; background: var(--secondary-background-color, #eee); margin: 30px 0 8px; }
+.rt-zone { position: absolute; top: 0; bottom: 0; } .rt-zone.z1 { left: 0; background: #43a047; border-radius: 9px 0 0 9px; } .rt-zone.z2 { background: #9ccc65; } .rt-zone.z3 { background: #e57373; border-radius: 0 9px 9px 0; }
+.rt-mark { position: absolute; top: -6px; bottom: -6px; width: 3px; background: var(--primary-text-color); transform: translateX(-1px); }
+.rt-mark span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+.rt-leg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 12px; }
+.rt-leg i, .gw-legend i.hw-p, .gw-legend i.hw-f, .gw-legend i.hw-e { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.rt-leg i.z1 { background: #43a047; } .rt-leg i.z2 { background: #9ccc65; } .rt-leg i.z3 { background: #e57373; }
+.hw-svg .hw-pt { fill: var(--s21-orange); stroke: #fff; stroke-width: 1.5; } .hw-svg .hw-fit { stroke: #3b82f6; stroke-width: 2.5; }
+.hw-svg .hw-est { fill: none; stroke: #8b93a3; stroke-width: 2; stroke-dasharray: 5 4; } .hw-svg .hw-miner { stroke: #43a047; stroke-dasharray: 3 3; } .hw-svg .hw-miner-t { fill: #43a047; }
+.gw-legend i.hw-p { background: var(--s21-orange); border-radius: 50%; } .gw-legend i.hw-f { background: #3b82f6; height: 3px; } .gw-legend i.hw-e { background: #8b93a3; height: 3px; }
+label.chk { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.demo-bar { position: relative; z-index: 2; background: #6d28d9; color: #fff; padding: 10px 16px; border-radius: 12px; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.demo-bar[hidden] { display: none; }
+.wz-box { width: min(720px, 100%); }
+.wz-steps { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.wz-steps span { padding: 4px 9px; border-radius: 99px; background: var(--secondary-background-color, #eee); color: var(--secondary-text-color); }
+.wz-steps span.cur { background: var(--s21-orange); color: #fff; font-weight: 700; } .wz-steps span.done { color: #2e7d32; }
+.wz-box h2 { margin: 14px 0 6px; }
+.wz-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 12px 0; }
+@media (max-width: 700px) { .wz-fields { grid-template-columns: 1fr; } }
+.wz-f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.wz-f > span:first-child { font-weight: 600; }
+.wz-f input, .wz-row input, .wz-row select { font: inherit; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); min-width: 0; }
+.wz-f small { color: var(--secondary-text-color); }
+.wz-f.need input { border-color: #e2574c; } .wz-f.sug input { border-color: var(--s21-orange); background: rgba(240,138,36,.08); }
+.wz-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; } .wz-row input { flex: 1 1 200px; }
+.wz-big { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.wz-lang { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.wz-lang button { border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: transparent; color: var(--primary-text-color); padding: 6px 12px; border-radius: 10px; cursor: pointer; }
+.wz-lang button.sel { border-color: var(--s21-orange); background: rgba(240,138,36,.12); font-weight: 700; }
+.wz-check { list-style: none; padding: 0; display: grid; gap: 6px; } .wz-check li.ok { color: #2e7d32; } .wz-check li.bad { color: #d84336; font-weight: 600; }
+.wz-ok { list-style: none; padding: 0; color: #2e7d32; font-weight: 600; }
+.wz-nav { justify-content: space-between; }
+.lang-sel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
+.lang-sel select { font: inherit; padding: 6px 8px; border-radius: 8px; }
 .fp-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 700px) { .fp-svg { min-width: 680px; } }
 .fp-svg .fp-b { fill: var(--s21-orange); } .fp-svg .fp-bn { fill: #e2574c; }

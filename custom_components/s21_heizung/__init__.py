@@ -485,7 +485,7 @@ async def ws_fahrplan(hass: HomeAssistant, connection: websocket_api.ActiveConne
     if msg.get("neu") or not ctrl.fahrplan:
         await ctrl.preise_laden(sofort=True)
         await ctrl.fahrplan_rechnen(sofort=True)
-    connection.send_result(msg["id"], {**ctrl.fahrplan, "preis_quelle": ctrl._preise_quelle, "preis_jetzt": ctrl.aktueller_preis(), "dyn_steuern": bool(ctrl.cfg("dyn_steuern"))})
+    connection.send_result(msg["id"], {**ctrl.fahrplan, "preis_quelle": ctrl._preise_quelle, "preis_jetzt": ctrl.aktueller_preis(), "dyn_steuern": bool(ctrl.cfg("dyn_steuern")), "rentabel": ctrl.rent, "rentabel_steuern": bool(ctrl.cfg("rentabel_steuern")), "haus": ctrl.haus_status()})
 
 
 @websocket_api.websocket_command(
@@ -529,6 +529,20 @@ def ws_braiins_info(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Live-Infos der direkt verbundenen Miner (Tuner, Fehler, LED, Pools)."""
     entry = _entry(hass)
     connection.send_result(msg["id"], _braiins_info(hass, entry) if entry else {})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/diagnose"})
+@websocket_api.require_admin
+@callback
+def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Diagnose-Datei für Fehlerberichte (Passwörter, Adressen und Benutzer geschwärzt)."""
+    from .diagnostics import sammeln
+
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    connection.send_result(msg["id"], sammeln(hass, entry))
 
 
 # ---------------------------------------------------------------- Braiins OS+ direkt
@@ -756,7 +770,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info):
+        try:
+            from homeassistant.components.frontend import add_extra_js_url
+
+            add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
+        except Exception:  # noqa: BLE001 – Karte ist optional
+            _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

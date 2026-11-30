@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "1.7.0"
+VERSION = "2.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -200,6 +200,8 @@ SETTINGS: dict[str, Any] = {
     "fp_tag_von": 6.0,  # Uhr
     "fp_tag_bis": 22.0,  # Uhr
     "fp_hyst": 5.0,  # K Hysterese beim Temperatur halten
+    # Rentabilität
+    "rentabel_steuern": 0.0,  # Netzstrom nur, wenn Mining + Wärme mehr wert sind als der Strom
     # Dynamischer Strompreis
     "dyn_steuern": 0.0,  # Miner nach Strompreis steuern
     "dyn_billig_ct": 0.0,  # ct/kWh – darunter Puffer mit Netzstrom laden, 0 = aus

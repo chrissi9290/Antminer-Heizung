@@ -1,0 +1,5815 @@
+/*
+ * Antminer Heizung – Vollbild-Seite für Home Assistant
+ * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
+ */
+const PANEL_VERSION = "2.0.0";
+
+const SETTINGS_DEFAULT = {
+  strompreis: 0.26,
+  einspeiseverguetung: 0.08,
+  oelpreis: 1.6,
+  oel_kwh_liter: 10,
+  kesselwirkungsgrad: 85,
+  holzpreis_rm: 80,
+  holz_kwh_rm: 2100,
+  kamin_wirkungsgrad: 75,
+  puffer_liter: 1000,
+  wasseranteil: 90,
+  speicher_kwh: 16,
+  grundlast_w: 400,
+  ventil_invert: 0,
+  netz_negativ: 1,
+  kamin_aktiv: 1,
+  oel_aktiv: 1,
+  oel_watt_an: 180,
+  oel_watt_aus: 10,
+  oel_duese_lh: 2,
+  regel_intervall_min: 10,
+  pumpe2_mit: 1,
+  pumpe2_aus: 1,
+  pumpen_gleichzeitig: 1,
+  pumpen_abstand_s: 10,
+  pumpen_vorlauf_s: 30,
+  pumpen_nachlauf_s: 180,
+  ww_aktiv: 0,
+  ww_hyst: 5,
+  ww_max: 65,
+  ww_liter: 200,
+  vorheiz_aktiv: 1,
+  vorheiz_temp: 0,
+  vorheiz_pv: 5,
+  vorheiz_plus: 5,
+  puffer_min_nutz: 35,
+  push_haehne: 1,
+  chip_max: 75,
+  spreizung_max: 10,
+  wartung_intervall_h: 500,
+  wartung_letzte: 0,
+  invest_s21: 1250,
+  invest_kuehler: 500,
+  invest_rohre: 150,
+  invest_steuerung: 70,
+  invest_display: 20,
+  invest_sonstiges: 0,
+  inbetriebnahme: 0,
+  notify_dienst: "",
+  push_notaus: 1,
+  push_pumpe: 1,
+  push_offline: 1,
+  miner_anzahl: 1,
+  eco_w: 0,
+  wache_aktiv: 1,
+  wache_min: 10,
+  wache_neustart: 0,
+  miner_ips: "",
+  push_board: 1,
+  push_erfolge: 1,
+  miner_abstand_s: 10,
+  pool_gebuehr: 2,
+  speicher_prio: 0,
+  speicher_min_soc: 80,
+  speicher_hyst: 5,
+  speicher_umleiten: 1,
+  speicher_vorzeichen: 0,
+  netz_max_w: 0,
+  kamin_stoppt_miner: 0,
+  kamin_an_temp: 45,
+  sweet_spot_w: 0,
+  effizienz_aktiv: 0,
+  test_min_w: 1000,
+  test_max_w: 3000,
+  test_schritt_w: 250,
+  test_minuten: 18,
+  test_durchgaenge: 2,
+};
+// [Abschnitt, Schlüssel, Bezeichnung, Einheit, Schrittweite, Typ]
+/* Automatische Sensorsuche: je Rolle Pflicht-Wortgruppen (jede muss passen), Bonus-Wörter, Einheit/Klasse, Ausschlüsse */
+const T_C = ["°C", "°F", "K"];
+const AUTO_RULES = {
+  puffer_oben: { must: [["puffer", "buffer", "pufferspeicher", "speicher"], ["oben", "top", "ob", "oberer", "upper", "hoch"]], plus: ["2", "miner"], units: T_C, not: ["haus", "batter", "akku", "unten"] },
+  puffer_unten: { must: [["puffer", "buffer", "pufferspeicher", "speicher"], ["unten", "bottom", "unterer", "lower", "tief"]], plus: ["2", "miner"], units: T_C, not: ["haus", "batter", "akku", "oben"] },
+  puffer1_oben: { must: [["puffer", "buffer", "speicher"], ["oben", "top", "oberer", "upper"], ["1", "eins"]], units: T_C, not: ["batter", "akku"] },
+  puffer1_unten: { must: [["puffer", "buffer", "speicher"], ["unten", "bottom", "unterer", "lower"], ["1", "eins"]], units: T_C, not: ["batter", "akku"] },
+  wasser1: { must: [["miner", "s21", "antminer", "hydro", "kuehl", "mining"], ["ruecklauf", "return", "auslass", "outlet", "aus", "warm", "heiss"]], plus: ["wasser", "water", "fluid"], units: T_C, not: ["board", "chip", "average"] },
+  wasser2: { must: [["miner", "s21", "antminer", "hydro", "kuehl", "mining"], ["vorlauf", "einlass", "inlet", "zulauf", "ein", "kalt"]], plus: ["wasser", "water", "fluid"], units: T_C, not: ["board", "chip", "average"] },
+  leistung: { must: [["miner", "s21", "antminer", "zyber", "mining"]], plus: ["leistung", "power", "watt"], units: ["W", "kW"], not: ["limit", "ziel", "target", "s21_heizung_miner_leistung", "s21_heizung_pv"] },
+  netz: { must: [["netz", "grid", "bezug", "einspeis", "zaehler", "meter", "hausanschluss", "consumption", "import", "export"]], plus: ["leistung", "power", "aktuell", "total"], units: ["W", "kW"], not: ["miner", "s21", "pv_", "solar", "produktion", "production", "batter", "akku", "s21_heizung"] },
+  durchfluss: { must: [["durchfluss", "flow", "volumenstrom"]], units: ["L/min", "l/min", "L/h", "l/h", "m³/h"] },
+  kuehlpumpe: { must: [["pumpe", "pump"], ["kuehl", "miner", "s21", "cooling", "hydro"]], domains: ["switch"], not: ["notkuehl", "waermetauscher", "lian"] },
+  pumpe_kuehler: { must: [["notkuehl", "kuehler_pumpe", "radiator", "lian", "aussenkuehl", "trockenkuehl"]], domains: ["switch"] },
+  kamin_temp: { must: [["kamin", "ofen", "holz", "kessel", "resol", "vbus", "deltatherm", "fk"], ["kessel", "temp", "temperatur", "sensor_1", "s1"]], plus: ["kessel"], units: T_C, not: ["ruecklauf", "vorlauf", "puffer"] },
+  kamin_heiss: { must: [["kamin", "ofen", "holz", "resol", "vbus"], ["heiss", "hot", "ruecklauf", "zum_puffer"]], units: T_C },
+  kamin_kalt: { must: [["kamin", "ofen", "holz", "resol", "vbus"], ["kalt", "cold", "vorlauf", "vom_puffer"]], units: T_C },
+  kamin_pumpe: { must: [["kamin", "ofen", "holz", "resol", "vbus", "deltatherm"], ["pumpe", "pump", "relais", "relay", "drehzahl", "speed", "r1"]], domains: ["switch", "binary_sensor", "sensor"] },
+  kamin_waerme: { must: [["kamin", "ofen", "resol", "vbus", "waermemenge", "heat_quantity"]], units: ["kWh", "Wh", "MWh"] },
+  oel_vorlauf: { must: [["oel", "oil", "heizung", "kessel", "brenner"], ["vorlauf", "flow", "supply"]], units: T_C, not: ["kamin", "miner", "fussboden"] },
+  oel_ruecklauf: { must: [["oel", "oil", "heizung", "heizkoerper"], ["ruecklauf", "return"]], units: T_C, not: ["kamin", "miner"] },
+  oel_leistung: { must: [["oel", "oil", "brenner", "burner", "heizung", "boiler"]], units: ["W", "kW"], not: ["miner", "warmwasser"] },
+  oel_brenner: { must: [["brenner", "burner"]], domains: ["binary_sensor", "switch"] },
+  ventil: { must: [["ventil", "valve", "dreiwege", "3wege", "3_wege", "mischer"]], domains: ["cover", "switch"], not: ["warmwasser", "ww_"] },
+  zirkpumpe: { must: [["zirk", "umwaelz", "heizkreis", "circulation", "heizungspumpe"]], domains: ["switch"] },
+  pumpe2: { must: [["waermetauscher", "tauscher", "wt_pumpe", "pumpe2", "pumpe_2", "puffer_pumpe", "pufferpumpe", "ladepumpe"]], domains: ["switch"] },
+  aussentemp: { must: [["aussen", "outdoor", "outside", "draussen", "aussentemperatur"]], units: T_C, alsoWeather: true },
+  pv_prognose_rest: { must: [["remaining", "rest", "verbleibend", "noch"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
+  pv_prognose_morgen: { must: [["tomorrow", "morgen"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
+  strompreis_dyn: { must: [["price", "preis", "tibber", "nordpool", "nord_pool", "epex", "awattar", "energi_data", "spot", "tarif"]], plus: ["electricity", "strom", "current", "aktuell", "kwh", "spot", "market"], units: ["EUR/kWh", "€/kWh", "ct/kWh", "Cent/kWh", "EUR/MWh", "€/MWh"], not: ["gas", "fuel", "benzin", "diesel", "btc", "bitcoin", "kurs"] },
+  speicher_soc: { must: [["soc", "state_of_charge", "ladestand", "ladezustand", "batterie", "battery", "akku", "speicher"]], plus: ["soc", "state_of_charge", "ladestand", "speicher", "wechselrichter", "inverter"], units: ["%"], not: ["phone", "handy", "iphone", "pixel", "galaxy", "tablet", "ipad", "watch", "uhr", "sensor_battery", "_battery_level", "fernbedienung", "remote", "tuer", "fenster", "thermostat", "rauch"] },
+  speicher_leistung: { must: [["batterie", "battery", "akku", "speicher"], ["leistung", "power", "laden", "charge"]], units: ["W", "kW"], not: ["phone", "handy"] },
+  ww_temp: { must: [["warmwasser", "dhw", "hot_water", "trinkwasser", "brauchwasser", "boiler", "ww"]], units: T_C, not: ["kamin", "miner"] },
+  ww_ventil: { must: [["warmwasser", "dhw", "ww", "boiler"], ["ventil", "pumpe", "lade", "valve", "pump"]], domains: ["switch", "input_boolean"] },
+  wetter: { domains: ["weather"], must: [] },
+};
+/* hass-miner: Endungen je Rolle (Präfix = Gerätename, z. B. s21) */
+const HASSMINER = {
+  miner_switch: "switch.{p}_active", power_limit: "number.{p}_power_limit", hashrate: "sensor.{p}_hashrate", expected_hashrate: "sensor.{p}_ideal_hashrate|sensor.{p}_expected_hashrate",
+  efficiency: "sensor.{p}_efficiency", avg_temp: "sensor.{p}_average_temperature|sensor.{p}_temperature", fluid_temp: "sensor.{p}_fluid_temperature", chips: "sensor.{p}_total_active_chips",
+  pool: "sensor.{p}_active_pool", accepted: "sensor.{p}_pool_accepted_shares", rejected: "sensor.{p}_pool_rejected_shares", uptime: "sensor.{p}_uptime",
+  board1_temp: "sensor.{p}_board_0_temperature", board1_hash: "sensor.{p}_board_0_hashrate", board1_freq: "sensor.{p}_board_0_frequency", board1_volt: "sensor.{p}_board_0_voltage", board1_chips: "sensor.{p}_board_0_working_chips",
+  board2_temp: "sensor.{p}_board_1_temperature", board2_hash: "sensor.{p}_board_1_hashrate", board2_freq: "sensor.{p}_board_1_frequency", board2_volt: "sensor.{p}_board_1_voltage", board2_chips: "sensor.{p}_board_1_working_chips",
+  board3_temp: "sensor.{p}_board_2_temperature", board3_hash: "sensor.{p}_board_2_hashrate", board3_freq: "sensor.{p}_board_2_frequency", board3_volt: "sensor.{p}_board_2_voltage", board3_chips: "sensor.{p}_board_2_working_chips",
+  fan1: "sensor.{p}_fan_0_rpm", fan2: "sensor.{p}_fan_1_rpm", fan3: "sensor.{p}_fan_2_rpm", fan4: "sensor.{p}_fan_3_rpm",
+};
+
+const SETTINGS_FIELDS = [
+  ["Miner", "miner_anzahl", "Anzahl Miner im Kühlkreis (1–4)", "", 1],
+  ["Miner", "miner_abstand_s", "Abstand zwischen den Miner-Starts", "s", 1],
+  ["Miner", "pool_gebuehr", "Pool-Gebühr", "%", 0.1],
+  ["Miner", "effizienz_aktiv", "Netzstrom-Anteil auf den Sweet Spot begrenzen", "", 1, "bool"],
+  ["Miner", "sweet_spot_w", "Sweet Spot (aus dem Effizienztest)", "W", 50],
+  ["Miner-Labor", "eco_w", "Leistung im Eco-Profil je Miner (0 = Sweet Spot)", "W", 50],
+  ["Miner-Labor", "wache_aktiv", "Wächter: Strom ohne Hashrate erkennen", "", 1, "bool"],
+  ["Miner-Labor", "wache_min", "Wächter greift ein nach", "min", 1],
+  ["Miner-Labor", "wache_neustart", "Hängenden Miner automatisch neu starten (höchstens 3× in 24 h)", "", 1, "bool"],
+  ["Miner-Labor", "miner_ips", "IP-Adressen der Miner für Neustart per hass-miner (Komma-getrennt, optional)", "", 1, "text"],
+  ["Miner-Labor", "push_board", "Push, wenn ein Hashboard schwächelt", "", 1, "bool"],
+  ["Miner-Labor", "push_erfolge", "Push bei neuen Erfolgen", "", 1, "bool"],
+  ["Hausspeicher", "speicher_prio", "Hausspeicher zuerst laden", "", 1, "bool"],
+  ["Hausspeicher", "speicher_min_soc", "Miner erst ab Ladestand", "%", 1],
+  ["Hausspeicher", "speicher_hyst", "Wieder aus, wenn so weit darunter", "%", 1],
+  ["Hausspeicher", "speicher_umleiten", "Ladeleistung über dem Mindest-Ladestand darf an den Miner", "", 1, "bool"],
+  ["Hausspeicher", "speicher_vorzeichen", "Speicher-Sensor meldet Laden negativ", "", 1, "bool"],
+  ["Netzbezug", "netz_max_w", "Höchster Netzbezug des Hauses (0 = aus)", "W", 100],
+  ["Kamin", "kamin_stoppt_miner", "Miner pausiert, solange der Kamin läuft (Automatik)", "", 1, "bool"],
+  ["Kamin", "kamin_an_temp", "Kamin gilt als an ab Kesseltemperatur", "°C", 1],
+  ["Regelung & Pumpen-Ablauf", "regel_intervall_min", "Leistung anpassen alle (Automatik)", "min", 1],
+  ["Regelung & Pumpen-Ablauf", "pumpen_vorlauf_s", "Pumpen laufen vor dem Miner-Start", "s", 5],
+  ["Regelung & Pumpen-Ablauf", "pumpen_nachlauf_s", "Pumpen laufen nach dem Stopp nach", "s", 10],
+  ["Regelung & Pumpen-Ablauf", "pumpe2_mit", "Wärmetauscher-Pumpe im Pufferbetrieb mit dem Miner starten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpe2_aus", "Wärmetauscher-Pumpe nach dem Nachlauf ausschalten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpen_gleichzeitig", "Beide Pumpen gleichzeitig starten", "", 1, "bool"],
+  ["Regelung & Pumpen-Ablauf", "pumpen_abstand_s", "Abstand zwischen den Pumpen (wenn nacheinander)", "s", 1],
+  ["Warmwasser", "ww_aktiv", "Warmwasser-Vorrang aktiv", "", 1, "bool"],
+  ["Warmwasser", "ww_hyst", "Ladung startet so weit unter Soll", "K", 1],
+  ["Warmwasser", "ww_max", "Sicherheitsgrenze Warmwasser", "°C", 1],
+  ["Warmwasser", "ww_liter", "Speichergröße", "l", 10],
+  ["Vorheizen nach Wetter", "vorheiz_aktiv", "Vorheizen aktiv", "", 1, "bool"],
+  ["Vorheizen nach Wetter", "vorheiz_temp", "Wenn die Nacht kälter wird als", "°C", 1],
+  ["Vorheizen nach Wetter", "vorheiz_pv", "Oder PV-Prognose morgen unter", "kWh", 1],
+  ["Vorheizen nach Wetter", "vorheiz_plus", "Abschaltgrenze dann anheben um", "K", 1],
+  ["Preise", "strompreis", "Strompreis Netz", "€/kWh", 0.01],
+  ["Preise", "einspeiseverguetung", "Einspeisevergütung", "€/kWh", 0.01],
+  ["Preise", "oelpreis", "Heizölpreis", "€/l", 0.01],
+  ["Preise", "oel_kwh_liter", "Heizwert Öl", "kWh/l", 0.1],
+  ["Preise", "kesselwirkungsgrad", "Wirkungsgrad Ölkessel", "%", 1],
+  ["Preise", "holzpreis_rm", "Holzpreis", "€/rm", 1],
+  ["Preise", "holz_kwh_rm", "Heizwert Holz", "kWh/rm", 50],
+  ["Preise", "kamin_wirkungsgrad", "Wirkungsgrad Kamin", "%", 1],
+  ["Anlage", "netz_negativ", "Netzsensor: Überschuss/Einspeisung ist negativ", "", 1, "bool"],
+  ["Anlage", "kamin_aktiv", "Kamin anzeigen und auswerten", "", 1, "bool"],
+  ["Anlage", "oel_aktiv", "Ölheizung anzeigen und auswerten", "", 1, "bool"],
+  ["Ölheizung (Schätzung über Stromaufnahme)", "oel_watt_an", "Stromaufnahme, wenn der Brenner läuft", "W", 5],
+  ["Ölheizung (Schätzung über Stromaufnahme)", "oel_watt_aus", "Stromaufnahme im Stillstand", "W", 1],
+  ["Ölheizung (Schätzung über Stromaufnahme)", "oel_duese_lh", "Öldurchsatz der Düse", "l/h", 0.05],
+  ["Anlage", "puffer_liter", "Puffervolumen gesamt", "l", 50],
+  ["Anlage", "puffer_min_nutz", "Puffer gilt als leer unter (für „reicht bis“)", "°C", 1],
+  ["Anlage", "wasseranteil", "Anteil Miner-Wärme ins Wasser", "%", 1],
+  ["Anlage", "speicher_kwh", "Hausspeicher nutzbar", "kWh", 0.5],
+  ["Anlage", "grundlast_w", "Hausverbrauch tagsüber", "W", 50],
+  ["Anlage", "ventil_invert", "Ventil umgekehrt (auf/an = Puffer im System)", "", 1, "bool"],
+  ["Gesundheit", "chip_max", "Temperaturgrenze Miner", "°C", 1],
+  ["Gesundheit", "spreizung_max", "Spreizung höchstens", "K", 0.5],
+  ["Gesundheit", "wartung_intervall_h", "Wartung alle", "h", 50],
+  ["Investition", "invest_s21", "Miner (Kaufpreis)", "€", 10],
+  ["Investition", "invest_kuehler", "Kühler", "€", 10],
+  ["Investition", "invest_rohre", "Rohre, Pumpe, Ausgleichsbehälter", "€", 10],
+  ["Investition", "invest_steuerung", "Steuerungszubehör", "€", 10],
+  ["Investition", "invest_display", "Display", "€", 5],
+  ["Investition", "invest_sonstiges", "Sonstiges", "€", 10],
+  ["Investition", "inbetriebnahme", "Inbetriebnahme", "", 1, "date"],
+  ["Push-Nachrichten", "notify_dienst", "Handy / Dienst", "", 1, "notify"],
+  ["Push-Nachrichten", "push_notaus", "Bei Notaus", "", 1, "bool"],
+  ["Push-Nachrichten", "push_pumpe", "Wenn Kühlerpumpe nicht erreichbar", "", 1, "bool"],
+  ["Push-Nachrichten", "push_offline", "Wenn Miner 5 min offline", "", 1, "bool"],
+  ["Push-Nachrichten", "push_haehne", "Vorschlag: Hähne auf Kühler / Puffer umstellen", "", 1, "bool"],
+];
+const INVEST_KEYS = ["invest_s21", "invest_kuehler", "invest_rohre", "invest_steuerung", "invest_display", "invest_sonstiges"];
+const BLOCK_REWARD = 3.125; // BTC pro Block seit April 2024 (ohne Gebühren)
+const WH_PER_L_K = 1.163; // Wärmekapazität Wasser
+const STATS_REFRESH_MS = 5 * 60 * 1000;
+const YEAR_REFRESH_MS = 30 * 60 * 1000;
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const EVENTS_REFRESH_MS = 5 * 60 * 1000;
+
+const NUMBER_ROLES = [
+  ["min_watt", "Mindestleistung je Miner"],
+  ["max_watt", "Maximalleistung je Miner"],
+  ["puffer_aus", "Aus bei Puffer unten"],
+  ["puffer_ein", "Wieder ein bei Puffer unten"],
+  ["vorrang_unter", "Wärmevorrang unter (Puffer oben)"],
+  ["vorrang_watt", "Leistung bei Wärmevorrang (gesamt)"],
+  ["wasser_max", "Notaus Wassertemperatur"],
+  ["prognose_schwelle", "Wärmevorrang aussetzen ab PV-Prognose"],
+  ["ww_soll", "Warmwasser Soll"],
+];
+const NUMBER_DEFAULTS = { min_watt: 1000, max_watt: 3000, hand_watt: 2500, puffer_aus: 58, puffer_ein: 50, vorrang_unter: 45, vorrang_watt: 2000, wasser_max: 68, prognose_schwelle: 10, ww_soll: 50 };
+
+
+const MODES = ["Nur PV-Überschuss", "PV + Wärmevorrang", "Nur Wärme"];
+const MODE_ICONS = { "Nur PV-Überschuss": "☀️", "PV + Wärmevorrang": "⚖️", "Nur Wärme": "🔥" };
+
+const HIST_HOURS = 24;
+const HIST_REFRESH_MS = 5 * 60 * 1000;
+
+/* ---------- Hilfsfunktionen ---------- */
+let LOCALE = "de-DE";
+const fmt = (v, d = 0) =>
+  Number.isFinite(v) ? v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d }) : "–";
+
+function tempColor(t) {
+  if (!Number.isFinite(t)) return "#8a8f98";
+  // Blau (25 °C) -> Bernstein (45 °C) -> Rot (65 °C), ohne Grün
+  const stops = [[25, [74, 144, 226]], [45, [245, 166, 35]], [65, [229, 83, 75]]];
+  if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
+  for (let i = 1; i < stops.length; i++) {
+    const [t1, c1] = stops[i];
+    const [t0, c0] = stops[i - 1];
+    if (t <= t1) {
+      const f = (t - t0) / (t1 - t0);
+      return `rgb(${c0.map((c, k) => Math.round(c + (c1[k] - c) * f)).join(",")})`;
+    }
+  }
+  return `rgb(${stops[stops.length - 1][1]})`;
+}
+
+/* Zahlen in Texten (für die Übersetzung): 2.410 · 0,218 · 12:30 · −5 */
+const NUM_RE = /[−-]?\d+(?:[.,:]\d+)*/g;
+function enNum(m) {
+  if (LOCALE !== "de-DE" || m.includes(":")) return m;
+  const groups = m.replace(/^[−-]/, "").split(/[.,]/);
+  if (m.split(".").length > 2 && groups.slice(1).some((g) => g.length !== 3)) return m; /* Datum */
+  return m.replace(/[.,]/g, (c) => (c === "." ? "," : "."));
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* ---------- Panel ---------- */
+class S21HeizungPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._built = false;
+    this._cfg = {};
+    this._dragging = {};
+    this._hist = null;
+    this._histAt = 0;
+    this._histLoading = false;
+    this._roles = null;
+    this._cfgRequested = false;
+    this._settings = { ...SETTINGS_DEFAULT };
+    this._stats = null;
+    this._statsAt = 0;
+    this._statsLoading = false;
+    this._btc = null;
+    this._btcAt = 0;
+    this._events = null;
+    this._eventsAt = 0;
+    this._eventsSig = "";
+    this._bilanzTab = "today";
+    this._recToday = null;
+    this._recAll = null;
+    this._yearAt = 0;
+    this._modeHist = null;
+    this._modeHistAt = 0;
+    const n = new Date();
+    this._calMonth = new Date(n.getFullYear(), n.getMonth(), 1);
+    this._calDay = null;
+    this._range = "24h";
+    this._rangeData = {};
+    this._mining = null;
+    this._miningRange = "7d";
+    this._anlage = null;
+    let v = "overview";
+    try {
+      v = localStorage.getItem("s21_view") || "overview";
+    } catch (e) {}
+    this._view = v;
+  }
+
+  set panel(p) {
+    this._panel = p;
+    this._cfg = (p && p.config && p.config.entities) || {};
+  }
+
+  set narrow(n) {
+    this._narrow = n;
+    if (this._menu) this._menu.narrow = n;
+  }
+
+  set hass(h) {
+    this._realHass = h;
+    if (!this._lang) {
+      let l = null;
+      try {
+        l = localStorage.getItem("s21_lang");
+      } catch (e) {}
+      this._lang = l || ((h && h.language) || "de").toLowerCase().startsWith("de") ? (l || "de") : "en";
+    }
+    if (this._demo) {
+      if (this._menu) this._menu.hass = h;
+      return;
+    }
+    this._setHass(h);
+  }
+
+  _setHass(h) {
+    this._hass = h;
+    if (!this._built) this._build();
+    if (this._menu) this._menu.hass = this._realHass || h;
+    if (!this._cfgRequested) this._loadConfig();
+    if (!this._updTimer) {
+      this._updTimer = setTimeout(() => {
+        this._updTimer = null;
+        this._update();
+      }, 400);
+    }
+    this._maybeLoadHistory();
+    this._maybeLoadStats();
+    this._maybeLoadEvents();
+    this._maybeLoadBtc();
+    this._maybeLoadGewinn();
+  }
+
+  /* ----- Gewinn pro Stunde ----- */
+  async _maybeLoadGewinn() {
+    if (this._gwLoading || !this._roles || Date.now() - (this._gwAt || 0) < STATS_REFRESH_MS) return;
+    this._gwLoading = true;
+    this._gwAt = Date.now();
+    try {
+      const start = new Date();
+      start.setMinutes(0, 0, 0);
+      start.setHours(start.getHours() - 23);
+      const ids = ["sensor.s21_heizung_ertrag", "sensor.s21_heizung_gewinn"];
+      const r = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: ids, period: "5minute", types: ["mean"] });
+      const hours = [];
+      for (let i = 0; i < 24; i++) hours.push({ t: start.getTime() + i * 3600e3, e: 0, g: 0, n: 0 });
+      const add = (id, key) =>
+        ((r && r[id]) || []).forEach((p) => {
+          const t = this._ts(p.start);
+          const i = Math.floor((t - start.getTime()) / 3600e3);
+          if (i >= 0 && i < 24 && Number.isFinite(p.mean)) {
+            hours[i][key] += p.mean / 12; // 5-min-Mittel in €/h -> € in 5 min
+            if (key === "e") hours[i].n++;
+          }
+        });
+      add(ids[0], "e");
+      add(ids[1], "g");
+      this._gw = { start: start.getTime(), hours };
+    } catch (e) {
+      console.warn("Antminer Heizung: Gewinn-Statistik nicht verfügbar", e);
+    }
+    this._gwLoading = false;
+    this._renderGewinn();
+  }
+
+  _renderGewinn() {
+    if (!this.$ || !this.$("gw-chart")) return;
+    const eur = (v, d = 2) => (Number.isFinite(v) ? `${v < 0 ? "−" : ""}${fmt(Math.abs(v), d)} €` : "–");
+    const se = this._hass && this._hass.states["sensor.s21_heizung_ertrag"];
+    const sg = this._hass && this._hass.states["sensor.s21_heizung_gewinn"];
+    const a = (se && se.attributes) || {};
+    const ve = se ? parseFloat(se.state) : NaN;
+    const vg = sg ? parseFloat(sg.state) : NaN;
+    this._set("gw-ertrag", Number.isFinite(ve) ? `${eur(ve, 3)}/h` : "–");
+    this._set("gw-ertrag-src", Number.isFinite(ve) ? `${fmt(a.sats_h, 0)} sats/h · ${fmt(a.hashrate_ths, 1)} TH/s` : se ? "warte auf Bitcoin-Daten" : "Sensor fehlt – Integration aktualisieren");
+    this._set("gw-gewinn", Number.isFinite(vg) ? `${eur(vg, 3)}/h` : "–");
+    this.$("gw-gewinn").className = Number.isFinite(vg) ? (vg >= 0 ? "pos" : "neg") : "";
+    this._set("gw-gewinn-src", Number.isFinite(a.netzanteil_w) ? `${fmt(a.netzanteil_w)} W aus dem Netz (${eur(a.stromkosten_h, 3)}/h) · ${fmt(a.pv_anteil_w)} W PV` : "");
+    this._set("gw-kurs", a.btc_kurs ? `1 BTC = ${fmt(a.btc_kurs)} € · Pool-Gebühr ${fmt(this._settings.pool_gebuehr, 1)} %` : "");
+    const g = this._gw;
+    const box = this.$("gw-chart");
+    if (!g) return;
+    const mid = new Date();
+    mid.setHours(0, 0, 0, 0);
+    const today = g.hours.filter((h) => h.t >= mid.getTime());
+    const sumE = today.reduce((x, h) => x + h.e, 0);
+    const sumG = today.reduce((x, h) => x + h.g, 0);
+    this._set("gw-heute-e", eur(sumE));
+    this._set("gw-heute-g", eur(sumG));
+    this.$("gw-heute-g").className = sumG >= 0 ? "pos" : "neg";
+    const sig = JSON.stringify(g.hours.map((h) => [Math.round(h.e * 1e4), Math.round(h.g * 1e4)]));
+    if (sig === this._gwSig) return;
+    this._gwSig = sig;
+    if (!g.hours.some((h) => h.n)) {
+      box.innerHTML = `<p class="dim">Noch keine Stundenwerte – die ersten erscheinen nach etwa einer Stunde Mining.</p>`;
+      return;
+    }
+    const W = Math.round(Math.max(480, Math.min(1200, box.clientWidth || 1200))), H = Math.round(W > 700 ? 220 : 200), P = { l: 52, r: 8, t: 10, b: 24 };
+    let lo = 0, hi = 0;
+    g.hours.forEach((h) => ((lo = Math.min(lo, h.e, h.g)), (hi = Math.max(hi, h.e, h.g))));
+    if (hi - lo < 0.01) hi = lo + 0.01;
+    const pad = (hi - lo) * 0.08;
+    hi += pad;
+    if (lo < 0) lo -= pad;
+    const y = (v) => P.t + (H - P.t - P.b) * (1 - (v - lo) / (hi - lo));
+    const w = (W - P.l - P.r) / 24;
+    let svg = "";
+    const step = (hi - lo) / 3;
+    for (let k = 0; k <= 3; k++) {
+      const v = lo + step * k;
+      svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end" class="axis">${fmt(v, 2)} €</text>`;
+    }
+    svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(0)}" y2="${y(0)}" class="zero"/>`;
+    g.hours.forEach((h, i) => {
+      const x = P.l + i * w;
+      const hh = new Date(h.t).getHours();
+      const bar = (v, off, cls) => {
+        const y0 = y(Math.max(0, v)), y1 = y(Math.min(0, v));
+        return `<rect x="${(x + w * off).toFixed(1)}" y="${y0.toFixed(1)}" width="${(w * 0.36).toFixed(1)}" height="${Math.max(0.5, y1 - y0).toFixed(1)}" rx="1.5" class="${cls}"/>`;
+      };
+      svg += `<g><title>${String(hh).padStart(2, "0")}–${String((hh + 1) % 24).padStart(2, "0")} Uhr: Ertrag ${eur(h.e, 3)}, nach Netzstrom ${eur(h.g, 3)}</title>${bar(h.e, 0.12, "b-e")}${bar(h.g, 0.52, h.g >= 0 ? "b-g" : "b-n")}<rect x="${x}" y="${P.t}" width="${w}" height="${H - P.t - P.b}" fill="transparent"/></g>`;
+      if (hh % 4 === 0) svg += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" class="axis">${hh} Uhr</text>`;
+    });
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg" role="img" aria-label="Ertrag und Gewinn je Stunde">${svg}</svg>`;
+  }
+
+  /* ----- Zuordnung laden/speichern ----- */
+  async _loadConfig() {
+    this._cfgRequested = true;
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/config" });
+      this._cfg = r.entities || {};
+      this._roles = r.roles || [];
+      this._settings = { ...SETTINGS_DEFAULT, ...(r.settings || {}) };
+      this._direkt = r.braiins || {};
+      this._buildSettingsForm();
+      if (this._loFill) this._loFill();
+      this._dyFill();
+      setTimeout(() => this._wzMaybeAuto(), 600);
+      if (!this._fsDirty) this._fsFill();
+      this._renderDirekt();
+    } catch (e) {
+      console.warn("Antminer Heizung: Zuordnung konnte nicht geladen werden", e);
+      this._roles = [];
+      this._edMsg("Zuordnung konnte nicht geladen werden – ist die Integration eingerichtet?", "bad");
+    }
+    this._buildEditor();
+    this._histAt = 0;
+    this._update();
+    this._maybeLoadHistory();
+    this._maybeLoadStats();
+    this._maybeLoadEvents();
+    this._maybeLoadGewinn();
+  }
+
+  _edMsg(text, cls = "") {
+    const el = this.$ && this.$("ed-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  _buildEditor() {
+    const box = this.$("editor");
+    if (!box || !this._roles) return;
+    const groups = {};
+    const n = this._minerN();
+    this._roles.filter((r) => (r.miner || 1) <= n).forEach((r) => (groups[r.group] = groups[r.group] || []).push(r));
+    const dls = new Set();
+    box.innerHTML = Object.entries(groups)
+      .map(
+        ([g, roles]) => `<h4>${escapeHtml(g)}</h4>` +
+          roles
+            .map((r) => {
+              const dl = `dl-${r.domains.join("-")}`;
+              dls.add(dl);
+              return `<div class="erow" data-role="${r.key}">
+                <label for="in-${r.key}">${escapeHtml(r.label)}<small>${escapeHtml(r.domains.join(", "))}</small></label>
+                <input id="in-${r.key}" data-in="${r.key}" list="${dl}" autocomplete="off" spellcheck="false" placeholder="nicht zugeordnet" value="${escapeHtml(this._cfg[r.key] || "")}">
+                <span class="eval" data-ev="${r.key}"></span>
+              </div>`;
+            })
+            .join("")
+      )
+      .join("");
+    box.insertAdjacentHTML("beforeend", [...dls].map((id) => `<datalist id="${id}"></datalist>`).join(""));
+    this._fillDatalists();
+    box.querySelectorAll("input[data-in]").forEach((inp) =>
+      inp.addEventListener("input", () => {
+        this._dirty = true;
+        this._edMsg("Nicht gespeicherte Änderungen", "warn");
+        this._updateEditor();
+      })
+    );
+    this._dirty = false;
+    this._updateEditor();
+    this._autoBanner();
+  }
+
+  _fillDatalists() {
+    const box = this.$("editor");
+    if (!box || !this._hass) return;
+    const ids = Object.keys(this._hass.states).sort();
+    box.querySelectorAll("datalist").forEach((dl) => {
+      const domains = dl.id.slice(3).split("-");
+      dl.innerHTML = ids
+        .filter((id) => domains.includes(id.split(".")[0]))
+        .map((id) => `<option value="${id}">${escapeHtml(this._hass.states[id].attributes.friendly_name || "")}</option>`)
+        .join("");
+    });
+  }
+
+  /* ----- Automatische Sensorsuche ----- */
+  _norm(t) {
+    return String(t || "")
+      .toLowerCase()
+      .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+      .replace(/[^a-z0-9%]+/g, "_");
+  }
+
+  _autoSuggest(alle = false) {
+    if (!this._hass || !this._roles) return {};
+    const st = this._hass.states;
+    const ids = Object.keys(st);
+    const box = this.$("editor");
+    const cur = (k) => (box && box.querySelector(`[data-in="${k}"]`) ? box.querySelector(`[data-in="${k}"]`).value.trim() : this._cfg[k] || "");
+    const frei = (k) => {
+      const v = cur(k);
+      return alle || !v || !st[v] || ["unavailable", "unknown"].includes(st[v].state);
+    };
+    const used = new Set(this._roles.map((r) => cur(r.key)).filter(Boolean));
+    const out = {};
+    // hass-miner (nur wenn nicht direkt verbunden)
+    const direkt = Object.keys(this._direkt || {}).length > 0;
+    if (!direkt) {
+      const pref = ids.filter((i) => /^switch\.(.+)_active$/.test(i) && st[`number.${i.slice(7, -7)}_power_limit`]).map((i) => i.slice(7, -7));
+      if (pref.length) {
+        const p = pref[0];
+        Object.entries(HASSMINER).forEach(([k, pat]) => {
+          if (!frei(k)) return;
+          const hit = pat.split("|").map((x) => x.replace("{p}", p)).find((x) => st[x]);
+          if (hit) out[k] = { id: hit, why: "hass-miner" };
+        });
+      }
+    }
+    // Regeln
+    const roleDomains = {};
+    this._roles.forEach((r) => (roleDomains[r.key] = r.domains));
+    const nameOf = (i) => this._norm(`${i} ${st[i].attributes.friendly_name || ""}`);
+    const words = {};
+    ids.forEach((i) => (words[i] = `_${nameOf(i)}_`));
+    const has = (w, k) => (k.length <= 2 ? w.includes(`_${k}_`) : w.includes(k));
+    Object.entries(AUTO_RULES).forEach(([k, r]) => {
+      if (!roleDomains[k] || !frei(k) || out[k]) return;
+      const doms = r.domains || roleDomains[k];
+      let best = null;
+      ids.forEach((i) => {
+        const dom = i.split(".")[0];
+        const a = st[i].attributes;
+        const w = words[i];
+        let ok = doms.includes(dom) || (r.alsoWeather && dom === "weather");
+        if (!ok) return;
+        if (dom !== "weather" && r.units && !r.units.includes(a.unit_of_measurement)) return;
+        if (r.not && r.not.some((x) => has(w, x))) return;
+        if (!r.must.every((grp) => grp.some((x) => has(w, x)))) return;
+        if (["unavailable", "unknown"].includes(st[i].state)) return;
+        if (i.startsWith("sensor.s21_heizung_") && k !== "leistung") return;
+        let score = r.must.length * 10 + (r.plus || []).filter((x) => has(w, x)).length * 3 - i.length / 100;
+        if (dom === "weather" && r.alsoWeather) score -= 5;
+        if (used.has(i)) score -= 8;
+        if (!best || score > best.score) best = { id: i, score };
+      });
+      if (best) {
+        out[k] = { id: best.id, why: st[best.id].attributes.friendly_name || best.id };
+        if (!["pumpe2", "zirkpumpe"].includes(k)) used.add(best.id);
+      }
+    });
+    // gleiche Temperatur nicht doppelt (Wasser 1/2, Puffer oben/unten)
+    [["wasser1", "wasser2"], ["puffer_oben", "puffer_unten"], ["puffer1_oben", "puffer1_unten"], ["kamin_heiss", "kamin_kalt"], ["oel_vorlauf", "oel_ruecklauf"]].forEach(([a, b]) => {
+      if (out[a] && out[b] && out[a].id === out[b].id) delete out[b];
+    });
+    return out;
+  }
+
+  _autoApply(sug) {
+    const box = this.$("editor");
+    if (!box) return 0;
+    let n = 0;
+    Object.entries(sug).forEach(([k, v]) => {
+      const inp = box.querySelector(`[data-in="${k}"]`);
+      if (!inp) return;
+      inp.value = v.id;
+      inp.classList.add("sug");
+      inp.title = `Automatisch gefunden: ${v.why}`;
+      n++;
+    });
+    if (n) {
+      this._dirty = true;
+      this._updateEditor();
+      this._edMsg(`${n} Sensoren automatisch eingetragen (orange markiert) – bitte prüfen und „Speichern“`, "warn");
+      const det = this.$("ed-details");
+      if (det) det.open = true;
+    } else this._edMsg("Keine weiteren passenden Sensoren gefunden", "");
+    this.$("ed-auto").innerHTML = "";
+    return n;
+  }
+
+  _autoBanner() {
+    const el = this.$("ed-auto");
+    if (!el || this._autoShown || !this._hass || !this._roles) return;
+    this._autoShown = true;
+    const sug = this._autoSuggest();
+    const n = Object.keys(sug).length;
+    if (!n) return;
+    el.innerHTML = `<div class="auto-banner"><span>🔎 <b>${n} passende Sensoren gefunden</b> für noch leere Felder.</span><button class="primary small" data-k="ed-auto-ok">Eintragen</button><button class="ghost small" data-k="ed-auto-no">Nein danke</button></div>`;
+    el.querySelector('[data-k="ed-auto-ok"]').addEventListener("click", () => this._autoApply(this._autoSuggest()));
+    el.querySelector('[data-k="ed-auto-no"]').addEventListener("click", () => (el.innerHTML = ""));
+  }
+
+  _updateEditor() {
+    const box = this.$("editor");
+    if (!box || !this._roles || !this._hass) return;
+    let problems = 0;
+    let invalid = 0;
+    this._roles.forEach((r) => {
+      const inp = box.querySelector(`[data-in="${r.key}"]`);
+      const out = box.querySelector(`[data-ev="${r.key}"]`);
+      if (!inp || !out) return;
+      const id = inp.value.trim();
+      const s = id ? this._hass.states[id] : undefined;
+      let cls = "ok";
+      let txt = "";
+      if (!id) [cls, txt] = ["none", "–"];
+      else if (!/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id)) [cls, txt] = ["bad", "ungültig"];
+      else if (!r.domains.includes(id.split(".")[0])) [cls, txt] = ["bad", `muss ${r.domains.join("/")} sein`];
+      else if (!s) [cls, txt] = ["bad", "nicht gefunden"];
+      else {
+        txt = `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""}`;
+        if (s.state === "unavailable" || s.state === "unknown") cls = "warn";
+      }
+      if (cls === "bad" && txt !== "nicht gefunden") invalid++;
+      if (cls === "bad" || cls === "warn") problems++;
+      out.className = `eval ${cls}`;
+      if (out.textContent !== txt) out.textContent = txt;
+      inp.classList.toggle("bad", cls === "bad");
+    });
+    this.$("ed-save").disabled = !this._dirty || invalid > 0;
+    this.$("ed-reset").disabled = !this._dirty;
+    this._set("ed-count", problems ? `${problems} Sensoren fehlen oder sind nicht verfügbar` : "Alle Sensoren gefunden");
+    this.$("ed-sum").classList.toggle("bad", problems > 0);
+  }
+
+  async _saveEditor() {
+    const entities = {};
+    this._roles.forEach((r) => {
+      const inp = this.$("editor").querySelector(`[data-in="${r.key}"]`);
+      entities[r.key] = inp ? inp.value.trim() : "";
+    });
+    this.$("ed-save").disabled = true;
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/set_entities", entities });
+      this._cfg = r.entities;
+      this._dirty = false;
+      this._hist = null;
+      this._histAt = 0;
+      this._edMsg("✓ Gespeichert", "ok");
+      this._statsAt = 0;
+      this._eventsAt = 0;
+      this._maybeLoadStats();
+      this._maybeLoadEvents();
+      this._update();
+      this._maybeLoadHistory();
+    } catch (e) {
+      this._edMsg(`Speichern fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+      this._updateEditor();
+    }
+  }
+
+  connectedCallback() {
+    this._tick = setInterval(() => this._hass && this._update(), 30000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
+  }
+
+  /* ----- Zugriff auf Entitäten ----- */
+  id(role) {
+    if (role === "leistung" && this._minerN() > 1) return "sensor.s21_heizung_miner_leistung";
+    return this._cfg[role];
+  }
+  _mainPump() {
+    const k = this.st("betriebsart");
+    return k && k.state === "Kühler" && this.id("pumpe_kuehler") ? "pumpe_kuehler" : "kuehlpumpe";
+  }
+  _minerN() {
+    return Math.max(1, Math.min(4, Math.round(Number(this._settings && this._settings.miner_anzahl) || 1)));
+  }
+  st(role) {
+    const id = this.id(role);
+    return id && this._hass ? this._hass.states[id] : undefined;
+  }
+  num(role) {
+    const s = this.st(role);
+    if (!s) return NaN;
+    const v = parseFloat(s.state);
+    return Number.isFinite(v) ? v : NaN;
+  }
+  on(role) {
+    const s = this.st(role);
+    return !!s && s.state === "on";
+  }
+  avail(role) {
+    const s = this.st(role);
+    return !!s && s.state !== "unavailable" && s.state !== "unknown";
+  }
+  unit(role, fallback = "") {
+    const s = this.st(role);
+    return (s && s.attributes.unit_of_measurement) || fallback;
+  }
+  call(domain, service, data) {
+    return this._hass.callService(domain, service, data);
+  }
+
+  /* ----- Aufbau ----- */
+  _build() {
+    this._built = true;
+    const root = this.shadowRoot;
+    root.innerHTML = `<style>${STYLE}</style>${TEMPLATE}`;
+    this._menu = root.querySelector("ha-menu-button");
+    if (this._menu) {
+      this._menu.hass = this._hass;
+      this._menu.narrow = this._narrow;
+    }
+    this.$ = (k) => root.querySelector(`[data-k="${k}"]`);
+
+    // Bedienung
+    this.$("steu").querySelectorAll("[data-steu]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = this.id("steuerung");
+        if (!id || !this._hass.states[id]) return alert("Hand/Automatik gibt es noch nicht – bitte Integration aktualisieren und Home Assistant neu starten.");
+        if (this._hass.states[id].state === b.dataset.steu) return;
+        if (b.dataset.steu === "Automatik" && !confirm("Auf Automatik umstellen? Die Regelung übernimmt dann Start, Stopp und Leistung.")) return;
+        this.call("select", "select_option", { entity_id: id, option: b.dataset.steu });
+      })
+    );
+    this.$("h-start").addEventListener("click", async () => {
+      try {
+        await this._hass.callService("s21_heizung", "start", {});
+      } catch (e) {
+        alert(`Start abgelehnt: ${e.message || e}`);
+      }
+    });
+    this.$("h-stop").addEventListener("click", () => {
+      if (confirm("Miner stoppen? Die Pumpen laufen danach noch nach.")) this._hass.callService("s21_heizung", "stop", {});
+    });
+    const modes = this.$("modes");
+    modes.innerHTML = MODES.map(
+      (m) => `<button class="seg" data-mode="${escapeHtml(m)}"><span>${MODE_ICONS[m]}</span>${escapeHtml(m)}</button>`
+    ).join("");
+    modes.querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        if (this.id("modus"))
+          this.call(this.id("modus").split(".")[0], "select_option", { entity_id: this.id("modus"), option: b.dataset.mode });
+      })
+    );
+
+    // Einstellungen
+    const settings = this.$("settings");
+    settings.innerHTML = NUMBER_ROLES.map(
+      ([role, label]) => `
+      <div class="setting" data-role="${role}">
+        <div class="setting-head"><span>${label}</span><b data-v="${role}">–</b></div>
+        <input type="range" data-r="${role}">
+      </div>`
+    ).join("");
+    this.shadowRoot.querySelectorAll("input[type=range][data-r]").forEach((inp) => {
+      const role = inp.dataset.r;
+      const box = inp.closest(".setting");
+      inp.addEventListener("input", () => {
+        this._dragging[role] = true;
+        box.querySelector(`[data-v="${role}"]`).textContent = `${inp.value} ${this.unit(role)}`;
+      });
+      inp.addEventListener("change", () => {
+        this._dragging[role] = false;
+        const id = this.id(role);
+        if (id) this.call(id.split(".")[0], "set_value", { entity_id: id, value: parseFloat(inp.value) });
+      });
+    });
+    this.$("defaults").addEventListener("click", () => {
+      if (!confirm("Alle Regel-Grenzwerte auf Standardwerte zurücksetzen?")) return;
+      Object.entries(NUMBER_DEFAULTS).forEach(([k, v]) => {
+        const id = this.id(k);
+        if (id && this._hass.states[id]) this.call(id.split(".")[0], "set_value", { entity_id: id, value: v });
+      });
+    });
+
+    // Bilanz
+    this.shadowRoot.querySelectorAll("[data-tab]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._bilanzTab = b.dataset.tab;
+        this._renderBilanz();
+      })
+    );
+    this.$("bz-gear").addEventListener("click", () => this._setView("settings"));
+    this.$("bz-save").addEventListener("click", () => this._saveSettings());
+    this.$("bz-body").addEventListener("click", (ev) => {
+      const t = ev.target.closest("[data-cal]");
+      if (!t) return;
+      const a = t.dataset.cal;
+      if (a === "prev" || a === "next") {
+        this._calMonth = new Date(this._calMonth.getFullYear(), this._calMonth.getMonth() + (a === "prev" ? -1 : 1), 1);
+        this._calDay = null;
+      } else if (a === "back") this._calDay = null;
+      else this._calDay = parseInt(a, 10);
+      this._renderBilanz();
+    });
+    this._buildSettingsForm();
+
+    // Betriebsart Puffer / Kühler
+    this.$("betrieb").querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = this.id("betriebsart");
+        if (!id) return alert("Betriebsart ist nicht zugeordnet.\n\n⚙️ Einstellungen → Sensoren zuordnen → Steuerung → „Betriebsart Puffer/Kühler“: select.s21_heizung_betriebsart eintragen und speichern.");
+        if (!this._hass.states[id])
+          return alert(`${id} gibt es in Home Assistant noch nicht.\n\nBitte die Integration aktualisieren (HACS) und Home Assistant neu starten.`);
+        const cur = this.st("betriebsart") && this.st("betriebsart").state;
+        const target = b.dataset.betrieb;
+        if (cur === target) return;
+        const frage = target === "Kühler"
+          ? "Hähne auf KÜHLER umgestellt?\n\nDer Puffer wird dann nicht mehr beheizt, der Miner läuft nur noch mit PV-Überschuss."
+          : "Hähne auf PUFFER umgestellt?\n\nDer Miner heizt dann wieder den Puffer.";
+        if (confirm(frage)) this.call(id.split(".")[0], "select_option", { entity_id: id, option: target });
+      })
+    );
+    this.$("wartung-btn").addEventListener("click", () => {
+      if (confirm("Wartung erledigt? Der Betriebsstundenzähler beginnt dann neu."))
+        this._putSettings({ wartung_letzte: Math.round(Date.now() / 1000) });
+    });
+
+    // Sensoren zuordnen
+    this.$("ed-save").addEventListener("click", () => this._saveEditor());
+    this.$("ed-reset").addEventListener("click", () => {
+      this._buildEditor();
+      this._edMsg("");
+    });
+    this.$("ed-details").addEventListener("toggle", () => this._fillDatalists());
+    this.$("edit-btn").addEventListener("click", () => {
+      this._setView("settings");
+      const d = this.$("ed-details");
+      d.open = true;
+      setTimeout(() => d.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    });
+
+    // Reiter
+    this.$("nav").querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => this._setView(b.dataset.view)));
+    this.$("range").querySelectorAll("[data-range]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._range = b.dataset.range;
+        this._drawCharts();
+        this._loadRange();
+      })
+    );
+    this.$("m-range").querySelectorAll("[data-mrange]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._miningRange = b.dataset.mrange;
+        this._renderMining();
+      })
+    );
+
+    // Wandansicht
+    this.$("kiosk-btn").addEventListener("click", () => {
+      this.$("kiosk").classList.add("open");
+      try {
+        if (this.requestFullscreen) this.requestFullscreen().catch(() => {});
+      } catch (e) {}
+      this._update();
+    });
+    this.$("kiosk").addEventListener("click", () => {
+      this.$("kiosk").classList.remove("open");
+      try {
+        if (document.fullscreenElement) document.exitFullscreen();
+      } catch (e) {}
+    });
+
+    // Push-Test, Bericht
+    this.$("push-test").addEventListener("click", async () => {
+      const ok = await this._saveSettings();
+      if (!ok) return;
+      const msg = this.$("bz-msg");
+      try {
+        await this._hass.callWS({ type: "s21_heizung/test_notify" });
+        msg.textContent = "✓ Testnachricht gesendet";
+        msg.className = "ed-msg ok";
+      } catch (e) {
+        msg.textContent = `Test fehlgeschlagen: ${e.message || e.code || e}`;
+        msg.className = "ed-msg bad";
+      }
+    });
+    this.$("rep-btn").addEventListener("click", () => this._report());
+    this.$("bk-export").addEventListener("click", () => this._backupExport());
+    this.$("dk-connect").addEventListener("click", () => this._direktConnect());
+    this.$("ed-autosearch").addEventListener("click", () => this._autoApply(this._autoSuggest()));
+    this.$("dk-scan").addEventListener("click", () => this._direktScan());
+    this.$("lb-prof").querySelectorAll("[data-prof]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = this.id("profil") || "select.s21_heizung_profil";
+        this._hass.callService("select", "select_option", { entity_id: id, option: b.dataset.prof });
+      })
+    );
+    this.$("et-open").addEventListener("click", () => {
+      this.$("et-modal").hidden = false;
+      this._etFill();
+      this._renderTest(true);
+    });
+    this.$("lb-et-open").addEventListener("click", () => this.$("et-open").click());
+    /* Fahrplan */
+    this.$("fp-neu").addEventListener("click", () => this._loadFahrplan(true));
+    this.$("fpo-open").addEventListener("click", () => this._setView("fahrplan"));
+    this._fsSetup();
+    this._wzSetup();
+    this.$("wz-open").addEventListener("click", () => this._wzOpen());
+    this.$("demo-open").addEventListener("click", () => this._demoStart());
+    this.$("demo-stop").addEventListener("click", () => this._demoStop());
+    this.$("diag-btn").addEventListener("click", () => this._diagnose());
+    this.$("lang-sel").value = this._lang || "de";
+    if (this._lang === "en") this._applyLang();
+    this.$("lang-sel").addEventListener("change", (ev) => this._setLang(ev.target.value));
+    this.$("rt-an").addEventListener("change", () => (this._rtDirty = true));
+    this.$("rt-save").addEventListener("click", async () => {
+      const ok = await this._putSettings({ rentabel_steuern: this.$("rt-an").checked ? 1 : 0 });
+      this._rtDirty = false;
+      const m = this.$("rt-msg");
+      m.textContent = ok ? "✓ Gespeichert" : "Fehler";
+      m.className = `ed-msg ${ok ? "ok" : "bad"}`;
+      if (ok) this._loadFahrplan(true);
+    });
+    this.$("dy-save").addEventListener("click", async () => {
+      const num = (k) => Math.max(0, parseFloat(String(this.$(k).value).replace(",", ".")) || 0);
+      const ok = await this._putSettings({ dyn_steuern: this.$("dy-an").checked ? 1 : 0, dyn_billig_ct: num("dy-billig"), dyn_billig_stunden: Math.min(24, Math.round(num("dy-n"))), dyn_teuer_ct: num("dy-teuer") });
+      const m = this.$("dy-msg");
+      m.textContent = ok ? "✓ Gespeichert – Plan wird neu gerechnet" : "Speichern fehlgeschlagen";
+      m.className = `ed-msg ${ok ? "ok" : "bad"}`;
+      if (ok) this._loadFahrplan(true);
+    });
+    /* Braiins direkt: LED, Neustart (Delegation) */
+    this.$("lb-bx").addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-bx]");
+      if (!b) return;
+      b.disabled = true;
+      try {
+        await this._hass.callWS({ type: "s21_heizung/braiins_action", nr: Number(b.dataset.nr), action: b.dataset.bx });
+        setTimeout(() => this._loadDirektInfo(true), 1500);
+      } catch (e) {
+        alert(`Fehlgeschlagen: ${e.message || e.code || e}`);
+      }
+      b.disabled = false;
+    });
+    /* Solo-Lotto */
+    const loFill = () => {
+      const st = this._settings || {};
+      this.$("lo-adr").value = st.solo_adresse || "";
+      this.$("lo-pool").value = st.solo_pool || "";
+      this.$("lo-worker").value = st.solo_worker || "";
+      this.$("lo-pw").value = st.pool_passwort || "";
+      this.$("lo-tag").value = String(Math.round(Number(st.lotto_tag) || 0));
+    };
+    this._loFill = loFill;
+    this.$("lo-set").addEventListener("toggle", () => this.$("lo-set").open && loFill());
+    this.$("lo-save").addEventListener("click", async () => {
+      const ok = await this._putSettings({
+        solo_adresse: this.$("lo-adr").value.trim(),
+        solo_pool: this.$("lo-pool").value.trim(),
+        solo_worker: this.$("lo-worker").value.trim(),
+        pool_passwort: this.$("lo-pw").value,
+        lotto_tag: Number(this.$("lo-tag").value),
+      });
+      this._loMsg(ok ? "✓ Gespeichert" : "Speichern fehlgeschlagen", ok ? "ok" : "bad");
+    });
+    const loCall = async (aktion) => {
+      if (aktion === "an" && !confirm("Miner jetzt auf den Solo-Pool umstellen? Solange läuft kein normaler Pool-Ertrag – es zählt nur ein Blockfund.")) return;
+      this._loMsg(aktion === "an" ? "Stelle um …" : "Stelle zurück …");
+      try {
+        await this._hass.callWS({ type: "s21_heizung/lotto", aktion });
+        this._loMsg(aktion === "an" ? "✓ Läuft jetzt solo – viel Glück!" : "✓ Zurück beim normalen Pool", "ok");
+        setTimeout(() => this._loadDirektInfo(true), 3000);
+      } catch (e) {
+        this._loMsg(e.message || e.code || String(e), "bad");
+      }
+    };
+    this.$("lo-an").addEventListener("click", () => loCall("an"));
+    this.$("lo-aus").addEventListener("click", () => loCall("aus"));
+    /* Teilen-Bild */
+    this.$("lb-share").addEventListener("click", () => this._shareOpen());
+    this.$("sh-close").addEventListener("click", () => (this.$("sh-modal").hidden = true));
+    this.$("sh-modal").addEventListener("click", (ev) => {
+      if (ev.target === this.$("sh-modal")) this.$("sh-modal").hidden = true;
+    });
+    this.$("sh-tabs").querySelectorAll("[data-sh]").forEach((b) => b.addEventListener("click", () => this._shareDraw(b.dataset.sh)));
+    this.$("sh-dl").addEventListener("click", () => this._shareSave(false));
+    this.$("sh-share").addEventListener("click", () => this._shareSave(true));
+    this.$("et-close").addEventListener("click", () => (this.$("et-modal").hidden = true));
+    this.$("et-modal").addEventListener("click", (ev) => {
+      if (ev.target === this.$("et-modal")) this.$("et-modal").hidden = true;
+    });
+    this.shadowRoot.querySelectorAll("[data-et]").forEach((i) => i.addEventListener("input", () => this._etDauer()));
+    this.$("et-start").addEventListener("click", () => this._testStart());
+    this.$("et-stop").addEventListener("click", async () => {
+      try {
+        await this._hass.callWS({ type: "s21_heizung/test", aktion: "stop" });
+      } catch (e) {}
+    });
+    this.$("et-res").addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-take]");
+      if (!b) return;
+      await this._putSettings({ sweet_spot_w: Number(b.dataset.take), effizienz_aktiv: 1 });
+      this._buildSettingsForm();
+      this.$("et-msg").textContent = `✓ Sweet Spot ${b.dataset.take} W übernommen – die Regelung nutzt ihn jetzt`;
+      this.$("et-msg").className = "ed-msg ok";
+    });
+    this.$("bk-import").addEventListener("click", () => this.$("bk-file").click());
+    this.$("bk-file").addEventListener("change", (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (f) this._backupImport(f);
+    });
+    this.$("a-toggles").querySelectorAll("[data-tog]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const k = b.dataset.tog;
+        if (await this._putSettings({ [k]: this._settings[k] ? 0 : 1 })) {
+          this._buildSettingsForm();
+          this._aSig = null;
+          this._renderAnlage();
+        }
+      })
+    );
+
+    // Diagramme: Hover für alle
+    this.shadowRoot.querySelectorAll(".chart").forEach((wrap) => {
+      wrap.addEventListener("pointermove", (ev) => this._hover(wrap, ev));
+      wrap.addEventListener("pointerleave", () => this._hover(wrap, null));
+    });
+
+    this._setView(this._view, true);
+  }
+
+  _setView(v, initial = false) {
+    const valid = ["overview", "fahrplan", "anlage", "mining", "auswertung", "labor", "settings"];
+    if (!valid.includes(v)) v = "overview";
+    this._view = v;
+    try {
+      localStorage.setItem("s21_view", v);
+    } catch (e) {}
+    this.shadowRoot.querySelectorAll(".view").forEach((el) => el.classList.toggle("active", el.dataset.view === v));
+    this.$("nav").querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("sel", b.dataset.view === v));
+    if (!initial) this.shadowRoot.querySelector(".page").scrollIntoView({ block: "start" });
+    if (v === "settings") this._fillDatalists();
+    if (this._hass) {
+      this._update();
+      if (v === "mining") this._loadMining();
+      if (v === "anlage") this._loadAnlage();
+    }
+  }
+
+  /* ----- Aktualisierung ----- */
+  _set(k, text) {
+    const el = this.$(k);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  _update() {
+    if (!this._built || !this._hass) return;
+
+    const oben = this.num("puffer_oben");
+    const unten = this.num("puffer_unten");
+    const w1 = this.num("wasser1");
+    const w2 = this.num("wasser2");
+    const heiss = Math.max(w1, w2);
+    const kalt = Math.min(w1, w2);
+    const leistung = this.num("leistung");
+    const pv = this.num("pv");
+    const ziel = this.num("power_limit");
+    const maxW = Number.isFinite(this.num("max_watt")) ? this.num("max_watt") : 3500;
+    const aus = Number.isFinite(this.num("puffer_aus")) ? this.num("puffer_aus") : 58;
+    const minerOn = this.on("miner_switch") || leistung > 200;
+    this._set("s-mlbl", this._minerN() > 1 ? `${this._minerN()} ANTMINER` : "ANTMINER");
+    const mp = this._mainPump();
+    const pumpOn = this.on(mp);
+    const steuerung = this.st("steuerung") ? this.st("steuerung").state : "";
+    const autoOn = steuerung === "Automatik";
+    const sa = (this.st("status") && this.st("status").attributes) || {};
+    const phase = sa.phase || (minerOn ? "laeuft" : "aus");
+    const status = this.st("status") ? this.st("status").state : "";
+    const modus = this.st("modus") ? this.st("modus").state : "";
+    const bedarf = this.on("heizbedarf");
+    const kuehler = !!this.st("betriebsart") && this.st("betriebsart").state === "Kühler";
+
+    // Füllgrad: 0 % bei 20 °C im Mittel, 100 % bei der Abschaltgrenze
+    let fill = NaN;
+    if (Number.isFinite(oben) && Number.isFinite(unten))
+      fill = Math.max(0, Math.min(100, (((oben + unten) / 2 - 20) / (aus - 20)) * 100));
+
+    /* Kopf */
+    const pill = this.$("pill");
+    let pillCls = "idle";
+    let pillTxt = "Gestoppt";
+    if (status.includes("NOTAUS")) [pillCls, pillTxt] = ["alarm", "Notaus"];
+    else if (phase === "vorlauf") [pillCls, pillTxt] = ["warn", "Pumpen-Vorlauf"];
+    else if (!autoOn && !minerOn) [pillCls, pillTxt] = ["idle", "Hand · aus"];
+    else if (minerOn) [pillCls, pillTxt] = ["ok", kuehler ? "Kühlerbetrieb" : "Heizt"];
+    pill.className = `pill ${pillCls}`;
+    this._set("pill-text", pillTxt);
+    this._set("status", status && status !== "unknown" ? status : "Noch kein Status – Regler einschalten");
+
+    /* Alarme */
+    const alarms = [];
+    if (status.includes("NOTAUS")) alarms.push(status);
+    if (this.id(mp) && !this.avail(mp) && leistung > 200)
+      alarms.push("Kühlerpumpe nicht erreichbar, obwohl der Miner Strom zieht – sofort prüfen!");
+    if (Number.isFinite(heiss) && Number.isFinite(this.num("wasser_max")) && heiss >= this.num("wasser_max") - 3)
+      alarms.push(`Wasser ${fmt(heiss, 1)} °C – nahe an der Notaus-Grenze (${fmt(this.num("wasser_max"))} °C)`);
+    const alarmEl = this.$("alarms");
+    const alarmHtml = alarms.map((a) => `<div class="alarm">⚠️ ${escapeHtml(a)}</div>`).join("");
+    if (alarmEl.innerHTML !== alarmHtml) alarmEl.innerHTML = alarmHtml;
+
+    /* Schema */
+    const root = this.shadowRoot;
+    root.querySelector("#g-top").setAttribute("stop-color", tempColor(oben));
+    root.querySelector("#g-bot").setAttribute("stop-color", tempColor(unten));
+    this._set("s-fill", Number.isFinite(fill) ? `${fmt(fill)} %` : "–");
+    this._set("s-oben", `${fmt(oben, 1)} °C`);
+    this._set("s-unten", `${fmt(unten, 1)} °C`);
+    this._set("s-pv", Number.isFinite(pv) ? `${fmt(pv)} W` : "–");
+    this._set("s-leistung", `${fmt(leistung)} W`);
+    this._set("s-hash", this.avail("hashrate") ? `${fmt(this.num("hashrate"), 1)} ${this.unit("hashrate", "TH/s")}` : "–");
+    this._set("s-heiss", `${fmt(heiss, 1)} °C`);
+    this._set("s-kalt", `${fmt(kalt, 1)} °C`);
+    this._set("s-spreiz", Number.isFinite(heiss - kalt) ? `Δ ${fmt(heiss - kalt, 1)} K` : "");
+    root.querySelector("#pipe-hot").style.stroke = tempColor(heiss);
+    root.querySelector("#pipe-cold").style.stroke = tempColor(kalt);
+    const flowing = minerOn && pumpOn;
+    root.querySelector("svg.schema").classList.toggle("flow", flowing);
+    root.querySelector("svg.schema").classList.toggle("kuehler", kuehler);
+    this.$("betrieb").querySelectorAll("button").forEach((b) =>
+      b.classList.toggle("sel", !!this.st("betriebsart") && b.dataset.betrieb === this.st("betriebsart").state)
+    );
+    root.querySelector("#pump").classList.toggle("spin", pumpOn);
+    root.querySelector("#pump").classList.toggle("dead", !!this.id(mp) && !this.avail(mp));
+    root.querySelector("#miner-box").classList.toggle("active", minerOn);
+    root.querySelector("#sun").classList.toggle("bright", pv > 300);
+    this._set("s-pumpe", !this.id(mp) ? "" : !this.avail(mp) ? "offline" : `${mp === "pumpe_kuehler" ? "Notkühler" : "Miner"} ${pumpOn ? "an" : "aus"}`);
+
+    /* Wärme */
+    const heat = this._heatNow(leistung, heiss, kalt);
+    this._set("s-kw", heat && minerOn ? `≈ ${fmt(heat.kw, 1)} kW` : "");
+    this._set("w-in-lbl", kuehler ? "In den Kühler (Abwärme)" : "In den Puffer");
+    this._set("w-in", heat ? `${fmt(heat.kw, 1)} kW` : "–");
+    this._set("w-in-src", heat ? (heat.src === "gemessen" ? "gemessen (Durchfluss × Spreizung)" : `geschätzt (${fmt(this._settings.wasseranteil)} % der Miner-Leistung)`) : "Miner-Leistung fehlt");
+    const trend = this._bufferTrend();
+    const V = this._settings.puffer_liter;
+    if (trend) {
+      this._set("w-net", `${trend.kw >= 0 ? "+" : "−"}${fmt(Math.abs(trend.kw), 1)} kW`);
+      this._set("w-net-src", trend.kw > 0.1 ? "Puffer lädt (Temperaturanstieg 30 min)" : trend.kw < -0.1 ? "Puffer entlädt (Temperaturabfall 30 min)" : "Puffer stabil (30 min)");
+      this.$("w-net").className = trend.kw > 0.1 ? "pos" : trend.kw < -0.1 ? "neg" : "";
+    } else {
+      this._set("w-net", "–");
+      this._set("w-net-src", "Verlauf wird geladen …");
+    }
+    const mean = (oben + unten) / 2;
+    const stored = Number.isFinite(mean) ? (V * WH_PER_L_K * Math.max(0, mean - 20)) / 1000 : NaN;
+    this._set("w-stored", Number.isFinite(stored) ? `${fmt(stored, 1)} kWh` : "–");
+    this._set("w-stored-src", `${fmt(V)} l, über 20 °C`);
+    let full = "–";
+    let fullSrc = "bei aktuellem Tempo";
+    if (Number.isFinite(mean) && mean >= aus) [full, fullSrc] = ["voll", "Abschaltgrenze erreicht"];
+    else if (trend && trend.kw > 0.2 && Number.isFinite(mean)) {
+      const h = (V * WH_PER_L_K * (aus - mean)) / 1000 / trend.kw;
+      full = h > 48 ? "> 2 Tage" : `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} min`;
+      const at = new Date(Date.now() + h * 3600e3);
+      fullSrc = `ca. ${at.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })} Uhr (bis ${fmt(aus)} °C)`;
+    } else if (trend) fullSrc = "Puffer lädt gerade nicht";
+    // Reichweite: bis „Puffer leer“ (Mindesttemperatur) – gelernte Abkühlung, sonst aktueller Trend
+    let reicht = "–";
+    let reichtSrc = "";
+    const nutz = this._settings.puffer_min_nutz;
+    const stA = (this.st("status") || {}).attributes || {};
+    const lernH = Number(stA.reicht_h);
+    const gelernt = Number(stA.abkuehlung_messungen) >= 2 && Number.isFinite(lernH) && stA.reicht_h !== null;
+    let hReicht = NaN;
+    if (trend && trend.kw > 0.1) [reicht, reichtSrc] = ["lädt", "Puffer wird gerade beheizt"];
+    else if (gelernt && Number.isFinite(mean)) {
+      hReicht = lernH;
+      const aussen = Number(stA.abkuehlung_aussen);
+      reichtSrc = `gelernt: ${fmt(Number(stA.abkuehlung_k_h), 1)} K/h${Number.isFinite(aussen) ? ` bei ${fmt(aussen)} °C außen` : ""}, ${stA.abkuehlung_messungen} Messungen`;
+    } else if (trend && trend.kw < -0.1 && Number.isFinite(mean)) {
+      hReicht = (V * WH_PER_L_K * Math.max(0, mean - nutz)) / 1000 / -trend.kw;
+      reichtSrc = `bei ${fmt(-trend.kw, 1)} kW Entnahme, bis ${fmt(nutz)} °C · lernt noch`;
+    } else if (trend) [reicht, reichtSrc] = ["stabil", "kaum Entnahme · lernt noch"];
+    if (Number.isFinite(hReicht)) {
+      const at = new Date(Date.now() + hReicht * 3600e3);
+      reicht = hReicht > 48 ? "> 2 Tage" : `${at.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })} Uhr`;
+      if (at.toDateString() !== new Date().toDateString() && hReicht <= 48) reichtSrc = `morgen, ${reichtSrc}`;
+      const kH2 = this.num("kamin_heiss");
+      const kK2 = this.num("kamin_kalt");
+      const kaminLaeuft = this._onOff("kamin_pumpe") === true || (Number.isFinite(kH2) && Number.isFinite(kK2) && kH2 > kK2 + 3 && kH2 > 40);
+      const hr = new Date().getHours();
+      if (this._settings.kamin_aktiv && !kaminLaeuft && hReicht < 8 && hr >= 14 && hr < 22) reichtSrc = "🔥 Heute Abend Kamin anheizen lohnt sich";
+    }
+    this._set("w-reicht", reicht);
+    this._set("w-reicht-src", reichtSrc);
+    this.$("w-reicht-src").classList.toggle("hint", reichtSrc.startsWith("🔥"));
+    this._full = full;
+    this._set("w-full", full);
+    this._set("w-full-src", fullSrc);
+
+    /* Steuerung */
+    this.$("steu").querySelectorAll("[data-steu]").forEach((b) => b.classList.toggle("sel", b.dataset.steu === steuerung));
+    this.$("hand").classList.toggle("show", steuerung === "Hand");
+    this.$("h-start").disabled = phase === "vorlauf" || (minerOn && phase === "laeuft");
+    this.$("h-stop").disabled = !minerOn && phase !== "vorlauf";
+    const phaseTxt = {
+      vorlauf: `⏳ Pumpen laufen vor – Miner startet gleich (${fmt(this._settings.pumpen_vorlauf_s)} s)`,
+      laeuft: "⛏️ Miner läuft",
+      nachlauf: `💧 Pumpen-Nachlauf (${fmt(this._settings.pumpen_nachlauf_s)} s)`,
+      aus: "⏸️ Miner aus",
+      notaus: `⛔ Notaus – ${sa.notaus || ""}`,
+    }[phase] || "";
+    const nxt = sa.naechste_pruefung_s;
+    this._set("phase", phaseTxt + (autoOn && Number.isFinite(nxt) && phase !== "notaus" ? ` · nächste Prüfung in ${Math.max(1, Math.ceil(nxt / 60))} min` : ""));
+    this._set("vorheiz", sa.vorheizen ? `🌡️ Vorheizen aktiv: ${sa.vorheizen_grund || ""}` : "");
+    this.$("modes").querySelectorAll("button").forEach((b) => b.classList.toggle("sel", b.dataset.mode === modus));
+    this._set("bedarf", (kuehler ? "❄️ Kühlerbetrieb – Puffer abgetrennt" : this.st("heizbedarf") ? (bedarf ? "🔥 Heizbedarf" : "✅ Puffer warm") : "–") + (sa.warmwasser_laden ? " · 🚿 Warmwasser lädt" : ""));
+
+    /* Warmwasser im Schema */
+    const wwT = this.num("ww_temp");
+    const svgS = root.querySelector("svg.schema");
+    svgS.classList.toggle("no-ww", !this.id("ww_temp"));
+    root.querySelector("#wwgt").setAttribute("stop-color", tempColor(wwT));
+    root.querySelector("#wwgb").setAttribute("stop-color", tempColor(wwT - 8));
+    this._set("s-ww", Number.isFinite(wwT) ? `${fmt(wwT, 1)} °C` : "–");
+    this._set("s-ww-st", sa.warmwasser_laden ? "⚡ lädt" : this._settings.ww_aktiv ? `Soll ${fmt(this.num("ww_soll"))} °C` : "Vorrang aus");
+    root.querySelector("#ww-grp").classList.toggle("active", !!sa.warmwasser_laden);
+
+    // Leistungsring
+    const frac = Number.isFinite(leistung) ? Math.min(1, Math.max(0, leistung / maxW)) : 0;
+    const C = 2 * Math.PI * 70;
+    const arc = root.querySelector("#ring-val");
+    arc.setAttribute("stroke-dasharray", `${(C * 0.75 * frac).toFixed(1)} ${C}`);
+    const zf = Number.isFinite(ziel) ? Math.min(1, Math.max(0, ziel / maxW)) : NaN;
+    const marker = root.querySelector("#ring-target");
+    if (Number.isFinite(zf)) {
+      const ang = (135 + 270 * zf) * (Math.PI / 180);
+      marker.setAttribute("cx", (90 + 70 * Math.cos(ang)).toFixed(1));
+      marker.setAttribute("cy", (90 + 70 * Math.sin(ang)).toFixed(1));
+      marker.style.display = "";
+    } else marker.style.display = "none";
+    this._set("ring-w", fmt(leistung));
+    this._set("ring-ziel", Number.isFinite(ziel) ? `Ziel ${fmt(ziel)} W` : "Ziel –");
+
+    /* Kennzahlen */
+    this._set("k-leistung", `${fmt(leistung)} W`);
+    this._set("k-pv", Number.isFinite(pv) ? `${fmt(pv)} W` : "–");
+    this._set("k-hash", this.avail("hashrate") ? `${fmt(this.num("hashrate"), 1)} ${this.unit("hashrate", "TH/s")}` : "–");
+    this._set("k-eff", this.avail("efficiency") ? `${fmt(this.num("efficiency"), 1)} ${this.unit("efficiency", "J/TH")}` : "–");
+    this._set("k-spreiz", Number.isFinite(heiss - kalt) ? `${fmt(heiss - kalt, 1)} K` : "–");
+
+    /* Hashboards */
+    const boards = [1, 2, 3].map((n) => ({
+      n,
+      t: this.num(`board${n}_temp`),
+      h: this.num(`board${n}_hash`),
+      hu: this.unit(`board${n}_hash`, "TH/s"),
+    }));
+    const bHtml = boards
+      .map(
+        (b) => `
+      <div class="board">
+        <div class="board-head"><span>Board ${b.n}</span><b>${fmt(b.h, 1)} ${escapeHtml(b.hu)}</b></div>
+        <div class="bar"><div style="width:${Number.isFinite(b.t) ? Math.min(100, (b.t / 90) * 100) : 0}%;background:${tempColor(b.t)}"></div></div>
+        <div class="board-foot">${fmt(b.t, 0)} °C</div>
+      </div>`
+      )
+      .join("");
+    const boardsEl = this.$("boards");
+    if (boardsEl.innerHTML !== bHtml) boardsEl.innerHTML = bHtml;
+    this._set("m-avg", this.avail("avg_temp") ? `${fmt(this.num("avg_temp"), 1)} °C` : "–");
+    this._set("m-fluid", this.avail("fluid_temp") ? `${fmt(this.num("fluid_temp"), 1)} °C` : "–");
+    this._set("m-chips", this.avail("chips") ? fmt(this.num("chips")) : "–");
+    this._set("m-soll", this.avail("expected_hashrate") ? `${fmt(this.num("expected_hashrate"), 1)} ${this.unit("expected_hashrate", "TH/s")}` : "–");
+    this._set("m-pool", this.st("pool") ? this.st("pool").state : "–");
+    const acc = this.num("accepted");
+    const rej = this.num("rejected");
+    this._set("m-shares", `${fmt(acc)} / ${fmt(rej)}`);
+    this._set("m-reject", Number.isFinite(acc + rej) && acc + rej > 0 ? `${fmt((rej / (acc + rej)) * 100, 2)} % abgelehnt` : "");
+    this._set("m-uptime", this._uptime());
+
+    /* Einstellungen */
+    this.shadowRoot.querySelectorAll(".setting[data-role]").forEach((box) => {
+      const role = box.dataset.role;
+      const s = this.st(role);
+      box.classList.toggle("missing", !s);
+      if (!s || this._dragging[role]) return;
+      const inp = box.querySelector("input");
+      const a = s.attributes;
+      if (inp.min != a.min) inp.min = a.min;
+      let mx = a.max;
+      if (role === "hand_watt" || role === "vorrang_watt") {
+        const per = this.num("max_watt");
+        if (Number.isFinite(per)) mx = Math.min(a.max, per * this._minerN());
+      }
+      if (inp.max != mx) inp.max = mx;
+      if (inp.step != a.step) inp.step = a.step;
+      if (inp.value != s.state) inp.value = s.state;
+      box.querySelector(`[data-v="${role}"]`).textContent = `${fmt(parseFloat(s.state))} ${a.unit_of_measurement || ""}`;
+    });
+
+    /* Sensoren zuordnen */
+    this._updateEditor();
+
+    /* Reiter */
+    this._renderKiosk({ oben, unten, fill, leistung, pv, heat, full, status, minerOn });
+    if (this._view === "anlage") {
+      this._renderAnlage();
+      this._renderLernen();
+    }
+    if (this._view === "mining") this._renderMiningLive();
+    if (this._view === "auswertung") this._renderAuswertung();
+    if (this._view === "labor") {
+      this._renderLabor();
+      this._loadDirektInfo();
+    }
+    if (this._view === "overview" || this._view === "fahrplan") this._maybeFahrplan();
+    if (this._view === "fahrplan") {
+      this._renderPreisBadge();
+      this._fsStatus();
+    }
+
+    /* Bilanz, Prognose, Gesundheit, Zeitleiste */
+    this._renderBilanz();
+    this._renderGewinn();
+    this._renderTest();
+    this._renderPrognose({ oben, unten, aus, kuehler });
+    this._renderHealth({ minerOn, pumpOn, heiss, kalt });
+    const sig = ["status", "miner_switch", "kuehlpumpe", "pumpe_kuehler", "pumpe2", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"]
+      .map((r) => (this.st(r) ? this.st(r).state : ""))
+      .join("|");
+    if (this._eventsSig && sig !== this._eventsSig) {
+      clearTimeout(this._evTimer);
+      this._evTimer = setTimeout(() => {
+        this._eventsAt = 0;
+        this._maybeLoadEvents();
+      }, 3000);
+    }
+    this._eventsSig = sig;
+
+    if (this._hist) this._drawCharts();
+  }
+
+  _uptime() {
+    const s = this.st("uptime");
+    if (!s) return "–";
+    const v = parseFloat(s.state);
+    if (!Number.isFinite(v)) return s.state;
+    const unit = s.attributes.unit_of_measurement || "s";
+    const sec = unit === "s" ? v : unit === "min" ? v * 60 : unit === "h" ? v * 3600 : unit === "d" ? v * 86400 : v;
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return d ? `${d} d ${h} h` : `${h} h ${m} min`;
+  }
+
+  /* ----- Wärme ----- */
+  _heatNow(leistung, heiss, kalt) {
+    const f = this.num("durchfluss");
+    if (this.id("durchfluss") && Number.isFinite(f) && Number.isFinite(heiss - kalt)) {
+      const u = this.unit("durchfluss", "l/min").toLowerCase();
+      let lmin = f;
+      if (u.includes("/h")) lmin = u.startsWith("m") ? (f * 1000) / 60 : f / 60;
+      // l/s × 4,12 kJ/(l·K) × K = kW (Wasser bei ca. 50 °C)
+      return { kw: Math.max(0, (lmin / 60) * 4.12 * (heiss - kalt)), src: "gemessen" };
+    }
+    if (Number.isFinite(leistung)) return { kw: (Math.max(0, leistung) / 1000) * (this._settings.wasseranteil / 100), src: "geschätzt" };
+    return null;
+  }
+
+  _valueAt(pts, t) {
+    let v = NaN;
+    for (const [pt, pv] of pts) {
+      if (pt <= t) v = pv;
+      else break;
+    }
+    return v;
+  }
+
+  _bufferTrend() {
+    if (!this._hist) return null;
+    const o = this.id("puffer_oben") && this._hist[this.id("puffer_oben")];
+    const u = this.id("puffer_unten") && this._hist[this.id("puffer_unten")];
+    if (!o || !u) return null;
+    const now = Date.now();
+    const po = o.concat([[now, this.num("puffer_oben")]]).filter(([, v]) => Number.isFinite(v));
+    const pu = u.concat([[now, this.num("puffer_unten")]]).filter(([, v]) => Number.isFinite(v));
+    const xs = [];
+    const ys = [];
+    for (let m = 30; m >= 0; m--) {
+      const t = now - m * 60000;
+      const v = (this._valueAt(po, t) + this._valueAt(pu, t)) / 2;
+      if (Number.isFinite(v)) {
+        xs.push(-m / 60);
+        ys.push(v);
+      }
+    }
+    if (xs.length < 10) return null;
+    const n = xs.length;
+    const mx = xs.reduce((a, b) => a + b, 0) / n;
+    const my = ys.reduce((a, b) => a + b, 0) / n;
+    let sxy = 0;
+    let sxx = 0;
+    for (let i = 0; i < n; i++) {
+      sxy += (xs[i] - mx) * (ys[i] - my);
+      sxx += (xs[i] - mx) ** 2;
+    }
+    const kPerH = sxx ? sxy / sxx : 0;
+    return { kPerH, kw: (this._settings.puffer_liter * WH_PER_L_K * kPerH) / 1000 };
+  }
+
+  /* ----- Bilanz ----- */
+  async _loadModeHist(start) {
+    const id = this.id("betriebsart");
+    this._modeHist = null;
+    if (!id) return;
+    const res = await this._hass.callWS({
+      type: "history/history_during_period",
+      start_time: start.toISOString(),
+      entity_ids: [id],
+      minimal_response: true,
+      no_attributes: true,
+    });
+    this._modeHist = ((res && res[id]) || []).map((p) => [((p.lu ?? p.lc) || 0) * 1000, p.s]);
+    this._modeHistAt = Date.now();
+    const wid = this.id("ww_ventil");
+    this._wwHist = null;
+    if (wid) {
+      const r2 = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(), entity_ids: [wid], minimal_response: true, no_attributes: true });
+      this._wwHist = ((r2 && r2[wid]) || []).map((p) => [((p.lu ?? p.lc) || 0) * 1000, p.s]);
+    }
+  }
+
+  _wwAt(t) {
+    if (!this._wwHist) return false;
+    if (t >= this._modeHistAt) return this.on("ww_ventil");
+    return this._valueAt(this._wwHist, t) === "on";
+  }
+
+  _kuehlerAt(t) {
+    if (this._modeHist && t < this._modeHistAt) return this._valueAt(this._modeHist, t) === "Kühler";
+    const s = this.st("betriebsart");
+    return !!s && s.state === "Kühler";
+  }
+
+  async _maybeLoadStats() {
+    if (this._statsLoading || !this._roles || Date.now() - this._statsAt < STATS_REFRESH_MS) return;
+    const lid = this.id("leistung");
+    if (!lid) return;
+    const pid = this.id("pv");
+    this._statsLoading = true;
+    try {
+      const now = new Date();
+      const midnight = new Date(now);
+      midnight.setHours(0, 0, 0, 0);
+      const ids = [lid, pid].filter(Boolean);
+      const q = (start, period) =>
+        this._hass.callWS({
+          type: "recorder/statistics_during_period",
+          start_time: start.toISOString(),
+          statistic_ids: ids,
+          period,
+          types: ["mean"],
+        });
+      const needYear = !this._recAll || Date.now() - this._yearAt > YEAR_REFRESH_MS;
+      this._yearStart = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+      // Gesamtzeitraum: ab Inbetriebnahme (höchstens 3 Jahre), mindestens 12 Monate
+      let allStart = this._yearStart;
+      const ib = this._settings.inbetriebnahme > 0 ? new Date(this._settings.inbetriebnahme * 1000) : null;
+      if (ib && ib < allStart) {
+        const cap = new Date(now.getTime() - 3 * 365 * 864e5);
+        const st = ib < cap ? cap : ib;
+        allStart = new Date(st.getFullYear(), st.getMonth(), 1);
+      }
+      this._allStart = allStart;
+      const jobs = [q(midnight, "5minute")];
+      if (needYear) jobs.push(q(allStart, "hour"), this._loadModeHist(allStart));
+      const [d, y] = await Promise.all(jobs);
+      this._recToday = this._records(d[lid], pid && d[pid], 5 / 60);
+      this._recStamp = (this._recStamp || 0) + 1;
+      if (needYear) {
+        this._recAll = this._records(y[lid], pid && y[pid], 1) || [];
+        this._yearAt = Date.now();
+      }
+      this._statsAt = Date.now();
+    } catch (e) {
+      console.warn("Antminer Heizung: Statistik konnte nicht geladen werden", e);
+      this._statsAt = Date.now() - STATS_REFRESH_MS + 60000;
+    } finally {
+      this._statsLoading = false;
+      this._update();
+    }
+  }
+
+  _ts(v) {
+    return typeof v === "number" ? v : Date.parse(v);
+  }
+
+  _records(mArr, pArr, h) {
+    if (!mArr || !mArr.length) return null;
+    const pv = new Map((pArr || []).map((p) => [this._ts(p.start), p.mean]));
+    return mArr.map((p) => {
+      const t = this._ts(p.start);
+      return { t, h, M: p.mean, X: pv.get(t), k: this._kuehlerAt(t), w: this._wwAt(t) };
+    });
+  }
+
+  // Pro Intervall: Miner-Mittel M, Netz-Überschuss X (positiv = Einspeisung).
+  // Netzanteil = min(M, Netzbezug), Rest = PV (inkl. Speicher).
+  _split(M, X, h, acc, k) {
+    M = Math.max(0, M || 0);
+    const kwh = (M * h) / 1000;
+    acc.total += kwh;
+    if (k) acc.kuehler += kwh;
+    if (M > 300) acc.hours += h;
+    if (!Number.isFinite(X)) acc.unknown += kwh;
+    else {
+      const g = Math.min(M, Math.max(0, -X));
+      acc.grid += (g * h) / 1000;
+      acc.pv += ((M - g) * h) / 1000;
+    }
+  }
+
+  _agg(recs, from = -Infinity, to = Infinity) {
+    if (!recs) return null;
+    const acc = { total: 0, grid: 0, pv: 0, unknown: 0, kuehler: 0, ww: 0, hours: 0, n: 0 };
+    recs.forEach((r) => {
+      if (r.t >= from && r.t < to) {
+        this._split(r.M, r.X, r.h, acc, r.k);
+        if (r.w && !r.k) acc.ww += (Math.max(0, r.M || 0) * r.h) / 1000;
+        acc.n++;
+      }
+    });
+    return acc;
+  }
+
+  _energyFromHist(start) {
+    if (!this._hist || !this.id("leistung") || !this._hist[this.id("leistung")]) return null;
+    const lp = this._hist[this.id("leistung")];
+    const pp = (this.id("pv") && this._hist[this.id("pv")]) || null;
+    const acc = { total: 0, grid: 0, pv: 0, unknown: 0, kuehler: 0, ww: 0, hours: 0, n: 1 };
+    for (let t = start; t < Date.now(); t += 60000)
+      this._split(this._valueAt(lp, t), pp ? this._valueAt(pp, t) : NaN, 1 / 60, acc, this._kuehlerAt(t));
+    return acc;
+  }
+
+  async _maybeLoadBtc() {
+    if (Date.now() - this._btcAt < 3600e3) return;
+    this._btcAt = Date.now();
+    try {
+      const [pr, hr, rs] = await Promise.all([
+        fetch("https://mempool.space/api/v1/prices").then((r) => r.json()),
+        fetch("https://mempool.space/api/v1/mining/hashrate/3d").then((r) => r.json()),
+        fetch("https://mempool.space/api/v1/mining/reward-stats/144").then((r) => r.json()).catch(() => null),
+      ]);
+      const eur = Number(pr.EUR);
+      const diff = Number(hr.currentDifficulty);
+      const net = Number(hr.currentHashrate);
+      const reward = rs && Number(rs.totalReward) > 0 ? Number(rs.totalReward) / 144 / 1e8 : BLOCK_REWARD;
+      if (eur > 0 && diff > 0) this._btc = { eur, diff, net, reward };
+      this._renderBilanz();
+    } catch (e) {
+      console.info("Antminer Heizung: Bitcoin-Daten nicht erreichbar", e);
+      this._btcAt = Date.now() - 3600e3 + 600e3;
+    }
+  }
+
+  _bilanz(e) {
+    const s = this._settings;
+    const waerme = Math.max(0, e.total - e.kuehler) * (s.wasseranteil / 100);
+    const netz = e.grid * s.strompreis;
+    const einsp = e.pv * s.einspeiseverguetung;
+    const oelL = waerme / (s.oel_kwh_liter * (s.kesselwirkungsgrad / 100));
+    const oelEur = oelL * s.oelpreis;
+    let btc = NaN;
+    let btcEur = NaN;
+    const eff = this.num("efficiency");
+    if (this._btc && Number.isFinite(eff) && eff > 0) {
+      btc = ((((e.total * 3.6e6) / eff) * 1e12) * BLOCK_REWARD) / (this._btc.diff * 2 ** 32);
+      btcEur = btc * this._btc.eur;
+    }
+    const vorteil = oelEur - netz - einsp + (Number.isFinite(btcEur) ? btcEur : 0);
+    return { waerme, netz, einsp, oelL, oelEur, btc, btcEur, vorteil };
+  }
+
+  _dayStart(t) {
+    const d = new Date(t);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
+  _period() {
+    const tab = this._bilanzTab;
+    const today = this._dayStart(Date.now());
+    if (tab === "today") return this._recToday ? this._agg(this._recToday) : this._energyFromHist(today);
+    if (tab === "year") return this._recAll ? this._agg(this._recAll, this._yearStart.getTime()) : null;
+    if (this._calDay != null) {
+      if (this._calDay === today) return this._recToday ? this._agg(this._recToday) : this._agg(this._recAll, today, today + 864e5);
+      const end = new Date(this._calDay);
+      end.setDate(end.getDate() + 1);
+      return this._agg(this._recAll, this._calDay, end.getTime());
+    }
+    const m0 = this._calMonth.getTime();
+    const m1 = new Date(this._calMonth.getFullYear(), this._calMonth.getMonth() + 1, 1).getTime();
+    return this._recAll ? this._agg(this._recAll, m0, m1) : null;
+  }
+
+  _calendarHtml() {
+    const y = this._calMonth.getFullYear();
+    const m = this._calMonth.getMonth();
+    const days = new Date(y, m + 1, 0).getDate();
+    const first = (new Date(y, m, 1).getDay() + 6) % 7; // Montag = 0
+    const today = this._dayStart(Date.now());
+    const wa = this._settings.wasseranteil / 100;
+    const vals = [];
+    for (let d = 1; d <= days; d++) {
+      const t0 = new Date(y, m, d).getTime();
+      const t1 = new Date(y, m, d + 1).getTime();
+      const e = t0 === today && this._recToday ? this._agg(this._recToday) : this._agg(this._recAll, t0, t1);
+      vals.push({ d, t0, heat: e && e.n ? Math.max(0, e.total - e.kuehler) * wa : NaN, cool: e ? e.kuehler : 0, future: t0 > today });
+    }
+    const max = Math.max(1, ...vals.map((v) => (Number.isFinite(v.heat) ? v.heat : 0)));
+    const canPrev = this._allStart && new Date(y, m, 1) > this._allStart;
+    const canNext = new Date(y, m + 1, 1).getTime() <= today;
+    const cells = vals
+      .map((v) => {
+        const f = Number.isFinite(v.heat) ? v.heat / max : 0;
+        const bg = Number.isFinite(v.heat) && v.heat > 0.05 ? `background: rgba(240,138,36,${(0.15 + 0.85 * f).toFixed(2)}); color: ${f > 0.55 ? "#fff" : "inherit"}` : "";
+        const cls = ["cal-d", v.future ? "future" : "", v.t0 === today ? "today" : "", v.t0 === this._calDay ? "sel" : "", v.cool > 0.05 ? "cool" : ""].join(" ");
+        return `<button class="${cls}" style="${bg}" ${v.future ? "disabled" : `data-cal="${v.t0}"`} title="${Number.isFinite(v.heat) ? fmt(v.heat, 1) + " kWh Wärme" : "keine Daten"}"><span>${v.d}</span>${Number.isFinite(v.heat) && v.heat > 0.05 ? `<small>${fmt(v.heat, v.heat < 10 ? 1 : 0)}</small>` : ""}</button>`;
+      })
+      .join("");
+    return `
+      <div class="cal-head">
+        <button class="cal-nav" data-cal="prev" ${canPrev ? "" : "disabled"}>‹</button>
+        <b>${MONTHS[m]} ${y}</b>
+        <button class="cal-nav" data-cal="next" ${canNext ? "" : "disabled"}>›</button>
+      </div>
+      <div class="cal">
+        ${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((w) => `<span class="cal-w">${w}</span>`).join("")}
+        ${'<span></span>'.repeat(first)}${cells}
+      </div>
+      <div class="cal-legend dim">kWh Wärme pro Tag · ❄ = Kühlerbetrieb · Tag antippen für Details</div>`;
+  }
+
+  _renderBilanz() {
+    const box = this.$ && this.$("bz-body");
+    if (!box) return;
+    const sig = [this._bilanzTab, +this._calMonth, this._calDay, this._recStamp, JSON.stringify(this._settings), this._btc && this._btc.eur, Math.round(this.num("efficiency") * 10), this._hist ? this._histAt : 0].join("|");
+    if (sig === this._bzSig) return;
+    this._bzSig = sig;
+    this.shadowRoot.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("sel", b.dataset.tab === this._bilanzTab));
+    let html = "";
+    if (this._bilanzTab === "month") html += this._recAll ? this._calendarHtml() : "";
+    if (this._bilanzTab === "month" && this._calDay != null) {
+      const d = new Date(this._calDay);
+      html += `<div class="day-head"><b>${d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" })}</b><button class="ghost small" data-cal="back">Ganzer Monat</button></div>`;
+    }
+    if (this._bilanzTab === "year" && this._yearStart)
+      html += `<div class="day-head"><b>Seit ${this._yearStart.toLocaleDateString(LOCALE, { month: "long", year: "numeric" })}</b></div>`;
+    const e = this._period();
+    if (!this._recToday && !this._recAll && !e) html += `<p class="dim">Wird berechnet …</p>`;
+    else if (!e || !e.n)
+      html += `<p class="dim">Keine Daten für diesen Zeitraum. Der Leistungssensor braucht Statistiken (<code>state_class: measurement</code>).</p>`;
+    else {
+      const b = this._bilanz(e);
+      const pct = (v) => (e.total > 0 ? (v / e.total) * 100 : 0);
+      html += `
+        <div class="bz-hero"><span>Wärme erzeugt</span><b>${fmt(b.waerme, 1)} kWh</b><small>aus ${fmt(e.total, 1)} kWh Strom · ${fmt(e.hours, 0)} Betriebsstunden</small></div>
+        <div class="split"><div class="pv" style="width:${pct(e.pv)}%"></div><div class="grid-part" style="width:${pct(e.grid)}%"></div><div class="unk" style="width:${pct(e.unknown)}%"></div></div>
+        <div class="split-legend"><span><i class="pv"></i>PV ${fmt(e.pv, 1)} kWh</span><span><i class="grid-part"></i>Netz ${fmt(e.grid, 1)} kWh</span>${e.unknown > 0.05 ? `<span><i class="unk"></i>ohne PV-Daten ${fmt(e.unknown, 1)} kWh</span>` : ""}</div>
+        <div class="rows">
+          ${e.kuehler > 0.05 ? `<div><span>❄ Kühlerbetrieb (ohne Wärmenutzung)</span><b>${fmt(e.kuehler, 1)} kWh</b></div>` : ""}
+          ${e.ww > 0.05 ? `<div><span>🚿 davon Warmwasser</span><b>${fmt(e.ww * (this._settings.wasseranteil / 100), 1)} kWh Wärme</b></div>` : ""}
+          <div><span>Stromkosten Netz</span><b>${fmt(b.netz, 2)} €</b></div>
+          <div><span>Entgangene Einspeisung</span><b>${fmt(b.einsp, 2)} €</b></div>
+          <div><span>Gleiche Wärme mit Öl</span><b>${fmt(b.oelL, 1)} l · ${fmt(b.oelEur, 2)} €</b></div>
+          <div><span>Bitcoin-Ertrag (geschätzt)</span><b>${Number.isFinite(b.btc) ? `${fmt(b.btc * 1e8)} sats · ${fmt(b.btcEur, 2)} €` : "–"}</b></div>
+        </div>
+        <div class="bz-result ${b.vorteil >= 0 ? "pos" : "neg"}"><span>Vorteil gegenüber Öl</span><b>${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €</b></div>`;
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- Prognose ----- */
+  _kwh(role) {
+    const v = this.num(role);
+    if (!Number.isFinite(v)) return NaN;
+    const u = this.unit(role, "kWh").toLowerCase();
+    return u === "wh" ? v / 1000 : u === "mwh" ? v * 1000 : v;
+  }
+
+  _renderPrognose({ oben, unten, aus, kuehler }) {
+    const box = this.$("prog");
+    if (!box) return;
+    const s = this._settings;
+    const rest = this._kwh("pv_prognose_rest");
+    const morgen = this._kwh("pv_prognose_morgen");
+    let html;
+    if (!Number.isFinite(rest)) {
+      html = `<p class="dim">Keine PV-Prognose zugeordnet. Richte z. B. die Integration <b>Forecast.Solar</b> ein und ordne unter ✎ „PV-Prognose heute noch“ zu.</p>`;
+    } else {
+      const sun = this._hass.states["sun.sun"];
+      let hSun = 0;
+      if (sun && sun.state === "above_horizon" && sun.attributes.next_setting)
+        hSun = Math.max(0, (Date.parse(sun.attributes.next_setting) - Date.now()) / 3600e3);
+      const haus = (s.grundlast_w * hSun) / 1000;
+      const soc = this.num("speicher_soc");
+      const speicher = Number.isFinite(soc) ? ((100 - Math.min(100, Math.max(0, soc))) / 100) * s.speicher_kwh : 0;
+      const frei = Math.max(0, rest - haus - speicher);
+      const hausA = Math.min(rest, haus);
+      const spA = Math.min(rest - hausA, speicher);
+      const pct = (v) => (rest > 0 ? (v / rest) * 100 : 0);
+      const mean = (oben + unten) / 2;
+      const need = Number.isFinite(mean) ? (s.puffer_liter * WH_PER_L_K * Math.max(0, aus - mean)) / 1000 : NaN;
+      const heat = frei * (s.wasseranteil / 100);
+      let reicht = "";
+      if (kuehler) reicht = `❄ Kühlerbetrieb: ca. ${fmt(frei, 1)} kWh für Mining verfügbar`;
+      else if (Number.isFinite(need) && need < 0.5) reicht = "✅ Puffer ist schon voll";
+      else if (Number.isFinite(need)) {
+        const p = Math.min(100, (heat / need) * 100);
+        reicht = p >= 100 ? `☀️ Reicht, um den Puffer voll zu machen (braucht ${fmt(need, 1)} kWh)` : `☀️ Reicht für ca. ${fmt(p)} % der Pufferladung (${fmt(heat, 1)} von ${fmt(need, 1)} kWh)`;
+      }
+      const schw = this.num("prognose_schwelle");
+      let vorrang = "";
+      if (!kuehler && Number.isFinite(schw))
+        vorrang = schw > 0 && rest >= schw
+          ? `Wärmevorrang mit Netzstrom ist <b>ausgesetzt</b> – genug Sonne erwartet (ab ${fmt(schw)} kWh).`
+          : `Wärmevorrang mit Netzstrom ist <b>aktiv</b>${schw > 0 ? ` (Prognose unter ${fmt(schw)} kWh)` : ""}.`;
+      html = `
+        <div class="bz-hero"><span>Heute noch erwartet</span><b>${fmt(rest, 1)} kWh</b><small>PV-Erzeugung${hSun > 0 ? `, Sonne noch ${fmt(hSun, 1)} h` : ""}</small></div>
+        <div class="split"><div class="grid-part" style="width:${pct(hausA)}%"></div><div class="bat" style="width:${pct(spA)}%"></div><div class="pv" style="width:${pct(frei)}%"></div></div>
+        <div class="split-legend"><span><i class="grid-part"></i>Haus ${fmt(hausA, 1)} kWh</span><span><i class="bat"></i>Speicher ${Number.isFinite(soc) ? `${fmt(spA, 1)} kWh (${fmt(soc)} %)` : "– (kein Sensor)"}</span><span><i class="pv"></i>Miner ${fmt(frei, 1)} kWh</span></div>
+        <div class="prog-line">${reicht}</div>
+        ${vorrang ? `<div class="prog-line dim">${vorrang}</div>` : ""}
+        <div class="rows"><div><span>Morgen erwartet</span><b>${Number.isFinite(morgen) ? fmt(morgen, 1) + " kWh" : "–"}</b></div></div>`;
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- Gesundheit ----- */
+  _renderHealth({ minerOn, pumpOn, heiss, kalt }) {
+    const box = this.$("health");
+    if (!box) return;
+    const s = this._settings;
+    const items = [];
+    const add = (st, title, detail) => items.push({ st, title, detail });
+
+    const hr = this.num("hashrate");
+    const exp = this.num("expected_hashrate");
+    if (!minerOn) add("na", "Hashrate", "Miner läuft nicht");
+    else if (Number.isFinite(hr) && Number.isFinite(exp) && exp > 0) {
+      const p = (hr / exp) * 100;
+      add(p >= 90 ? "ok" : p >= 75 ? "warn" : "bad", "Hashrate", `${fmt(hr, 1)} von ${fmt(exp, 1)} ${this.unit("hashrate", "TH/s")} (${fmt(p)} %)`);
+    } else add("na", "Hashrate", "keine Daten");
+
+    const bh = [1, 2, 3].map((n) => this.num(`board${n}_hash`));
+    const okB = bh.filter(Number.isFinite);
+    if (minerOn && okB.length >= 2) {
+      const avg = okB.reduce((a, b) => a + b, 0) / okB.length;
+      const weak = bh.map((v, i) => (Number.isFinite(v) && v < avg * 0.85 ? i + 1 : 0)).filter(Boolean);
+      add(weak.length ? "warn" : "ok", "Hashboards", weak.length ? `Board ${weak.join(", ")} liefert deutlich weniger` : `alle ${okB.length} gleichmäßig`);
+    } else add("na", "Hashboards", minerOn ? "keine Daten" : "Miner läuft nicht");
+
+    const temps = [1, 2, 3].map((n) => this.num(`board${n}_temp`)).concat([this.num("avg_temp")]).filter(Number.isFinite);
+    if (temps.length) {
+      const t = Math.max(...temps);
+      add(t < s.chip_max - 5 ? "ok" : t < s.chip_max ? "warn" : "bad", "Temperatur", `höchstens ${fmt(t)} °C (Grenze ${fmt(s.chip_max)} °C)`);
+    } else add("na", "Temperatur", "keine Daten");
+
+    const acc = this.num("accepted");
+    const rej = this.num("rejected");
+    if (Number.isFinite(acc) && Number.isFinite(rej) && acc + rej > 0) {
+      const q = (rej / (acc + rej)) * 100;
+      add(q <= 1 ? "ok" : q <= 3 ? "warn" : "bad", "Abgelehnte Shares", `${fmt(q, 2)} %`);
+    } else add("na", "Abgelehnte Shares", "keine Daten");
+
+    const mpk = this._mainPump();
+    const mpn = mpk === "pumpe_kuehler" ? "Notkühler-Pumpe" : "Kühlerpumpe";
+    const mpOn = this.on(mpk);
+    if (!this.id(mpk)) add("na", mpn, "nicht zugeordnet");
+    else if (!this.avail(mpk)) add("bad", mpn, "nicht erreichbar");
+    else if (minerOn && !mpOn) add("bad", mpn, "aus, obwohl der Miner läuft");
+    else add("ok", mpn, mpOn ? "läuft" : "aus (Miner steht)");
+
+    if (minerOn && Number.isFinite(heiss - kalt)) {
+      const d = heiss - kalt;
+      add(d <= s.spreizung_max ? "ok" : "warn", "Spreizung", d <= s.spreizung_max ? `${fmt(d, 1)} K` : `${fmt(d, 1)} K – Durchfluss zu gering?`);
+    } else add("na", "Spreizung", minerOn ? "keine Daten" : "Miner läuft nicht");
+
+    // Wartung: Betriebsstunden (Stunden mit > 300 W) seit der letzten Wartung
+    let hours = NaN;
+    if (this._recAll) {
+      const since = s.wartung_letzte > 0 ? s.wartung_letzte * 1000 : -Infinity;
+      const a = this._agg(this._recAll, since);
+      const lastHour = this._recAll.length ? this._recAll[this._recAll.length - 1].t + 3600e3 : 0;
+      const b = this._recToday ? this._agg(this._recToday, Math.max(since, lastHour)) : null;
+      hours = a.hours + (b ? b.hours : 0);
+    }
+    const iv = s.wartung_intervall_h;
+    if (!(s.wartung_letzte > 0)) {
+      add("na", "Wartung", "Zähler noch nicht gestartet");
+      hours = NaN;
+    } else if (Number.isFinite(hours)) {
+      const left = iv - hours;
+      add(left > iv * 0.1 ? "ok" : left > 0 ? "warn" : "bad", "Wartung", left > 0 ? `in ${fmt(left)} Betriebsstunden fällig` : `seit ${fmt(-left)} h überfällig`);
+    } else add("na", "Wartung", "wird berechnet …");
+    const pctW = Number.isFinite(hours) ? Math.min(100, (hours / iv) * 100) : 0;
+    this.$("wartung-bar").style.width = `${pctW}%`;
+    this.$("wartung-bar").className = pctW >= 100 ? "bad" : pctW >= 90 ? "warn" : "";
+    this._set("wartung-txt", !(s.wartung_letzte > 0) ? "Nach der nächsten Wartung „Wartung erledigt“ tippen – dann zählt der Zähler die Betriebsstunden." : Number.isFinite(hours) ? `${fmt(hours)} / ${fmt(iv)} h · letzte Wartung ${new Date(s.wartung_letzte * 1000).toLocaleDateString(LOCALE)}` : "");
+
+    const bad = items.filter((i) => i.st === "bad").length;
+    const warn = items.filter((i) => i.st === "warn").length;
+    const badge = this.$("health-badge");
+    badge.className = `badge ${bad ? "bad" : warn ? "warn" : "ok"}`;
+    this._set("health-badge", bad ? `${bad} Problem${bad > 1 ? "e" : ""}` : warn ? `${warn} Hinweis${warn > 1 ? "e" : ""}` : "Alles in Ordnung");
+    const icon = { ok: "✓", warn: "!", bad: "✕", na: "–" };
+    const html = items
+      .map((i) => `<div class="hi ${i.st}"><span class="hi-ic">${icon[i.st]}</span><span class="hi-t">${i.title}</span><span class="hi-d">${escapeHtml(i.detail)}</span></div>`)
+      .join("");
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- Einstellungen (Bilanz, Prognose, Gesundheit) ----- */
+  _buildSettingsForm() {
+    const form = this.$ && this.$("bz-fields");
+    if (!form) return;
+    let html = "";
+    let sec = "";
+    const notifyServices = this._hass && this._hass.services && this._hass.services.notify ? Object.keys(this._hass.services.notify).sort() : [];
+    SETTINGS_FIELDS.forEach(([section, k, label, unit, step, type]) => {
+      if (section !== sec) {
+        html += `<div class="bz-sec">${section}</div>`;
+        sec = section;
+      }
+      const v = this._settings[k];
+      if (type === "bool")
+        html += `<label class="chk"><input type="checkbox" data-set="${k}" data-type="bool" ${v ? "checked" : ""}> ${label}</label>`;
+      else if (type === "date") {
+        const d = v > 0 ? new Date(v * 1000).toISOString().slice(0, 10) : "";
+        html += `<label>${label}<span><input type="date" data-set="${k}" data-type="date" value="${d}"></span></label>`;
+      } else if (type === "notify") {
+        const opts = notifyServices
+          .filter((n) => n !== "notify" && n !== "send_message" && n !== "persistent_notification")
+          .map((n) => `<option value="${escapeHtml(n)}" ${n === v ? "selected" : ""}>${escapeHtml(n)}</option>`)
+          .join("");
+        const extra = v && !notifyServices.includes(v) ? `<option value="${escapeHtml(v)}" selected>${escapeHtml(v)}</option>` : "";
+        html += `<label class="wide">${label}<span><select data-set="${k}" data-type="text"><option value="">– aus –</option>${extra}${opts}</select></span></label>`;
+      } else if (type === "text")
+        html += `<label class="wide">${label}<span><input type="text" data-set="${k}" data-type="text" value="${escapeHtml(v || "")}" spellcheck="false"></span></label>`;
+      else
+        html += `<label>${label}<span><input type="number" min="0" step="${step}" data-set="${k}" value="${v}"> ${unit}</span></label>`;
+    });
+    form.innerHTML = html;
+  }
+
+  async _putSettings(settings) {
+    const msg = this.$("bz-msg");
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/set_settings", settings });
+      const ibChanged = "inbetriebnahme" in settings && settings.inbetriebnahme !== this._settings.inbetriebnahme;
+      const nChanged = "miner_anzahl" in settings && Number(settings.miner_anzahl) !== Number(this._settings.miner_anzahl);
+      this._settings = { ...SETTINGS_DEFAULT, ...r.settings };
+      if (nChanged) {
+        this._buildEditor();
+        this._buildSettingsForm();
+        this._histAt = 0;
+        this._statsAt = 0;
+        this._rangeData = {};
+        this._mining = null;
+        this._maybeLoadHistory();
+        this._maybeLoadStats();
+      }
+      if (ibChanged) {
+        this._yearAt = 0;
+        this._statsAt = 0;
+        this._maybeLoadStats();
+      }
+      msg.textContent = "✓ Gespeichert";
+      msg.className = "ed-msg ok";
+      this._update();
+      return true;
+    } catch (e) {
+      msg.textContent = `Speichern fehlgeschlagen: ${e.message || e.code || e}`;
+      msg.className = "ed-msg bad";
+      alert(msg.textContent);
+      return false;
+    }
+  }
+
+  _saveSettings() {
+    const settings = {};
+    this.shadowRoot.querySelectorAll("[data-set]").forEach((inp) => {
+      const k = inp.dataset.set;
+      const type = inp.dataset.type;
+      if (type === "bool") settings[k] = inp.checked ? 1 : 0;
+      else if (type === "date") settings[k] = inp.value ? Math.round(new Date(inp.value + "T00:00:00").getTime() / 1000) : 0;
+      else if (type === "text") settings[k] = inp.value;
+      else {
+        const v = parseFloat(String(inp.value).replace(",", "."));
+        if (Number.isFinite(v)) settings[k] = v;
+      }
+    });
+    return this._putSettings(settings);
+  }
+
+  /* ----- Effizienztest ----- */
+  _etFill() {
+    this.shadowRoot.querySelectorAll("[data-et]").forEach((i) => (i.value = this._settings[i.dataset.et]));
+    this._etDauer();
+  }
+  _etVals() {
+    const v = {};
+    this.shadowRoot.querySelectorAll("[data-et]").forEach((i) => (v[i.dataset.et] = parseFloat(i.value)));
+    return v;
+  }
+  _etDauer() {
+    const v = this._etVals();
+    const lo = Math.min(v.test_min_w, v.test_max_w), hi = Math.max(v.test_min_w, v.test_max_w);
+    const n = Math.floor((hi - lo) / Math.max(50, v.test_schritt_w)) + 1 + ((hi - lo) % Math.max(50, v.test_schritt_w) ? 1 : 0);
+    const st = n * (v.test_durchgaenge >= 2 ? 2 : 1);
+    const h = (st * Math.max(4, v.test_minuten)) / 60;
+    this.$("et-dauer").innerHTML = Number.isFinite(h) ? `<b>${st} Stufen</b> · Dauer ca. <b>${fmt(h, 1)} Stunden</b>` : "";
+  }
+  async _testStart() {
+    const m = this.$("et-msg");
+    const v = this._etVals();
+    if (!Object.values(v).every(Number.isFinite)) {
+      m.textContent = "Bitte alle Felder ausfüllen";
+      m.className = "ed-msg bad";
+      return;
+    }
+    if (!(await this._putSettings(v))) return;
+    try {
+      await this._hass.callWS({ type: "s21_heizung/test", aktion: "start" });
+      m.textContent = "✓ Test gestartet";
+      m.className = "ed-msg ok";
+    } catch (e) {
+      m.textContent = e.message || String(e);
+      m.className = "ed-msg bad";
+    }
+  }
+  _renderTest(force = false) {
+    const modal = this.$("et-modal");
+    if (!modal || modal.hidden) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const e = sa.effizienztest || {};
+    const sig = JSON.stringify(e) + this._settings.sweet_spot_w;
+    if (!force && sig === this._etSig) return;
+    this._etSig = sig;
+    this.$("et-start").disabled = !!e.laeuft;
+    this.$("et-stop").disabled = !e.laeuft;
+    let prog = "";
+    if (e.laeuft) {
+      const p = ((e.stufe - 1) / Math.max(1, e.stufen)) * 100;
+      const rest = e.rest_s != null ? `${Math.floor(e.rest_s / 3600)} h ${String(Math.round((e.rest_s % 3600) / 60)).padStart(2, "0")} min` : "–";
+      prog = `<div class="et-bar"><div style="width:${p}%"></div></div><div class="dim">Stufe ${e.stufe} von ${e.stufen} · gerade <b>${fmt(e.ziel_w)} W</b> · noch ca. ${rest}</div>`;
+    } else if (e.grund) prog = `<div class="dim">Letzter Test${e.gestartet ? ` (${escapeHtml(e.gestartet)}${e.beendet ? " – " + escapeHtml(e.beendet) : ""})` : ""}: ${escapeHtml(e.grund)}</div>`;
+    this.$("et-prog").innerHTML = prog;
+    const pts = e.punkte || [];
+    if (!pts.length) {
+      this.$("et-res").innerHTML = e.laeuft ? `<p class="dim">Die ersten Messwerte erscheinen nach der ersten Stufe.</p>` : "";
+      return;
+    }
+    const W = 640, H = 230, P = { l: 50, r: 14, t: 14, b: 30 };
+    const xs = pts.map((p) => p.ziel), ys = pts.map((p) => p.jth);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys) * 0.97, y1 = Math.max(...ys) * 1.03;
+    const X = (v) => P.l + ((W - P.l - P.r) * (v - x0)) / Math.max(1, x1 - x0), Y = (v) => P.t + ((H - P.t - P.b) * (1 - (v - y0) / Math.max(0.01, y1 - y0)));
+    let g = "";
+    for (let k = 0; k <= 3; k++) {
+      const v = y0 + ((y1 - y0) * k) / 3;
+      g += `<line class="gl" x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="axis" x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end">${fmt(v, 1)}</text>`;
+    }
+    pts.forEach((p) => (g += `<text class="axis" x="${X(p.ziel)}" y="${H - 8}" text-anchor="middle">${fmt(p.ziel)}</text>`));
+    g += `<polyline fill="none" stroke="var(--s21-orange)" stroke-width="2.5" points="${pts.map((p) => `${X(p.ziel)},${Y(p.jth)}`).join(" ")}"/>`;
+    pts.forEach((p) => (g += `<circle cx="${X(p.ziel)}" cy="${Y(p.jth)}" r="${p.ziel === e.sweet_w ? 8 : 4.5}" fill="${p.ziel === e.sweet_w ? "var(--s21-ok)" : "var(--s21-orange)"}"/>`));
+    const rows = pts
+      .map((p) => `<tr class="${p.ziel === e.sweet_w ? "best" : ""}"><td>${fmt(p.ziel)} W</td><td>${fmt(p.w)} W</td><td>${fmt(p.ths, 1)} TH/s</td><td>${fmt(p.jth, 2)} J/TH</td><td>${p.temp != null ? fmt(p.temp, 0) + " °C" : "–"}</td></tr>`)
+      .join("");
+    const take = e.sweet_w && !e.laeuft ? `<div class="et-best">Sweet Spot: <b>${fmt(e.sweet_w)} W</b> · ${fmt(e.sweet_jth, 2)} J/TH · ${fmt(e.sweet_ths, 1)} TH/s ${Number(this._settings.sweet_spot_w) === e.sweet_w ? `<span class="badge ok">übernommen</span>` : `<button class="primary" data-take="${e.sweet_w}">Als Sweet Spot übernehmen</button>`}</div>` : "";
+    this.$("et-res").innerHTML = `${take}<svg viewBox="0 0 ${W} ${H}" class="et-svg"><text class="axis" x="${P.l}" y="10">J/TH (kleiner = besser)</text>${g}</svg><div class="table-wrap"><table class="btable"><tr><th>Stufe</th><th>gemessen</th><th>Hashrate</th><th>Effizienz</th><th>Ø Temp.</th></tr>${rows}</table></div>`;
+  }
+
+  /* ----- Miner-Labor ----- */
+  _renderLabor() {
+    if (!this.$("lb-prof")) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const lab = sa.labor || {};
+    const set = (k, html) => {
+      const el = this.$(k);
+      if (el && el.innerHTML !== html) el.innerHTML = html;
+    };
+    /* Profil */
+    const prof = (this.st("profil") && this.st("profil").state) || sa.profil || "Normal";
+    const akt = sa.profil_aktiv || prof;
+    this.$("lb-prof").querySelectorAll("[data-prof]").forEach((b) => b.classList.toggle("sel", b.dataset.prof === prof));
+    this._set("lb-prof-badge", prof === "Auto" ? `Auto → ${akt}` : prof);
+    const txt = {
+      Eco: "Eco: höchstens die effizienteste Leistung (Sweet Spot oder eigener Wert) – weniger Strom je TH.",
+      Normal: "Normal: Regelung wie eingestellt, Handbetrieb mit der Handleistung.",
+      Turbo: "Turbo: volle Leistung erlaubt, Wärmevorrang mit Maximalleistung, keine Sweet-Spot-Bremse.",
+      Auto: "Auto: Turbo bei kaltem Puffer und viel PV, Eco nachts (22–6 Uhr) und im Kühlerbetrieb, sonst Normal.",
+    }[prof];
+    this._set("lb-prof-txt", `${txt} Höchstleistung gerade: ${fmt(Number(sa.profil_max_w))} W je Miner.`);
+    /* Wächter */
+    const wa = lab.wache || {};
+    const wz = wa.zustand || "–";
+    const wb = this.$("lb-wa-badge");
+    wb.textContent = { ok: "alles gut", beobachtet: "beobachtet", eingriff: "greift ein", aus: "aus" }[wz] || wz;
+    wb.className = `badge ${wz === "ok" ? "ok" : wz === "aus" ? "" : "warn"}`;
+    const ns = (wa.neustarts || []).slice().reverse();
+    set(
+      "lb-wa",
+      `<p class="dim small">Zieht ein Miner Strom, liefert aber keine Hashrate, meldet der Wächter das ${this._settings.wache_neustart ? "und startet ihn neu – erst über den Schalter, danach per IP" : "per Push (automatischer Neustart ist aus)"}. Frist: ${fmt(this._settings.wache_min)} min.</p>` +
+        (ns.length ? `<table class="btable"><tr><th>Wann</th><th>Miner</th><th>Aktion</th></tr>${ns.map((n) => `<tr><td>${escapeHtml(n.wann)}</td><td>${escapeHtml(n.miner)}</td><td>${escapeHtml(n.art)}</td></tr>`).join("")}</table>` : `<p class="dim">Noch kein Eingriff nötig.</p>`)
+    );
+    /* Effizienztest */
+    const et = sa.effizienztest || {};
+    const sw = Number(this._settings.sweet_spot_w) || 0;
+    const eb = this.$("lb-et-badge");
+    eb.textContent = et.laeuft ? `läuft · Stufe ${et.stufe}/${et.stufen}` : sw ? `Sweet Spot ${fmt(sw)} W` : et.sweet_w ? "gefunden – im Test übernehmen" : "noch nicht ermittelt";
+    eb.className = `badge ${et.laeuft || (!sw && et.sweet_w) ? "warn" : sw ? "ok" : ""}`;
+    let etHtml;
+    if (et.laeuft) {
+      const p = ((et.stufe - 1) / Math.max(1, et.stufen)) * 100;
+      etHtml = `<p>Gerade: <b>${fmt(et.ziel_w)} W</b> · noch ca. <b>${fmt((et.rest_s || 0) / 3600, 1)} h</b></p><div class="et-bar"><div style="width:${p}%"></div></div>`;
+    } else {
+      const pts = et.punkte || [];
+      const best = pts.find((x) => x.ziel === et.sweet_w);
+      const lo = pts.length ? Math.min(...pts.map((q) => q.jth)) : 0;
+      const hi = pts.length ? Math.max(...pts.map((q) => q.jth)) : 1;
+      etHtml = pts.length
+        ? `<p>Letzter Test ${escapeHtml(et.gestartet || "")}${et.beendet ? ` – ${escapeHtml(et.beendet)}` : ""}: ${escapeHtml(et.grund || "")}. ${best ? `Beste Effizienz bei <b>${fmt(best.ziel)} W</b> mit <b>${fmt(best.jth, 2)} J/TH</b> (${fmt(best.ths, 1)} TH/s).` : ""}</p>
+           <div class="et-mini">${pts.map((x) => `<div class="${x.ziel === et.sweet_w ? "best" : ""}" title="${fmt(x.ziel)} W: ${fmt(x.jth, 2)} J/TH"><i style="height:${20 + 80 * (hi > lo ? (hi - x.jth) / (hi - lo) : 1)}%"></i><span>${fmt(x.ziel)}</span></div>`).join("")}</div>
+           <p class="dim small">Balken je Leistungsstufe in W – je höher, desto effizienter. Grün = Sweet Spot. Ihn nutzen das Eco-Profil und – wenn eingeschaltet – die Begrenzung des Netzstrom-Anteils.</p>`
+        : `<p class="dim">Der Test fährt den Miner über etwa 5–6 Stunden durch alle Leistungsstufen – erst aufwärts, dann abwärts – und findet die Leistung mit der besten Effizienz (J/TH). Das Ergebnis nutzt das Eco-Profil.</p>`;
+    }
+    set("lb-et", etHtml);
+    /* Hashboards */
+    const boards = [1, 2, 3].map((n) => ({ n, t: this.num(`board${n}_temp`), h: this.num(`board${n}_hash`), f: this.num(`board${n}_freq`), v: this.num(`board${n}_volt`), c: this.num(`board${n}_chips`) }));
+    const hs = boards.map((b) => b.h).filter(Number.isFinite);
+    const avg = hs.length ? hs.reduce((a, b) => a + b, 0) / hs.length : NaN;
+    const maxC = Math.max(...boards.map((b) => (Number.isFinite(b.c) ? b.c : 0)));
+    const weak = (lab.board || {}).schwach;
+    const hb = this.$("lb-hb-badge");
+    hb.textContent = weak ? `Board ${weak} schwächelt` : hs.length ? "alle Boards gleichmäßig" : "keine Daten";
+    hb.className = `badge ${weak ? "warn" : hs.length ? "ok" : ""}`;
+    const onM = this.on("miner_switch") || this.num("leistung") > 200;
+    const cols = 18;
+    const hbHtml = boards
+      .map((b) => {
+        const rows = Math.ceil((Number.isFinite(b.c) && maxC ? maxC : 108) / cols);
+        const total = rows * cols;
+        const working = Number.isFinite(b.c) && maxC ? Math.round((b.c / maxC) * total) : total;
+        const col = tempColor(b.t);
+        let cells = "";
+        for (let i = 0; i < total; i++) {
+          const x = (i % cols) * 14 + 2;
+          const y = Math.floor(i / cols) * 14 + 2;
+          const dead = i >= working;
+          cells += `<rect x="${x}" y="${y}" width="11" height="11" rx="2" fill="${dead ? "#3a3d45" : col}" class="${dead ? "" : "chip"}" style="animation-delay:${((i * 37) % 23) / 10}s"/>`;
+        }
+        const dev = Number.isFinite(b.h) && Number.isFinite(avg) && avg > 0 ? ((b.h - avg) / avg) * 100 : NaN;
+        return `<div class="hb ${weak === b.n ? "weak" : ""}">
+          <div class="hb-head"><b>Board ${b.n}</b><span>${Number.isFinite(dev) ? `${dev >= 0 ? "+" : "−"}${fmt(Math.abs(dev), 1)} %` : ""}</span></div>
+          <svg viewBox="0 0 ${cols * 14 + 2} ${rows * 14 + 2}" class="hb-svg ${onM ? "on" : ""}" style="--speed:${Number.isFinite(b.h) && b.h > 0 ? Math.max(0.6, 3 - b.h / 30) : 0}s">${cells}</svg>
+          <div class="hb-facts"><span>${fmt(b.t)} °C</span><span>${fmt(b.h, 1)} ${this.unit(`board${b.n}_hash`, "TH/s")}</span><span>${fmt(b.f)} MHz</span><span>${fmt(b.v, 1)} V</span><span>${fmt(b.c)} Chips</span></div>
+        </div>`;
+      })
+      .join("");
+    set("lb-hb", hbHtml + `<p class="dim small">Farbe = Board-Temperatur, Flimmern = Hashrate. Graue Felder: weniger aktive Chips als beim besten Board. Werte je Board, nicht je Chip.</p>`);
+    /* Solo-Lotto */
+    const b = this._btc;
+    let ths = 0;
+    for (let k = 1; k <= this._minerN(); k++) {
+      const r = k === 1 ? "hashrate" : `m${k}_hashrate`;
+      if (this.avail(r)) ths += this.num(r) * ({ "gh/s": 1e-3, "ph/s": 1e3 }[(this.unit(r, "TH/s") || "").toLowerCase()] || 1);
+    }
+    if (b && b.diff > 0 && ths > 0) {
+      const H = ths * 1e12;
+      const sPerBlock = (b.diff * 2 ** 32) / H;
+      const pDay = 1 - Math.exp(-86400 / sPerBlock);
+      const pYear = 1 - Math.exp(-31557600 / sPerBlock);
+      const years = sPerBlock / 31557600;
+      const share = b.net > 0 ? H / b.net : NaN;
+      const prize = b.reward * b.eur;
+      this._set("lb-lo-src", `Netz: ${fmt(b.net / 1e18, 0)} EH/s · Belohnung ${fmt(b.reward, 3)} BTC`);
+      set(
+        "lb-lo",
+        `<div class="lo-grid">
+          <div><span>Dein Anteil am Netz</span><b>${Number.isFinite(share) ? fmt(share * 1e6, 3) : "–"}</b><small>ppm (Millionstel)</small></div>
+          <div><span>Chance pro Tag</span><b>1 : ${fmt(1 / pDay, 0)}</b><small>${fmt(pDay * 100, 4)} %</small></div>
+          <div><span>Chance pro Jahr</span><b>${fmt(pYear * 100, 2)} %</b><small>1 : ${fmt(1 / pYear, 0)}</small></div>
+          <div><span>Im Schnitt ein Block alle</span><b>${years >= 1000 ? fmt(years / 1000, 1) + " Tsd." : fmt(years, 0)} Jahre</b><small>bei ${fmt(ths, 1)} TH/s</small></div>
+          <div class="prize"><span>Hauptgewinn</span><b>${fmt(prize, 0)} €</b><small>${fmt(b.reward, 3)} BTC inkl. Gebühren</small></div>
+        </div>
+        <p class="dim small">Beim Solo-Mining bekommst du alles oder nichts: Findet dein Miner einen Block, gehört dir die ganze Belohnung – sonst gibt es nichts. Mit „Auf Solo umstellen“ wechselt dein Miner per Klick auf den Solo-Pool – und genauso zurück. Zahlen gerechnet aus Netz-Schwierigkeit und deiner aktuellen Hashrate.</p>`
+      );
+    } else set("lb-lo", `<p class="dim">${b ? "Warte auf Hashrate – der Miner muss laufen." : "Bitcoin-Netzdaten werden geladen …"}</p>`);
+    this._renderLotto();
+    this._renderBraiinsLabor();
+    /* Erfolge */
+    const er = lab.erfolge || [];
+    const done = er.filter((e) => e.am).length;
+    this._set("lb-er-badge", `${done} / ${er.length}`);
+    const unitFmt = (v, u) => (u === "€" ? `${fmt(v, 2)} €` : u === "sats" ? `${fmt(v)} sats` : `${fmt(v, u === "kWh" || u === "h" ? 0 : 0)} ${u}`);
+    set(
+      "lb-er",
+      er.length
+        ? er
+            .map((e) => {
+              const p = Math.max(0, Math.min(1, e.stand / e.ziel));
+              return `<div class="bdg ${e.am ? "got" : ""}"><div class="bdg-ic">${e.am ? "🏆" : "🔒"}</div><div class="bdg-t">${escapeHtml(e.titel)}</div><div class="bdg-s">${e.am ? `seit ${escapeHtml(e.am)}` : `${unitFmt(e.stand, e.einheit)} von ${unitFmt(e.ziel, e.einheit)}`}</div><div class="bar"><div style="width:${p * 100}%"></div></div></div>`;
+            })
+            .join("")
+        : `<p class="dim">Wird nach dem Update gesammelt.</p>`
+    );
+    /* Rekorde */
+    const re = lab.rekorde || {};
+    const RE = [["max_hashrate", "Höchste Hashrate", "TH/s", 1], ["max_leistung", "Höchste Leistung", "W", 0], ["max_puffer", "Wärmster Puffer oben", "°C", 1], ["bester_tag_eur", "Bester Tag (Ertrag)", "€", 2], ["bester_tag_kwh", "Meiste Wärme an einem Tag", "kWh", 1], ["laengste_laufzeit_h", "Längste Laufzeit am Stück", "h", 1]];
+    set("lb-re", `<table class="btable">${RE.map(([k, t, u, d]) => `<tr><td>${t}</td><td><b>${re[k] ? `${fmt(Number(re[k].wert), d)} ${u}` : "–"}</b>${re[k] ? `<br><small class="dim">${escapeHtml(re[k].wann)}</small>` : ""}</td></tr>`).join("")}</table>`);
+    const z = lab.zaehler || {};
+    const h = lab.heute || {};
+    set(
+      "lb-ge",
+      `<table class="btable">
+        <tr><td>Bitcoin erheizt</td><td><b>${fmt(z.sats || 0)} sats</b></td></tr>
+        <tr><td>Bitcoin-Ertrag</td><td><b>${fmt(z.ertrag_eur || 0, 2)} €</b></td></tr>
+        <tr><td>Gewinn nach Netzstrom</td><td><b>${fmt(z.gewinn_eur || 0, 2)} €</b></td></tr>
+        <tr><td>Wärme in den Puffer</td><td><b>${fmt(z.waerme_kwh || 0, 0)} kWh</b></td></tr>
+        <tr><td>Strom verbraucht</td><td><b>${fmt(z.strom_kwh || 0, 0)} kWh</b></td></tr>
+        <tr><td>Betriebsstunden</td><td><b>${fmt(z.stunden || 0, 0)} h</b></td></tr>
+        ${this._settings.oel_aktiv ? `<tr><td>Tage ohne Ölbrenner (am Stück)</td><td><b>${fmt(z.oelfrei_tage || 0)}</b></td></tr>` : ""}
+        <tr><td>Heute</td><td><b>${fmt(h.eur || 0, 2)} € · ${fmt(h.kwh || 0, 1)} kWh</b></td></tr>
+      </table><p class="dim small">Gezählt ab Version 1.3.</p>`
+    );
+  }
+
+  /* ----- Solo-Lotto & Braiins direkt (Labor) ----- */
+  _loMsg(text, cls = "") {
+    const el = this.$("lo-msg");
+    if (!el) return;
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  async _loadDirektInfo(force = false) {
+    if (!this._hass || this._dkInfoBusy) return;
+    if (!force && Date.now() - (this._dkInfoAt || 0) < 20000) return;
+    this._dkInfoBusy = true;
+    this._dkInfoAt = Date.now();
+    try {
+      this._direkt = await this._hass.callWS({ type: "s21_heizung/braiins_info" });
+    } catch (e) {
+      /* ältere Version oder nicht eingerichtet */
+    }
+    this._dkInfoBusy = false;
+    this._renderBraiinsLabor();
+  }
+
+  _renderBraiinsLabor() {
+    const box = this.$("lb-bx");
+    if (!box) return;
+    const d = this._direkt || {};
+    const nrs = Object.keys(d).sort();
+    const badge = this.$("lb-bx-badge");
+    if (!nrs.length) {
+      badge.textContent = "nicht verbunden";
+      badge.className = "badge";
+      const html = `<p class="dim">Verbinde deinen Miner unter Einstellungen → „Miner verbinden“ (Verbindung „Braiins OS+ API“). Dann siehst du hier Tuner-Status, Fehler in Klartext und kannst die Such-LED einschalten.</p>`;
+      if (box.innerHTML !== html) box.innerHTML = html;
+      return;
+    }
+    let fehlerN = 0;
+    const tunerCls = (t) => ({ stabil: "ok", tunt: "warn", Vorheizen: "warn", Fehler: "bad", aus: "" })[t] ?? "";
+    const tunerTxt = (t) =>
+      ({
+        stabil: "Autotuning fertig – der Miner läuft mit den eingelernten Frequenzen.",
+        tunt: "Autotuning läuft – Hashrate und Effizienz schwanken noch, das ist normal (kann einige Stunden dauern).",
+        Vorheizen: "Der Miner heizt die Chips vor, bevor er tunt.",
+        Fehler: "Das Autotuning meldet einen Fehler – Miner neu starten, sonst Leistungsziel ändern.",
+        aus: "Autotuning ist ausgeschaltet.",
+      })[t] || "Kein Tuner-Status (nur mit der Verbindung „Braiins OS+ API“).";
+    const html = nrs
+      .map((nr) => {
+        const m = d[nr];
+        const fl = m.fehler_liste || [];
+        fehlerN += fl.length;
+        const led = !!m.locate;
+        const braiins = m.art === "braiins";
+        const pools = (m.pools || []).map((p) => `<li class="${p.aktiv ? "akt" : ""}">${p.aktiv ? "▶" : p.alive === false ? "✕" : "·"} ${escapeHtml(p.url || "")}${p.user ? ` <span class="dim">(${escapeHtml(String(p.user).slice(0, 28))})</span>` : ""}${p.best ? ` <span class="dim">· bester Share ${escapeHtml(String(p.best))}</span>` : ""}</li>`).join("");
+        const fehler = fl.length
+          ? `<ul class="bx-err">${fl
+              .map(
+                (e) =>
+                  `<li><b>${escapeHtml(e.art || "Meldung")}</b>${e.teile && e.teile.length ? ` · ${escapeHtml(e.teile.join(", "))}` : ""}<br><span>${escapeHtml(e.text || "")}</span>${e.rat ? `<br><small class="dim">👉 ${escapeHtml(e.rat)}</small>` : ""}${e.hinweis ? `<br><small class="dim">Miner: ${escapeHtml(e.hinweis)}</small>` : ""}${e.wann ? `<br><small class="dim">${escapeHtml(new Date(e.wann).toLocaleString(LOCALE))}</small>` : ""}</li>`
+              )
+              .join("")}</ul>`
+          : `<p class="ok-line">✓ Keine Fehler gemeldet</p>`;
+        return `<div class="bx">
+          <div class="bx-head"><b>Miner ${nr}</b><span class="dim">${escapeHtml(m.modell || "")} ${m.version ? "· " + escapeHtml(m.version) : ""} · ${escapeHtml(m.ip || "")}</span>
+            <span class="badge ${m.verbunden ? "ok" : "bad"}">${m.verbunden ? escapeHtml(m.status || "verbunden") : "offline"}</span></div>
+          <div class="bx-grid">
+            <div><span>Autotuning</span><b class="${tunerCls(m.tuner)}">${escapeHtml(m.tuner || "–")}</b><small class="dim">${tunerTxt(m.tuner)}</small></div>
+            <div><span>Such-LED</span><b>${led ? "💡 blinkt" : "aus"}</b><small class="dim">Lässt die LED am Miner blinken, damit du ihn findest.</small>
+              <button class="${led ? "ghost" : "primary"} small" data-bx="${led ? "led_aus" : "led_an"}" data-nr="${nr}" ${braiins || m.verbunden ? "" : "disabled"}>${led ? "LED aus" : "🔦 LED blinken"}</button></div>
+          </div>
+          ${pools ? `<div class="bx-pools"><span class="dim small">Pools</span><ul>${pools}</ul></div>` : ""}
+          <div class="bx-fehler"><span class="dim small">Fehler in Klartext</span>${fehler}</div>
+        </div>`;
+      })
+      .join("");
+    badge.textContent = fehlerN ? `${fehlerN} Meldung${fehlerN > 1 ? "en" : ""}` : "alles gut";
+    badge.className = `badge ${fehlerN ? "warn" : "ok"}`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  _renderLotto() {
+    const sa = (this.st("status") || {}).attributes || {};
+    const lo = sa.lotto || {};
+    const akt = lo.aktiv || {};
+    const n = Object.keys(akt).length;
+    const b = this.$("lo-badge");
+    if (!b) return;
+    b.textContent = n ? "🎰 läuft solo" : lo.tag ? `Lotto-Tag: ${lo.tag}` : "normaler Pool";
+    b.className = `badge ${n ? "warn" : ""}`;
+    this.$("lo-an").disabled = n > 0;
+    this.$("lo-aus").disabled = n === 0;
+    const adr = (this._settings || {}).solo_adresse;
+    let html = "";
+    if (n) {
+      const seit = Object.values(akt)[0].seit;
+      const h = seit ? (Date.now() - new Date(seit).getTime()) / 3600e3 : NaN;
+      html += `<p>Solo seit <b>${seit ? new Date(seit).toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}</b>${Number.isFinite(h) ? ` (${fmt(h, 1)} h)` : ""} auf <b>${escapeHtml(Object.values(akt)[0].pool || "")}</b>${Object.values(akt)[0].auto ? " · Lotto-Tag" : ""}.</p>`;
+    } else if (!adr) html += `<p class="dim">Trage unten deine Bitcoin-Adresse ein – dann geht es mit einem Klick los.</p>`;
+    if (lo.fehler) html += `<p class="bad-line">⚠ ${escapeHtml(lo.fehler)}</p>`;
+    const v = lo.verlauf || [];
+    if (v.length) html += `<p class="dim small">Zuletzt: ${v.slice().reverse().map((x) => `${escapeHtml(x.wann)} ${escapeHtml(x.was)}`).join(" · ")}</p>`;
+    if (this.$("lo-state").innerHTML !== html) this.$("lo-state").innerHTML = html;
+  }
+
+  /* ----- Fahrplan heute & morgen ----- */
+  _maybeFahrplan() {
+    if (!this._fpAt || Date.now() - this._fpAt > 15 * 60e3) this._loadFahrplan(false);
+  }
+
+  async _loadFahrplan(neu) {
+    if (!this._hass || this._fpBusy) return;
+    this._fpBusy = true;
+    this._fpAt = Date.now();
+    try {
+      this._fp = await this._hass.callWS({ type: "s21_heizung/fahrplan", neu: !!neu });
+    } catch (e) {
+      this._fp = { ok: false, grund: e.message || "nicht verfügbar" };
+    }
+    this._fpBusy = false;
+    this._renderFahrplan();
+  }
+
+  _renderFahrplan() {
+    const fp = this._fp;
+    if (!fp) return;
+    const badge = this.$("fp-badge");
+    const obadge = this.$("fpo-badge");
+    const box = this.$("fp-chart");
+    if (!fp.ok || !(fp.stunden || []).length) {
+      const t = `<p class="dim">${escapeHtml(fp.grund || "Noch kein Fahrplan.")}</p>`;
+      if (box) box.innerHTML = t;
+      this.$("fpo-sum").innerHTML = t;
+      badge.textContent = obadge.textContent = "–";
+      return;
+    }
+    const st = fp.stunden;
+    const wd = (iso) => new Date(iso).toLocaleDateString(LOCALE, { weekday: "short" });
+    const hm = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+    const heuteKey = new Date(st[0].t).toDateString();
+    const wann = (iso) => (new Date(iso).toDateString() === heuteKey ? `heute ${hm(iso)}` : `${wd(iso)} ${hm(iso)}`);
+    const bt = fp.kamin_ab ? `Kamin ab ${wann(fp.kamin_ab)}` : fp.voll_um ? `Puffer voll ${wann(fp.voll_um)}` : "Wärme reicht";
+    badge.textContent = obadge.textContent = bt;
+    badge.className = obadge.className = `badge ${fp.kamin_ab ? "warn" : "ok"}`;
+    /* Zusammenfassung (Übersicht + Seite) */
+    const tage = fp.tage || {};
+    const keys = Object.keys(tage).sort();
+    const tile = (lbl, k) => {
+      const t = tage[k] || {};
+      return `<div class="gw-stat"><span>${lbl}</span><b>${fmt(t.stunden || 0, 1)} h</b><small>${fmt(t.miner_kwh || 0, 1)} kWh Miner${t.netz_kwh > 0.05 ? ` · ${fmt(t.netz_kwh, 1)} kWh Netz ≈ ${fmt(t.netz_eur != null ? t.netz_eur : t.netz_kwh * (Number(this._settings.strompreis) || 0), 2)} €` : " · nur PV"}</small></div>`;
+    };
+    const sum =
+      (keys[0] ? tile("Heute noch", keys[0]) : "") +
+      (keys[1] ? tile("Morgen", keys[1]) : "") +
+      `<div class="gw-stat"><span>Puffer voll</span><b>${fp.voll_um ? wann(fp.voll_um) : "–"}</b><small>${fp.voll_um ? "Miner regelt dann ab" : "wird bis morgen nicht voll"}</small></div>` +
+      `<div class="gw-stat"><span>Kamin / Öl nötig</span><b>${fp.kamin_ab ? wann(fp.kamin_ab) : "nicht nötig"}</b><small>${fp.kamin_ab ? `Puffer oben unter ${fmt(this._settings.puffer_min_nutz)} °C` : "bis Mitternacht morgen"}</small></div>`;
+    ["fp-sum", "fpo-sum"].forEach((k) => {
+      const el = this.$(k);
+      if (el && el.innerHTML !== sum) el.innerHTML = sum;
+    });
+    if (!box) return;
+    /* Diagramm */
+    const hatPreis = st.some((x) => x.preis != null);
+    const W = 760, L = 34, R = 34, T = 12, B = 24, PH = hatPreis ? 64 : 0;
+    const H = 220 + PH;
+    const yb = H - B - PH - (hatPreis ? 14 : 0); /* Grundlinie Leistung */
+    const n = st.length;
+    const bw = (W - L - R) / n;
+    const maxW = Math.max(1000, ...st.map((x) => Math.max(x.w, x.pv)));
+    const y = (w) => T + (yb - T) * (1 - w / maxW);
+    const temps = st.map((x) => x.oben);
+    const tMin = Math.floor(Math.min(20, ...temps) / 5) * 5;
+    const tMax = Math.ceil(Math.max(70, ...temps) / 5) * 5;
+    const yt = (t) => T + (yb - T) * (1 - (t - tMin) / (tMax - tMin));
+    let svg = "";
+    for (let g = 0; g <= 4; g++) {
+      const yy = T + ((yb - T) * g) / 4;
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" class="grid"/>`;
+      svg += `<text x="${L - 4}" y="${yy + 4}" text-anchor="end" class="axis">${fmt((maxW * (4 - g)) / 4 / 1000, 1)}</text>`;
+      svg += `<text x="${W - R + 4}" y="${yy + 4}" class="axis">${fmt(tMax - ((tMax - tMin) * g) / 4)}°</text>`;
+    }
+    svg += `<text x="${L - 4}" y="${yb + 14}" text-anchor="end" class="axis">kW</text>`;
+    /* Preis-Klassen als Hintergrund */
+    st.forEach((x, k) => {
+      if (x.klasse) svg += `<rect x="${L + k * bw}" y="${T}" width="${bw}" height="${yb - T}" class="fp-k-${x.klasse}"/>`;
+    });
+    let pvPath = `M${L},${y(0)}`;
+    st.forEach((x, k) => (pvPath += ` L${L + k * bw + bw / 2},${y(x.pv)}`));
+    pvPath += ` L${L + (n - 1) * bw + bw / 2},${y(0)} Z`;
+    svg += `<path d="${pvPath}" class="fp-pv"/>`;
+    const tip = (x) => `${wann(x.t)}: ${x.w ? `${fmt(x.w)} W${x.netz ? ` (davon ${fmt(x.netz)} W Netz)` : ""}` : "Miner aus"} · PV ${fmt(x.pv)} W${x.preis != null ? ` · ${fmt(x.preis, 1)} ct/kWh` : ""} · Puffer oben ${fmt(x.oben, 1)} °C${x.aussen != null ? ` · außen ${fmt(x.aussen)} °C` : ""} · ${x.grund}`;
+    st.forEach((x, k) => {
+      const x0 = L + k * bw + 1;
+      const d = new Date(x.t);
+      if (x.w > 0) {
+        const pvTeil = Math.max(0, x.w - x.netz);
+        svg += `<rect x="${x0}" y="${y(pvTeil)}" width="${Math.max(1, bw - 2)}" height="${y(0) - y(pvTeil)}" class="fp-b"/>`;
+        if (x.netz) svg += `<rect x="${x0}" y="${y(x.w)}" width="${Math.max(1, bw - 2)}" height="${y(pvTeil) - y(x.w)}" class="fp-bn"/>`;
+      }
+      if (d.getHours() === 0 && d.getMinutes() === 0 && k > 0) svg += `<line x1="${L + k * bw}" x2="${L + k * bw}" y1="${T}" y2="${H - B}" class="fp-mid"/><text x="${L + k * bw + 4}" y="${T + 10}" class="axis">morgen</text>`;
+      if (d.getHours() % 3 === 0 && d.getMinutes() === 0) svg += `<text x="${L + k * bw}" y="${H - 8}" text-anchor="middle" class="axis">${d.getHours()}</text>`;
+    });
+    svg += `<polyline points="${st.map((x, k) => `${L + k * bw + bw / 2},${yt(x.oben)}`).join(" ")}" class="fp-t"/>`;
+    if (st.some((x) => x.soll != null)) {
+      let d = "";
+      st.forEach((x, k) => {
+        if (x.soll == null) return;
+        const yy = yt(Math.max(tMin, Math.min(tMax, x.soll)));
+        d += `${d && st[k - 1] && st[k - 1].soll != null ? "L" : "M"}${L + k * bw},${yy} L${L + (k + 1) * bw},${yy} `;
+      });
+      svg += `<path d="${d}" class="fp-soll"/>`;
+    }
+    const leer = Number(this._settings.puffer_min_nutz) || 35;
+    if (leer >= tMin && leer <= tMax) svg += `<line x1="${L}" x2="${W - R}" y1="${yt(leer)}" y2="${yt(leer)}" class="fp-leer"/>`;
+    const mark = (iso, txt, cls) => {
+      const k = st.findIndex((x) => x.t === iso);
+      if (k < 0) return "";
+      const xx = L + k * bw + bw / 2;
+      return `<line x1="${xx}" x2="${xx}" y1="${T}" y2="${yb}" class="${cls}"/><text x="${xx + 3}" y="${T + 22}" class="axis ${cls}">${txt}</text>`;
+    };
+    if (fp.voll_um) svg += mark(fp.voll_um, "voll", "fp-mv");
+    if (fp.kamin_ab) svg += mark(fp.kamin_ab, "Kamin", "fp-mk");
+    /* Preis-Streifen */
+    if (hatPreis) {
+      const ps = st.map((x) => x.preis).filter((p) => p != null);
+      const pMax = Math.max(1, ...ps);
+      const pMin = Math.min(0, ...ps);
+      const p0 = H - B - 4;
+      const yp = (p) => p0 - (PH - 6) * ((p - pMin) / (pMax - pMin));
+      svg += `<text x="${L - 4}" y="${p0}" text-anchor="end" class="axis">${fmt(pMin)}</text><text x="${L - 4}" y="${p0 - PH + 18}" text-anchor="end" class="axis">${fmt(pMax)}</text><text x="${W - R + 4}" y="${p0 - PH + 18}" class="axis">ct</text>`;
+      st.forEach((x, k) => {
+        if (x.preis == null) return;
+        const top = yp(Math.max(x.preis, pMin));
+        svg += `<rect x="${L + k * bw + 1}" y="${Math.min(top, yp(0))}" width="${Math.max(1, bw - 2)}" height="${Math.max(1, Math.abs(yp(0) - top))}" class="fp-p ${x.klasse ? "fp-p-" + x.klasse : ""}"/>`;
+      });
+    }
+    /* Hover-Flächen zuletzt, damit sie oben liegen */
+    st.forEach((x, k) => (svg += `<rect x="${L + k * bw}" y="${T}" width="${bw}" height="${H - B - T}" class="fp-hit"><title>${escapeHtml(tip(x))}</title></rect>`));
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg fp-svg" role="img" aria-label="Fahrplan heute und morgen">${svg}</svg>`;
+    this.$("fp-leg-p").hidden = !hatPreis;
+    const notes = [];
+    if (!fp.gelernt) notes.push("Abkühlung noch nicht gelernt – gerechnet mit 0,8 K/h");
+    if (fp.pv_fehlt) notes.push("keine PV-Prognose zugeordnet – ohne Sonne gerechnet");
+    if (fp.modus && fp.modus !== "Automatik") notes.push(`Steuerung steht auf „${fp.modus}“ – der Plan zeigt, was die Automatik täte`);
+    notes.push(`gerechnet ${hm(fp.berechnet)} aus PV-Prognose, Wettervorhersage, Pufferstand${fp.dyn ? ", Strompreisen" : ""} und gelernter Abkühlung`);
+    this._set("fp-note", notes.join(" · ") + ".");
+    /* Strompreis-Karte */
+    this._renderPreis(fp, wann);
+    this._renderRentabel(fp);
+    this._renderHaus(fp);
+    /* Stundentabelle */
+    const rows = st
+      .map((x) => {
+        const d = new Date(x.t);
+        const neuerTag = d.getHours() === 0 && d.getMinutes() === 0;
+        return `${neuerTag ? `<tr class="fp-day"><td colspan="8">${d.toLocaleDateString(LOCALE, { weekday: "long", day: "2-digit", month: "2-digit" })}</td></tr>` : ""}<tr class="${x.w ? "on" : ""}">
+          <td>${hm(x.t)}</td><td><b>${x.w ? fmt(x.w) + " W" : "–"}</b></td><td>${fmt(x.pv)} W</td><td class="${x.netz ? "netz" : ""}">${x.netz ? fmt(x.netz) + " W" : "–"}</td>
+          <td class="${x.klasse ? "pk-" + x.klasse : ""}">${x.preis != null ? fmt(x.preis, 1) : "–"}</td><td>${fmt(x.oben, 1)} °C</td><td>${x.aussen != null ? fmt(x.aussen) + " °C" : "–"}</td><td class="dim">${escapeHtml(x.grund)}</td></tr>`;
+      })
+      .join("");
+    const tab = `<table class="btable fp-tab"><tr><th>Zeit</th><th>Miner</th><th>PV</th><th>Netz</th><th>ct/kWh</th><th>Puffer oben</th><th>Außen</th><th>Warum</th></tr>${rows}</table>`;
+    const tb = this.$("fp-tab");
+    if (tb && tb.innerHTML !== tab) tb.innerHTML = tab;
+  }
+
+  _dyFill() {
+    const st = this._settings || {};
+    if (!this.$("dy-an")) return;
+    this.$("dy-an").checked = !!Number(st.dyn_steuern);
+    this.$("dy-billig").value = Number(st.dyn_billig_ct) || 0;
+    this.$("dy-n").value = Number(st.dyn_billig_stunden) || 0;
+    this.$("dy-teuer").value = Number(st.dyn_teuer_ct) || 0;
+  }
+
+  _renderPreisBadge() {
+    const sa = (this.st("status") || {}).attributes || {};
+    const b = this.$("fp-pr-badge");
+    if (!b) return;
+    const p = Number(sa.strompreis_jetzt);
+    const k = sa.strompreis_klasse || "";
+    b.textContent = Number.isFinite(p) ? `${fmt(p * 100, 1)} ct${k === "billig" ? " · günstig" : k === "teuer" ? " · teuer" : ""}${sa.strompreis_dyn ? "" : " · fest"}` : "–";
+    b.className = `badge ${k === "billig" ? "ok" : k === "teuer" ? "warn" : ""}`;
+  }
+
+  _renderRentabel(fp) {
+    const box = this.$("rt-body");
+    if (!box) return;
+    const r = fp.rentabel || {};
+    const b = this.$("rt-badge");
+    if (!r.grenze_ct) {
+      box.innerHTML = `<p class="dim">Bitcoin-Netzdaten werden geladen …</p>`;
+      b.textContent = "–";
+      return;
+    }
+    const j = r.jetzt_ct;
+    b.textContent = r.lohnt_immer ? "lohnt sich immer" : r.lohnt_heizen ? "lohnt sich zum Heizen" : `${r.ersatz} ist günstiger`;
+    b.className = `badge ${r.lohnt_heizen ? "ok" : "warn"}`;
+    const max = Math.max(r.grenze_ct * 1.4, j * 1.15, 10);
+    const pos = (v) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
+    const html = `
+      <p class="rt-verdict ${r.lohnt_heizen ? "ok" : "bad"}">${r.lohnt_immer ? "✅ Strom ist so billig, dass sich Mining sogar ohne Wärmebedarf lohnt." : r.lohnt_heizen ? `✅ Heizen mit dem Miner ist gerade günstiger als mit ${r.ersatz}.` : `⚠️ Mit Netzstrom ist ${r.ersatz} gerade günstiger – Miner am besten nur mit PV.`}</p>
+      <div class="rt-scale">
+        <div class="rt-zone z1" style="width:${pos(r.grenze_kuehler_ct)}"></div>
+        <div class="rt-zone z2" style="left:${pos(r.grenze_kuehler_ct)};width:calc(${pos(r.grenze_ct)} - ${pos(r.grenze_kuehler_ct)})"></div>
+        <div class="rt-zone z3" style="left:${pos(r.grenze_ct)};right:0"></div>
+        <div class="rt-mark" style="left:${pos(j)}"><span>jetzt ${fmt(j, 1)} ct</span></div>
+      </div>
+      <div class="rt-leg"><span><i class="z1"></i>lohnt immer (unter ${fmt(r.grenze_kuehler_ct, 1)} ct)</span><span><i class="z2"></i>lohnt zum Heizen (bis ${fmt(r.grenze_ct, 1)} ct)</span><span><i class="z3"></i>${escapeHtml(r.ersatz)} günstiger</span></div>
+      <div class="gw-stats">
+        <div class="gw-stat"><span>Bitcoin je kWh</span><b>${fmt(r.mining_ct, 1)} ct</b><small>${fmt(r.sats_kwh)} sats · bei ${fmt(r.jth, 1)} J/TH</small></div>
+        <div class="gw-stat"><span>Wärme je kWh</span><b>${fmt(r.waerme_ct, 1)} ct</b><small>ersetzt ${escapeHtml(r.ersatz)}</small></div>
+        <div class="gw-stat"><span>Grenze mit Wärmebedarf</span><b>${fmt(r.grenze_ct, 1)} ct</b><small>Ertrag + Wärme</small></div>
+        <div class="gw-stat"><span>Hashprice</span><b>${fmt(r.hashprice_eur * 100, 2)} ct</b><small>je TH/s und Tag</small></div>
+      </div>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+    const cb = this.$("rt-an");
+    if (document.activeElement !== cb && !this._rtDirty) cb.checked = !!fp.rentabel_steuern;
+  }
+
+  _renderHaus(fp) {
+    const box = this.$("hw-body");
+    if (!box) return;
+    const h = fp.haus || {};
+    const m = h.modell;
+    const pts = h.punkte || [];
+    const est = (h.aus_abkuehlung || []).filter((p) => p[1] != null);
+    const b = this.$("hw-badge");
+    b.textContent = m ? `${pts.length} Tage gelernt` : `${pts.length} von ${h.min_punkte || 5} Tagen`;
+    b.className = `badge ${m ? "ok" : ""}`;
+    const kwhAt = (t) => (m ? Math.max(0, m.a + m.b * t) : null);
+    const W = 520, H = 220, L = 40, R = 12, T = 12, B = 28;
+    const xs = [-15, 20];
+    const ys = [0, Math.max(20, ...pts.map((p) => p[1]), ...est.map((p) => p[1]), m ? kwhAt(-15) : 0) * 1.1];
+    const X = (t) => L + ((t - xs[0]) / (xs[1] - xs[0])) * (W - L - R);
+    const Y = (k) => T + (1 - (k - ys[0]) / (ys[1] - ys[0])) * (H - T - B);
+    let svg = "";
+    for (let g = 0; g <= 4; g++) {
+      const v = (ys[1] * g) / 4;
+      svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="grid"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end" class="axis">${fmt(v)}</text>`;
+    }
+    for (let t = -15; t <= 20; t += 5) svg += `<text x="${X(t)}" y="${H - 8}" text-anchor="middle" class="axis">${t}°</text>`;
+    if (est.length > 1) svg += `<polyline points="${est.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")}" class="hw-est"/>`;
+    if (m) svg += `<line x1="${X(-15)}" y1="${Y(kwhAt(-15))}" x2="${X(Math.min(20, m.heizgrenze))}" y2="${Y(kwhAt(Math.min(20, m.heizgrenze)))}" class="hw-fit"/>`;
+    const minerTag = h.miner_kwh_tag || 0;
+    if (minerTag > 0 && minerTag < ys[1]) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(minerTag)}" y2="${Y(minerTag)}" class="hw-miner"/><text x="${W - R - 4}" y="${Y(minerTag) - 4}" text-anchor="end" class="axis hw-miner-t">Miner max. ${fmt(minerTag)} kWh/Tag</text>`;
+    pts.forEach((p) => (svg += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" class="hw-pt"><title>${escapeHtml(p[2] || "")}: ${fmt(p[0], 1)} °C · ${fmt(p[1], 1)} kWh</title></circle>`));
+    const vh = (h.vorhersage || []).filter((v) => v.kwh != null);
+    const bei = (t) => (m ? kwhAt(t) : (est.find((p) => p[0] === t) || [])[1]);
+    const b5 = bei(-5);
+    const html = `<svg viewBox="0 0 ${W} ${H}" class="gw-svg hw-svg" role="img" aria-label="Wärmebedarf je Außentemperatur">${svg}</svg>
+      <div class="gw-legend"><span><i class="hw-p"></i>gemessene Tage</span><span><i class="hw-f"></i>gelernter Bedarf</span><span><i class="hw-e"></i>Schätzung aus der Abkühlung</span></div>
+      <div class="gw-stats">
+        <div class="gw-stat"><span>Heizgrenze</span><b>${m ? fmt(m.heizgrenze, 1) + " °C" : "–"}</b><small>darüber kein Heizbedarf</small></div>
+        <div class="gw-stat"><span>Bei −5 °C</span><b>${b5 != null ? fmt(b5) + " kWh" : "–"}</b><small>${b5 && minerTag ? `Miner deckt bis ${fmt(Math.min(100, (minerTag / b5) * 100))} %` : "pro Tag"}</small></div>
+        ${vh.map((v, i) => `<div class="gw-stat"><span>${i === 0 ? "Heute" : i === 1 ? "Morgen" : new Date(v.datum).toLocaleDateString(LOCALE, { weekday: "long" })}</span><b>${fmt(v.kwh)} kWh</b><small>Ø ${fmt(v.aussen, 1)} °C außen</small></div>`).join("")}
+      </div>
+      <p class="dim small">${m ? `Gelernt aus ${m.n} Tagen (Bestimmtheit ${fmt(m.r2 * 100)} %). ` : `Gelernt wird jeden Tag aus der Bilanz: Wärme vom Miner, Kamin (mit Wärmemengenzähler) und Ölbrenner minus Änderung im Puffer. Tage mit Kamin ohne Zähler zählen nicht. Bis genug Tage da sind, schätzt die Heizung aus der gelernten Abkühlung. `}Der Fahrplan nutzt den Bedarf, solange die Abkühlung für eine Temperatur noch nicht gelernt ist.</p>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  _renderPreis(fp, wann) {
+    const box = this.$("fp-preis");
+    if (!box) return;
+    const st = fp.stunden || [];
+    const hat = st.some((x) => x.preis != null);
+    const jetzt = Number(fp.preis_jetzt);
+    let html;
+    if (!this._cfg || !this._cfg.strompreis_dyn) {
+      html = `<p>Kein dynamischer Tarif zugeordnet – gerechnet wird mit dem festen Strompreis von <b>${fmt(Number(this._settings.strompreis) * 100, 1)} ct/kWh</b>.</p>
+        <p class="dim small">Hast du Tibber, aWATTar, Nord Pool, EPEX Spot oder einen anderen Börsenstrom-Tarif? Ordne unter Einstellungen → Sensoren zuordnen „Dynamischer Strompreis“ den Preis-Sensor zu. Unterstützt werden Sensoren mit Preisliste in den Attributen (Nord Pool, EPEX Spot, Energi Data Service, aWATTar u. a.) und Tibber über dessen Dienst.</p>`;
+    } else if (!hat) {
+      html = `<p>Tarif-Sensor <b>${escapeHtml(this._cfg.strompreis_dyn)}</b> ist zugeordnet, aber er liefert keine Preisliste für die nächsten Stunden. Jetzt: <b>${Number.isFinite(jetzt) ? fmt(jetzt * 100, 1) + " ct/kWh" : "–"}</b>.</p><p class="dim small">Die Integration braucht die Preise je Stunde in den Attributen (z. B. raw_today/raw_tomorrow, data, prices). Bei Tibber muss die offizielle Tibber-Integration installiert sein.</p>`;
+    } else {
+      const mit = st.filter((x) => x.preis != null);
+      const tagOf = (x) => new Date(x.t).toDateString();
+      const tage = [...new Set(mit.map(tagOf))];
+      const zeilen = tage
+        .map((t, i) => {
+          const a = mit.filter((x) => tagOf(x) === t);
+          const min = a.reduce((m, x) => (x.preis < m.preis ? x : m), a[0]);
+          const max = a.reduce((m, x) => (x.preis > m.preis ? x : m), a[0]);
+          const avg = a.reduce((s, x) => s + x.preis, 0) / a.length;
+          return `<tr><td>${i === 0 ? "Heute (ab jetzt)" : "Morgen"}</td><td><b class="pk-billig">${fmt(min.preis, 1)}</b> <small class="dim">${wann(min.t)}</small></td><td><b class="pk-teuer">${fmt(max.preis, 1)}</b> <small class="dim">${wann(max.t)}</small></td><td>${fmt(avg, 1)}</td></tr>`;
+        })
+        .join("");
+      const morgenFehlt = tage.length < 2 ? `<p class="dim small">Die Preise für morgen kommen meist ab etwa 13 Uhr – bis dahin rechnet der Plan für morgen mit dem festen Preis.</p>` : "";
+      html = `<div class="gw-stats"><div class="gw-stat"><span>Jetzt</span><b>${fmt(jetzt * 100, 1)} ct</b><small>${escapeHtml(fp.preis_quelle || "")} · ${escapeHtml(this._cfg.strompreis_dyn)}</small></div>
+        <div class="gw-stat"><span>Steuerung nach Preis</span><b>${fp.dyn_steuern ? "an" : "aus"}</b><small>${fp.dyn_steuern ? "grün = Puffer günstig laden, rot = nur PV" : "Preise werden nur für Kosten und Gewinn genutzt"}</small></div></div>
+        <table class="btable"><tr><th></th><th>günstigste Stunde (ct)</th><th>teuerste Stunde (ct)</th><th>Ø ct</th></tr>${zeilen}</table>${morgenFehlt}`;
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- Fahrplan-Steuerung ----- */
+  _fsFill() {
+    const st = this._settings || {};
+    if (!this.$("fs-seg")) return;
+    this._fsStrat = st.fp_strategie || "regelung";
+    this._fsZeiten = JSON.parse(JSON.stringify(Array.isArray(st.fp_zeiten) ? st.fp_zeiten : []));
+    this.$("fs-tag").value = st.fp_soll_tag ?? 45;
+    this.$("fs-nacht").value = st.fp_soll_nacht ?? 40;
+    this.$("fs-von").value = st.fp_tag_von ?? 6;
+    this.$("fs-bis").value = st.fp_tag_bis ?? 22;
+    this.$("fs-hyst").value = st.fp_hyst ?? 5;
+    this.$("fs-aussen").value = st.fp_ausserhalb || "regelung";
+    this._fsDirty = false;
+    this._fsRender();
+  }
+
+  _fsRender() {
+    const s = this._fsStrat || "regelung";
+    this.$("fs-seg").querySelectorAll("[data-fs]").forEach((b) => b.classList.toggle("sel", b.dataset.fs === s));
+    const TXT = {
+      regelung: "Die Automatik regelt wie bisher nach PV-Überschuss, Wärmevorrang und deinen Grenzwerten. Der Plan zeigt nur, was passieren wird.",
+      pv: "Der Miner läuft nur mit PV-Überschuss und lädt den Puffer bis zur Abschalttemperatur. Kein Netzstrom – auch nicht bei kaltem Puffer.",
+      boerse: "PV-Überschuss wird immer genutzt. Netzstrom kauft die Heizung nur in den günstigsten Stunden – genau so viel, dass Puffer oben nie unter die Soll-Temperatur fällt. Ohne dynamischen Tarif wird so spät wie möglich nachgeladen.",
+      waerme: "Puffer oben wird auf der Soll-Temperatur gehalten (Tag/Nacht): fällt er um die Hysterese darunter, lädt der Miner, bis Puffer unten das Soll erreicht. PV-Überschuss lädt zusätzlich bis zur Abschalttemperatur.",
+      manuell: "Du legst Zeitfenster fest: Miner an mit fester Leistung, aus, oder Puffer auf eine Temperatur bringen. Außerhalb der Fenster gilt, was du unten wählst.",
+    };
+    this._set("fs-txt", TXT[s]);
+    this.$("fs-soll").hidden = !["boerse", "waerme"].includes(s);
+    this.$("fs-man").hidden = s !== "manuell";
+    this.$("fs-dirty").hidden = !this._fsDirty;
+    if (s === "manuell") this._fsRows();
+  }
+
+  _fsRows() {
+    const box = this.$("fs-rows");
+    const z = this._fsZeiten || [];
+    const T = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    box.innerHTML = z.length
+      ? z
+          .map(
+            (r, i) => `<div class="fs-row" data-i="${i}">
+        <div class="fs-days">${T.map((t, d) => `<button class="${(r.tage || []).includes(d) ? "sel" : ""}" data-day="${d}">${t}</button>`).join("")}</div>
+        <label>von<input type="time" data-f="von" value="${escapeHtml(r.von || "")}"></label>
+        <label>bis<input type="time" data-f="bis" value="${escapeHtml(r.bis || "")}"></label>
+        <label>Aktion<select data-f="art"><option value="an" ${r.art === "an" ? "selected" : ""}>Miner an</option><option value="aus" ${r.art === "aus" ? "selected" : ""}>Miner aus</option><option value="temp" ${r.art === "temp" ? "selected" : ""}>Puffer auf Temperatur</option></select></label>
+        <label ${r.art === "aus" ? "hidden" : ""}>${r.art === "temp" ? "Soll °C" : "Leistung W"}<input type="number" min="0" step="${r.art === "temp" ? 1 : 100}" data-f="${r.art === "temp" ? "soll" : "watt"}" value="${r.art === "temp" ? r.soll ?? 50 : r.watt ?? ""}" placeholder="${r.art === "temp" ? "" : "max"}"></label>
+        <button class="ghost small fs-del" data-del="${i}" title="Löschen">✕</button>
+      </div>`
+          )
+          .join("")
+      : `<p class="dim">Noch keine Zeitfenster – lege eins mit „+ Zeitfenster“ an.</p>`;
+  }
+
+  _fsSetup() {
+    this.$("fs-seg").querySelectorAll("[data-fs]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._fsStrat = b.dataset.fs;
+        this._fsDirty = true;
+        this._fsRender();
+      })
+    );
+    ["fs-tag", "fs-nacht", "fs-von", "fs-bis", "fs-hyst", "fs-aussen"].forEach((k) =>
+      this.$(k).addEventListener("input", () => {
+        this._fsDirty = true;
+        this.$("fs-dirty").hidden = false;
+      })
+    );
+    this.$("fs-add").addEventListener("click", () => {
+      (this._fsZeiten = this._fsZeiten || []).push({ tage: [0, 1, 2, 3, 4], von: "06:00", bis: "08:00", art: "temp", soll: 50 });
+      this._fsDirty = true;
+      this._fsRender();
+    });
+    const rows = this.$("fs-rows");
+    rows.addEventListener("click", (ev) => {
+      const row = ev.target.closest(".fs-row");
+      if (!row) return;
+      const r = this._fsZeiten[Number(row.dataset.i)];
+      const day = ev.target.closest("[data-day]");
+      if (day) {
+        const d = Number(day.dataset.day);
+        r.tage = r.tage.includes(d) ? r.tage.filter((x) => x !== d) : [...r.tage, d].sort();
+        day.classList.toggle("sel");
+      } else if (ev.target.closest("[data-del]")) {
+        this._fsZeiten.splice(Number(row.dataset.i), 1);
+        this._fsRows();
+      } else return;
+      this._fsDirty = true;
+      this.$("fs-dirty").hidden = false;
+    });
+    rows.addEventListener("change", (ev) => {
+      const row = ev.target.closest(".fs-row");
+      const f = ev.target.dataset.f;
+      if (!row || !f) return;
+      const r = this._fsZeiten[Number(row.dataset.i)];
+      r[f] = ["watt", "soll"].includes(f) ? Number(ev.target.value) || 0 : ev.target.value;
+      if (f === "art") this._fsRows();
+      this._fsDirty = true;
+      this.$("fs-dirty").hidden = false;
+    });
+    this.$("fs-save").addEventListener("click", async () => {
+      const n = (k) => parseFloat(String(this.$(k).value).replace(",", "."));
+      const settings = { fp_strategie: this._fsStrat || "regelung", fp_soll_tag: n("fs-tag"), fp_soll_nacht: n("fs-nacht"), fp_tag_von: n("fs-von"), fp_tag_bis: n("fs-bis"), fp_hyst: n("fs-hyst"), fp_ausserhalb: this.$("fs-aussen").value, fp_zeiten: this._fsZeiten || [] };
+      const m = this.$("fs-msg");
+      m.textContent = "Speichere …";
+      m.className = "ed-msg";
+      try {
+        const r = await this._hass.callWS({ type: "s21_heizung/set_settings", settings });
+        this._settings = { ...SETTINGS_DEFAULT, ...r.settings };
+        this._fsDirty = false;
+        this._fsRender();
+        m.textContent = "✓ Übernommen – Plan wird neu gerechnet";
+        m.className = "ed-msg ok";
+        this._loadFahrplan(true);
+      } catch (e) {
+        m.textContent = e.message || e.code || String(e);
+        m.className = "ed-msg bad";
+      }
+    });
+    this.$("fs-auto").addEventListener("click", () => {
+      const id = this.id("steuerung") || "select.s21_heizung_steuerung";
+      this._hass.callService("select", "select_option", { entity_id: id, option: "Automatik" });
+    });
+  }
+
+  _fsStatus() {
+    const sa = (this.st("status") || {}).attributes || {};
+    const strat = sa.fahrplan_strategie || (this._settings || {}).fp_strategie || "regelung";
+    const name = { regelung: "Regelung", pv: "PV-Überschuss", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }[strat] || strat;
+    const hand = (sa.steuerung || (this.st("steuerung") || {}).state) !== "Automatik";
+    const b = this.$("fs-badge");
+    if (!b) return;
+    b.textContent = hand && strat !== "regelung" ? `${name} · wartet auf Automatik` : name;
+    b.className = `badge ${hand && strat !== "regelung" ? "warn" : strat === "regelung" ? "" : "ok"}`;
+    this.$("fs-hand").hidden = !(hand && strat !== "regelung");
+    this._set("fs-jetzt", strat === "regelung" ? "" : sa.fahrplan_vorgabe ? `Jetzt: ${sa.fahrplan_vorgabe}` : "");
+  }
+
+  /* ----- Einrichtungs-Assistent ----- */
+  _wzSteps() {
+    return [
+      { id: "start", t: "Willkommen" },
+      { id: "miner", t: "Miner" },
+      { id: "puffer", t: "Puffer & Wasser", roles: [["puffer_oben", 1], ["puffer_unten", 1], ["wasser1", 1], ["wasser2", 0]], txt: "Temperaturfühler im Pufferspeicher (oben und unten) und im Wasserkreis des Miners (Vorlauf/Rücklauf). Damit regelt die Heizung und schaltet bei zu heißem Wasser sofort ab." },
+      { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["pv_prognose_rest", 0], ["pv_prognose_morgen", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. Alles andere ist optional." },
+      { id: "pumpen", t: "Pumpen & Ventil", roles: [["kuehlpumpe", 1], ["pumpe2", 0], ["pumpe_kuehler", 0], ["ventil", 0]], txt: "Ohne laufende Miner-Pumpe startet der Miner nie – fällt sie aus, schaltet die Heizung sofort ab (Notaus)." },
+      { id: "heizung", t: "Heizung & Wetter", roles: [["aussentemp", 0], ["wetter", 0], ["kamin_temp", 0], ["oel_leistung", 0]], set: [["puffer_liter", "num", "Puffer gesamt", "l", 50], ["kamin_aktiv", "bool", "Kamin / Holzofen vorhanden"], ["oel_aktiv", "bool", "Öl- oder Gasheizung als Reserve vorhanden"]], txt: "Optional – damit werden Vorheizen, Fahrplan, Wärmebedarf und die Kosten-Vergleiche genauer." },
+      { id: "fertig", t: "Fertig" },
+    ];
+  }
+
+  _wzOpen() {
+    const sug = this._autoSuggest ? this._autoSuggest() : {};
+    const map = {};
+    (this._roles || []).forEach((r) => (map[r.key] = (this._cfg || {})[r.key] || (sug[r.key] && sug[r.key].id) || ""));
+    this._wz = { i: 0, map, sug, set: { ...this._settings } };
+    this.$("wz-modal").hidden = false;
+    this._wzRender();
+  }
+
+  _wzRole(key, pflicht) {
+    const r = (this._roles || []).find((x) => x.key === key);
+    if (!r) return "";
+    const v = this._wz.map[key] || "";
+    const s = v && this._hass.states[v];
+    const val = s ? `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""} · ${s.attributes.friendly_name || ""}` : v ? "⚠ nicht gefunden" : pflicht ? "Pflichtfeld" : "optional";
+    const vorschlag = this._wz.sug[key] && this._wz.sug[key].id === v && !(this._cfg || {})[key];
+    const opts = Object.keys(this._hass.states)
+      .filter((id) => r.domains.includes(id.split(".")[0]))
+      .sort()
+      .map((id) => `<option value="${id}">${escapeHtml(this._hass.states[id].attributes.friendly_name || "")}</option>`)
+      .join("");
+    return `<label class="wz-f ${pflicht && !s ? "need" : ""} ${vorschlag ? "sug" : ""}"><span>${escapeHtml(r.label)}${pflicht ? " *" : ""}</span>
+      <input type="text" list="wz-dl-${key}" data-wz="${key}" value="${escapeHtml(v)}" spellcheck="false" placeholder="${r.domains.join(", ")}.…">
+      <datalist id="wz-dl-${key}">${opts}</datalist><small>${vorschlag ? "Vorschlag · " : ""}${escapeHtml(val)}</small></label>`;
+  }
+
+  _wzRender() {
+    const steps = this._wzSteps();
+    const w = this._wz;
+    const st = steps[w.i];
+    this.$("wz-steps").innerHTML = steps.map((s, i) => `<span class="${i === w.i ? "cur" : i < w.i ? "done" : ""}">${i + 1}. ${s.t}</span>`).join("");
+    let html = "";
+    if (st.id === "start") {
+      html = `<h2>Antminer Heizung einrichten</h2>
+        <p>In sechs kurzen Schritten verbindest du Miner, Pufferspeicher, Strom und Pumpen. Passende Sensoren schlägt der Assistent selbst vor (orange markiert) – du musst sie nur prüfen.</p>
+        <div class="wz-lang"><span>Sprache / Language:</span><button class="${this._lang === "de" ? "sel" : ""}" data-lang="de">🇩🇪 Deutsch</button><button class="${this._lang === "en" ? "sel" : ""}" data-lang="en">🇬🇧 English</button></div>
+        <div class="wz-big"><button class="primary" data-wzgo="1">Los geht's →</button><button class="ghost" data-wzdemo>🎬 Erst die Demo ansehen</button></div>
+        <p class="dim small">Nichts wird geschaltet, bevor du am Ende auf „Speichern“ drückst. Den Assistenten findest du jederzeit unter Einstellungen → Hilfe.</p>`;
+    } else if (st.id === "miner") {
+      const d = this._direkt || {};
+      const verb = Object.entries(d).map(([nr, m]) => `<li>✓ Miner ${nr}: ${escapeHtml(m.modell || m.ip || "")} ${m.verbunden ? "" : "(offline)"}</li>`).join("");
+      html = `<h2>Miner verbinden</h2>
+        ${verb ? `<ul class="wz-ok">${verb}</ul><p class="dim">Weitere Miner kannst du später unter Einstellungen → Miner verbinden hinzufügen.</p>` : `
+        <p>Am einfachsten: direkt per IP-Adresse verbinden (Braiins OS, VNish oder Bitmain-Firmware). Danach werden Schalter, Leistung, Hashrate und Temperaturen automatisch zugeordnet.</p>
+        <div class="wz-row"><input type="text" data-k="wz-ip" placeholder="IP-Adresse, z. B. 192.168.1.50"><select data-k="wz-art"><option value="pyasic">Automatisch (pyasic)</option><option value="braiins">Braiins OS+ API</option></select><button class="primary" data-wzconnect>Verbinden</button><button class="ghost" data-wzscan>Im Netz suchen</button></div>
+        <div data-k="wz-found"></div><p class="ed-msg" data-k="wz-msg"></p>
+        <details><summary>Ich nutze hass-miner oder eigene Entitäten</summary>${this._wzRole("miner_switch", 0)}${this._wzRole("power_limit", 0)}${this._wzRole("hashrate", 0)}</details>`}`;
+    } else if (st.id === "fertig") {
+      const req = ["puffer_oben", "puffer_unten", "wasser1", "netz", "kuehlpumpe"];
+      const minerOk = Object.keys(this._direkt || {}).length || w.map.miner_switch;
+      const rows = [...req.map((k) => [((this._roles || []).find((r) => r.key === k) || {}).label || k, !!(w.map[k] && this._hass.states[w.map[k]])]), ["Miner", !!minerOk]];
+      const ok = rows.every((r) => r[1]);
+      html = `<h2>${ok ? "Alles bereit 🎉" : "Fast fertig"}</h2>
+        <ul class="wz-check">${rows.map(([l, v]) => `<li class="${v ? "ok" : "bad"}">${v ? "✓" : "✗"} ${escapeHtml(l)}</li>`).join("")}</ul>
+        ${ok ? `<p>Speichern übernimmt die Zuordnung. Danach kannst du direkt auf Automatik schalten – oder erst in Ruhe im Handbetrieb testen.</p>` : `<p class="bad-line">Ohne die rot markierten Sensoren kann die Automatik nicht sicher laufen. Du kannst trotzdem speichern und später ergänzen.</p>`}
+        <div class="wz-big"><button class="primary" data-wzsave="auto" ${ok ? "" : "disabled"}>Speichern &amp; Automatik einschalten</button><button class="ghost" data-wzsave="hand">Speichern (Handbetrieb)</button></div>
+        <p class="ed-msg" data-k="wz-msg"></p>`;
+    } else {
+      html = `<h2>${st.t}</h2><p class="dim">${st.txt || ""}</p><div class="wz-fields">${st.roles.map(([k, p]) => this._wzRole(k, p)).join("")}</div>`;
+      if (st.set)
+        html += `<div class="wz-fields">${st.set
+          .map(([k, typ, l, u, step]) =>
+            typ === "bool"
+              ? `<label class="chk"><input type="checkbox" data-wzs="${k}" ${Number(w.set[k]) ? "checked" : ""}> ${l}</label>`
+              : `<label class="wz-f"><span>${l}</span><span class="u"><input type="number" step="${step}" min="0" data-wzs="${k}" value="${w.set[k] ?? ""}"> ${u}</span></label>`
+          )
+          .join("")}</div>`;
+    }
+    this.$("wz-body").innerHTML = html;
+    this.$("wz-back").hidden = w.i === 0;
+    this.$("wz-next").hidden = st.id === "start" || st.id === "fertig";
+  }
+
+  _wzCollect() {
+    const w = this._wz;
+    this.$("wz-body").querySelectorAll("[data-wz]").forEach((i) => (w.map[i.dataset.wz] = i.value.trim()));
+    this.$("wz-body").querySelectorAll("[data-wzs]").forEach((i) => (w.set[i.dataset.wzs] = i.type === "checkbox" ? (i.checked ? 1 : 0) : parseFloat(String(i.value).replace(",", ".")) || 0));
+  }
+
+  _wzSetup() {
+    const body = this.$("wz-body");
+    this.$("wz-close").addEventListener("click", () => {
+      this.$("wz-modal").hidden = true;
+      try {
+        localStorage.setItem("s21_wz_skip", "1");
+      } catch (e) {}
+    });
+    this.$("wz-back").addEventListener("click", () => {
+      this._wzCollect();
+      this._wz.i = Math.max(0, this._wz.i - 1);
+      this._wzRender();
+    });
+    this.$("wz-next").addEventListener("click", () => {
+      this._wzCollect();
+      this._wz.i = Math.min(this._wzSteps().length - 1, this._wz.i + 1);
+      this._wzRender();
+    });
+    body.addEventListener("input", (ev) => {
+      const k = ev.target.dataset && ev.target.dataset.wz;
+      if (!k) return;
+      this._wz.map[k] = ev.target.value.trim();
+      const s = this._hass.states[this._wz.map[k]];
+      const small = ev.target.parentElement.querySelector("small");
+      if (small) small.textContent = s ? `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""} · ${s.attributes.friendly_name || ""}` : this._wz.map[k] ? "⚠ nicht gefunden" : "";
+      ev.target.parentElement.classList.toggle("need", false);
+    });
+    body.addEventListener("click", async (ev) => {
+      const t = ev.target.closest("button");
+      if (!t) return;
+      const msg = (x, c = "") => {
+        const m = this.$("wz-msg");
+        if (m) {
+          m.textContent = x;
+          m.className = `ed-msg ${c}`;
+        }
+      };
+      if (t.dataset.lang) {
+        this._setLang(t.dataset.lang);
+        this._wzRender();
+      } else if (t.dataset.wzgo) {
+        this._wz.i = 1;
+        this._wzRender();
+      } else if (t.hasAttribute("data-wzdemo")) {
+        this.$("wz-modal").hidden = true;
+        this._demoStart();
+      } else if (t.hasAttribute("data-wzconnect") || t.dataset.wzip) {
+        const ip = t.dataset.wzip || this.$("wz-ip").value.trim();
+        if (!ip) return msg("Bitte IP-Adresse eingeben.", "bad");
+        t.disabled = true;
+        msg("Verbinde … (beim ersten Mal wird pyasic installiert, bis zu einer Minute)");
+        try {
+          const r = await this._hass.callWS({ type: "s21_heizung/braiins_connect", nr: 1, ip, art: this.$("wz-art") ? this.$("wz-art").value : "pyasic" });
+          msg(`✓ ${r.modell || "Miner"} verbunden – ${r.zugeordnet} Sensoren zugeordnet.`, "ok");
+          setTimeout(async () => {
+            await this._loadConfig();
+            Object.assign(this._wz.map, Object.fromEntries(Object.entries(this._cfg).filter(([, v]) => v)));
+            this._wzRender();
+          }, 5000);
+        } catch (e) {
+          msg(`Verbinden fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+        }
+        t.disabled = false;
+      } else if (t.hasAttribute("data-wzscan")) {
+        t.disabled = true;
+        msg("Suche Miner im Netzwerk … (bis zu 2 Minuten)");
+        try {
+          const r = await this._hass.callWS({ type: "s21_heizung/miner_suchen" });
+          const list = r.miner || [];
+          this.$("wz-found").innerHTML = list.map((m) => `<button class="ghost small" data-wzip="${escapeHtml(m.ip)}">${escapeHtml(m.ip)} · ${escapeHtml(m.modell || "")} verbinden</button>`).join(" ");
+          msg(list.length ? `✓ ${list.length} gefunden` : "Kein Miner gefunden – IP von Hand eintragen", list.length ? "ok" : "bad");
+        } catch (e) {
+          msg(`Suche fehlgeschlagen: ${e.message || e}`, "bad");
+        }
+        t.disabled = false;
+      } else if (t.dataset.wzsave) {
+        this._wzCollect();
+        t.disabled = true;
+        try {
+          const entities = {};
+          (this._roles || []).forEach((r) => {
+            const v = this._wz.map[r.key];
+            if (v !== undefined && v !== ((this._cfg || {})[r.key] || "")) entities[r.key] = v;
+          });
+          if (Object.keys(entities).length) {
+            const r = await this._hass.callWS({ type: "s21_heizung/set_entities", entities });
+            this._cfg = r.entities || this._cfg;
+          }
+          const keys = ["netz_negativ", "strompreis", "puffer_liter", "kamin_aktiv", "oel_aktiv"];
+          await this._putSettings(Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])));
+          if (t.dataset.wzsave === "auto") {
+            const id = this.id("steuerung") || "select.s21_heizung_steuerung";
+            await this._hass.callService("select", "select_option", { entity_id: id, option: "Automatik" });
+          }
+          try {
+            localStorage.setItem("s21_wz_skip", "1");
+          } catch (e) {}
+          msg("✓ Gespeichert", "ok");
+          setTimeout(() => {
+            this.$("wz-modal").hidden = true;
+            this._loadConfig();
+            this._setView("overview");
+          }, 900);
+        } catch (e) {
+          msg(`Speichern fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+          t.disabled = false;
+        }
+      }
+    });
+  }
+
+  _wzMaybeAuto() {
+    if (this._demo || !this._roles || !this._roles.length) return;
+    let skip = false;
+    try {
+      skip = localStorage.getItem("s21_wz_skip") === "1";
+    } catch (e) {}
+    const c = this._cfg || {};
+    const fehlt = ["puffer_oben", "kuehlpumpe"].some((k) => !c[k]) || (!c.miner_switch && !Object.keys(this._direkt || {}).length);
+    if (fehlt && !skip && this.$("wz-modal").hidden) this._wzOpen();
+  }
+
+  /* ----- Demo ----- */
+  async _demoStart() {
+    try {
+      const mod = await import(new URL(`./s21-heizung-demo.js?v=${PANEL_VERSION}`, import.meta.url).href);
+      this._demoBack = { cfg: this._cfg, settings: this._settings, direkt: this._direkt, view: this._view };
+      this._demo = mod.demoHass(this._roles, (h) => this._setHass(h));
+      this._resetCaches();
+      this.$("demo-bar").hidden = false;
+      this._setHass(this._demo.hass);
+      this._setView("overview");
+    } catch (e) {
+      alert(`Demo konnte nicht geladen werden: ${e.message || e}`);
+    }
+  }
+
+  _demoStop() {
+    this._demo = null;
+    this.$("demo-bar").hidden = true;
+    this._resetCaches();
+    this._setHass(this._realHass);
+  }
+
+  _resetCaches() {
+    this._cfgRequested = false;
+    this._hist = null;
+    this._histAt = 0;
+    this._statsAt = 0;
+    this._eventsAt = 0;
+    this._yearAt = 0;
+    this._rangeData = {};
+    this._mining = null;
+    this._fp = null;
+    this._fpAt = 0;
+    this._dkInfoAt = 0;
+    this._direkt = {};
+  }
+
+  /* ----- Sprache ----- */
+  _setLang(l) {
+    this._lang = l === "en" ? "en" : "de";
+    try {
+      localStorage.setItem("s21_lang", this._lang);
+    } catch (e) {}
+    if (this._applyLang) this._applyLang();
+  }
+
+  /* ----- Diagnose ----- */
+  async _diagnose() {
+    try {
+      const data = await this._hass.callWS({ type: "s21_heizung/diagnose" });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `antminer-heizung-diagnose-${new Date().toISOString().slice(0, 16).replace(":", "")}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) {
+      alert(`Diagnose fehlgeschlagen: ${e.message || e.code || e}`);
+    }
+  }
+
+  /* ----- Übersetzung (Englisch) ----- */
+  async _applyLang() {
+    const en = this._lang === "en";
+    if (en && !this._en) {
+      try {
+        const mod = await import(new URL(`./s21-heizung-en.js?v=${PANEL_VERSION}`, import.meta.url).href);
+        this._en = mod.EN || {};
+      } catch (e) {
+        console.warn("Antminer Heizung: English translation not loaded", e);
+        return;
+      }
+    }
+    LOCALE = en ? "en-GB" : "de-DE";
+    if (this.$("lang-sel")) this.$("lang-sel").value = this._lang;
+    if (!this._trDone || this._trDone.size > 20000) this._trDone = new Set();
+    if (en) {
+      if (!this._mo) {
+        this._mo = new MutationObserver((muts) => {
+          for (const m of muts) {
+            if (m.type === "characterData") this._trNode(m.target);
+            else m.addedNodes.forEach((n) => this._trTree(n));
+          }
+        });
+        this._mo.observe(this.shadowRoot, { subtree: true, childList: true, characterData: true });
+      }
+      this._trTree(this.shadowRoot);
+      this._update();
+    } else if (this._mo) {
+      this._mo.disconnect();
+      this._mo = null;
+      location.reload();
+    }
+  }
+
+  _tr(t, depth = 0) {
+    const dict = this._en;
+    if (!dict || !t) return null;
+    const trim = t.trim();
+    if (!trim || !/[A-Za-zÄÖÜäöüß]/.test(trim)) return null;
+    if (dict[trim] !== undefined) return t.replace(trim, dict[trim]);
+    const nums = [];
+    const key = trim.replace(NUM_RE, (m) => {
+      nums.push(m);
+      return "#";
+    });
+    const tpl = dict[key];
+    if (tpl === undefined) {
+      if (depth > 0) return null;
+      const pre = trim.match(/^([^\p{L}\d#„“"(]+ )(.+)$/u);
+      if (pre) {
+        const r = this._tr(pre[2], 1);
+        if (r !== null) return t.replace(trim, pre[1] + r);
+      }
+      /* Zusammengesetzte Texte: Teile einzeln übersetzen (·, –, Klammern, Doppelpunkt) */
+      const parts = trim.split(/( · | – |: |, | \(|\)$|\) \()/);
+      if (parts.length < 2) return null;
+      let hit = false;
+      const out = parts
+        .map((p) => {
+          if (!p || /^( · | – |: |, | \(|\)|\) \()$/.test(p)) return p;
+          const r = this._tr(p, 1);
+          if (r !== null) hit = true;
+          return r !== null ? r : p;
+        })
+        .join("");
+      return hit ? t.replace(trim, out) : null;
+    }
+    let i = 0;
+    const out = tpl.replace(/#/g, () => enNum(nums[i++] ?? ""));
+    return t.replace(trim, out);
+  }
+
+  _trNode(n) {
+    if (n.nodeType !== 3) return;
+    const p = n.parentNode && n.parentNode.nodeName;
+    if (p === "STYLE" || p === "SCRIPT") return;
+    if (this._trDone.has(n.data)) return;
+    const r = this._tr(n.data);
+    if (r !== null && r !== n.data) {
+      this._trDone.add(r);
+      n.data = r;
+    }
+  }
+
+  _trTree(root) {
+    if (!root) return;
+    if (root.nodeType === 3) return this._trNode(root);
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    let n = tw.currentNode;
+    while (n) {
+      if (n.nodeType === 3) this._trNode(n);
+      else if (n.getAttribute) {
+        for (const a of ["title", "placeholder", "aria-label"]) {
+          const v = n.getAttribute(a);
+          if (v && !this._trDone.has(v)) {
+            const r = this._tr(v);
+            if (r !== null && r !== v) {
+              this._trDone.add(r);
+              n.setAttribute(a, r);
+            }
+          }
+        }
+      }
+      n = tw.nextNode();
+    }
+  }
+
+  /* ----- Teilen-Bild ----- */
+  _shareOpen() {
+    this.$("sh-modal").hidden = false;
+    const lab = ((this.st("status") || {}).attributes || {}).labor || {};
+    const mk = new Date().toISOString().slice(0, 7);
+    this._shareDraw((lab.monate || {})[mk] ? "monat" : "gesamt");
+  }
+
+  _shareWerte(mode) {
+    const lab = ((this.st("status") || {}).attributes || {}).labor || {};
+    const mon = lab.monate || {};
+    const now = new Date();
+    const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    let v, titel;
+    if (mode === "gesamt") {
+      v = lab.zaehler || {};
+      titel = "Seit Inbetriebnahme";
+      v = { ...v, oelfrei: v.oelfrei_tage };
+    } else {
+      const d = mode === "vormonat" ? new Date(now.getFullYear(), now.getMonth() - 1, 1) : now;
+      v = mon[key(d)] || {};
+      titel = d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
+    }
+    const st = this._settings || {};
+    const oelKwh = (Number(st.oelpreis) || 0) / ((Number(st.oel_kwh_liter) || 10) * ((Number(st.kesselwirkungsgrad) || 85) / 100));
+    return {
+      titel,
+      leer: !Object.keys(v).length,
+      waerme: v.waerme_kwh || 0,
+      sats: v.sats || 0,
+      ertrag: v.ertrag_eur || 0,
+      gewinn: v.gewinn_eur || 0,
+      stunden: v.stunden || 0,
+      strom: v.strom_kwh || 0,
+      oel_eur: (v.waerme_kwh || 0) * oelKwh,
+      oelfrei: v.oelfrei,
+    };
+  }
+
+  _shareDraw(mode) {
+    this._shareMode = mode;
+    this.$("sh-tabs").querySelectorAll("[data-sh]").forEach((b) => b.classList.toggle("sel", b.dataset.sh === mode));
+    const w = this._shareWerte(mode);
+    const S = 1080, Hh = 1350;
+    const cv = document.createElement("canvas");
+    cv.width = S;
+    cv.height = Hh;
+    const c = cv.getContext("2d");
+    const F = (wt, px) => `${wt} ${px}px Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+    const OR = "#F08A24";
+    c.fillStyle = "#111318";
+    c.fillRect(0, 0, S, Hh);
+    let g = c.createRadialGradient(S - 120, 120, 20, S - 120, 120, 700);
+    g.addColorStop(0, "rgba(240,138,36,.35)");
+    g.addColorStop(1, "rgba(240,138,36,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, Hh);
+    g = c.createRadialGradient(80, Hh - 80, 10, 80, Hh - 80, 600);
+    g.addColorStop(0, "rgba(64,140,255,.16)");
+    g.addColorStop(1, "rgba(64,140,255,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, Hh);
+    const P = 84;
+    c.textBaseline = "alphabetic";
+    c.fillStyle = OR;
+    c.font = F(800, 30);
+    c.fillText("A N T M I N E R   H E I Z U N G", P, 120);
+    c.fillStyle = "#fff";
+    c.font = F(900, 92);
+    c.fillText("Mein Miner heizt.", P, 230);
+    c.fillStyle = "#9aa3b2";
+    c.font = F(600, 40);
+    c.fillText(w.titel, P, 292);
+    /* Held: Wärme */
+    const rr = (x, y, ww, hh, r, fill, stroke) => {
+      c.beginPath();
+      c.moveTo(x + r, y);
+      c.arcTo(x + ww, y, x + ww, y + hh, r);
+      c.arcTo(x + ww, y + hh, x, y + hh, r);
+      c.arcTo(x, y + hh, x, y, r);
+      c.arcTo(x, y, x + ww, y, r);
+      c.closePath();
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke) {
+        c.strokeStyle = stroke;
+        c.lineWidth = 3;
+        c.stroke();
+      }
+    };
+    rr(P, 350, S - 2 * P, 300, 36, "rgba(240,138,36,.10)", "rgba(240,138,36,.55)");
+    c.fillStyle = "#c9cfda";
+    c.font = F(700, 36);
+    c.fillText("🔥  Wärme in den Puffer", P + 44, 420);
+    c.fillStyle = OR;
+    c.font = F(900, 150);
+    const wk = fmt(w.waerme, 0);
+    c.fillText(wk, P + 40, 590);
+    const wkW = c.measureText(wk).width;
+    c.fillStyle = "#fff";
+    c.font = F(800, 64);
+    c.fillText("kWh", P + 60 + wkW, 590);
+    /* Kacheln */
+    const tiles = [
+      ["₿", "erheizt", `${fmt(w.sats)} sats`],
+      ["🛢️", "Öl gespart", `${fmt(w.oel_eur, 0)} €`],
+      ["💶", "Bitcoin-Ertrag", `${fmt(w.ertrag, 2)} €`],
+      ["⏱", "Laufzeit", `${fmt(w.stunden, 0)} h`],
+      ["⚡", "Strom → Wärme", `${fmt(w.strom, 0)} kWh`],
+      w.oelfrei != null && this._settings.oel_aktiv ? ["🌿", "Tage ohne Öl", `${fmt(w.oelfrei)}`] : ["📈", "nach Netzstrom", `${fmt(w.gewinn, 2)} €`],
+    ];
+    const tw = (S - 2 * P - 30) / 2, th = 150;
+    tiles.forEach(([ic, lbl, val], k) => {
+      const x = P + (k % 2) * (tw + 30);
+      const yy = 690 + Math.floor(k / 2) * (th + 26);
+      rr(x, yy, tw, th, 28, "#1b1f27");
+      c.fillStyle = "#9aa3b2";
+      c.font = F(700, 30);
+      c.fillText(`${ic}  ${lbl}`, x + 32, yy + 56);
+      c.fillStyle = "#fff";
+      let px = 54;
+      c.font = F(900, px);
+      while (c.measureText(val).width > tw - 60 && px > 24) c.font = F(900, (px -= 4));
+      c.fillText(val, x + 32, yy + 122);
+    });
+    /* Fuß */
+    c.fillStyle = "#6f7889";
+    c.font = F(600, 28);
+    c.fillText("Heizen mit Bitcoin-Mining · Home Assistant", P, Hh - 86);
+    c.fillStyle = OR;
+    c.font = F(800, 30);
+    c.fillText("Antminer Heizung – kostenlos auf GitHub", P, Hh - 42);
+    this._shareCanvas = cv;
+    this.$("sh-img").src = cv.toDataURL("image/png");
+    this._set("sh-note", w.leer ? (mode === "gesamt" ? "Noch keine Werte gezählt." : "Für diesen Monat gibt es noch keine Werte – Monatswerte zählt die Heizung ab Version 1.5.") : "Echte Zahlen deiner Anlage. Öl gespart = Wärme × Ölpreis ÷ (Heizwert × Kesselwirkungsgrad).");
+  }
+
+  _shareSave(teilen) {
+    const cv = this._shareCanvas;
+    if (!cv) return;
+    const name = `Antminer-Heizung-${this._shareMode === "gesamt" ? "gesamt" : new Date().toISOString().slice(0, 7)}.png`;
+    cv.toBlob(async (blob) => {
+      if (!blob) return;
+      const file = new File([blob], name, { type: "image/png" });
+      if (teilen && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: "Mein Miner heizt", text: "Meine Heizung mit Bitcoin-Miner 🔥₿" });
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return;
+        }
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        a.remove();
+      }, 2000);
+      if (teilen) this._set("sh-note", "Teilen geht in diesem Browser nicht direkt – das Bild wurde heruntergeladen. Du kannst es jetzt in WhatsApp oder Instagram auswählen.");
+    }, "image/png");
+  }
+
+  /* ----- Miner direkt verbinden ----- */
+  _dkMsg(text, cls = "") {
+    const el = this.$("dk-msg");
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  _renderDirekt() {
+    const box = this.$("dk-list");
+    if (!box) return;
+    const d = this._direkt || {};
+    const nrs = Object.keys(d).sort();
+    const badge = this.$("dk-badge");
+    const ok = nrs.filter((n) => d[n].verbunden).length;
+    badge.textContent = nrs.length ? `${ok} von ${nrs.length} verbunden` : "nicht verbunden";
+    badge.className = `badge ${nrs.length && ok === nrs.length ? "ok" : nrs.length ? "warn" : ""}`;
+    box.innerHTML = nrs.length
+      ? `<table class="btable dk-tab"><tr><th>Miner</th><th>Gerät</th><th>Status</th><th></th></tr>${nrs
+          .map((n) => {
+            const m = d[n];
+            const geraet = [m.modell, m.hostname].filter(Boolean).map(escapeHtml).join(" · ") || "–";
+            const st = m.verbunden ? `🟢 ${escapeHtml(m.status || "verbunden")}` : `🔴 ${escapeHtml(m.fehler || "nicht erreichbar")}`;
+            return `<tr><td><b>Miner ${n}</b><br><small class="dim">${escapeHtml(m.ip || "")} · ${m.art === "braiins" ? "Braiins-API" : "pyasic"}</small></td><td>${geraet}${m.version ? `<br><small class="dim">${escapeHtml(m.version)}</small>` : ""}</td><td>${st}</td><td class="dk-act"><button class="ghost small" data-dk-edit="${n}">Ändern</button><button class="ghost small" data-dk-act="restart" data-nr="${n}">Neustart</button><button class="ghost small danger" data-dk-del="${n}">Trennen</button></td></tr>`;
+          })
+          .join("")}</table>`
+      : "";
+    box.querySelectorAll("[data-dk-edit]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const m = d[b.dataset.dkEdit];
+        this.$("dk-nr").value = b.dataset.dkEdit;
+        this.$("dk-ip").value = m.ip || "";
+        this.$("dk-art").value = m.art || "pyasic";
+        this.$("dk-user").value = m.user || "";
+        this.$("dk-pw").value = "";
+        this.$("dk-pw").placeholder = "unverändert";
+        this.$("dk-ip").focus();
+      })
+    );
+    box.querySelectorAll("[data-dk-act]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm(`Mining-Software von Miner ${b.dataset.nr} neu starten?`)) return;
+        try {
+          await this._hass.callWS({ type: "s21_heizung/braiins_action", nr: Number(b.dataset.nr), action: "restart" });
+          this._dkMsg(`✓ Miner ${b.dataset.nr} startet neu`, "ok");
+        } catch (e) {
+          this._dkMsg(`Neustart fehlgeschlagen: ${e.message || e.code}`, "bad");
+        }
+      })
+    );
+    box.querySelectorAll("[data-dk-del]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        if (!confirm(`Verbindung zu Miner ${b.dataset.dkDel} trennen? Die automatisch zugeordneten Sensoren werden dabei geleert.`)) return;
+        try {
+          await this._hass.callWS({ type: "s21_heizung/braiins_disconnect", nr: Number(b.dataset.dkDel) });
+          this._dkMsg("✓ Getrennt – die Seite lädt gleich neu", "ok");
+          setTimeout(() => this._loadConfig(), 4000);
+        } catch (e) {
+          this._dkMsg(`Trennen fehlgeschlagen: ${e.message || e.code}`, "bad");
+        }
+      })
+    );
+  }
+
+  async _direktConnect() {
+    const ip = this.$("dk-ip").value.trim();
+    if (!ip) {
+      this._dkMsg("Bitte die IP-Adresse des Miners eingeben.", "bad");
+      return;
+    }
+    const nr = Number(this.$("dk-nr").value);
+    const btn = this.$("dk-connect");
+    btn.disabled = true;
+    this._dkMsg("Verbinde … (beim ersten Mal wird pyasic installiert)");
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/braiins_connect", nr, ip, user: this.$("dk-user").value.trim(), password: this.$("dk-pw").value, art: this.$("dk-art").value });
+      this._dkMsg(`✓ ${[r.modell, r.hostname].filter(Boolean).join(" · ") || "Miner"} verbunden – ${r.zugeordnet} Sensoren zugeordnet. Die Seite lädt gleich neu.`, "ok");
+      this.$("dk-pw").value = "";
+      setTimeout(() => this._loadConfig(), 5000);
+    } catch (e) {
+      const why = e.code === "auth" ? "Benutzer oder Passwort falsch" : e.message || e.code || e;
+      this._dkMsg(`Verbinden fehlgeschlagen: ${why}`, "bad");
+    }
+    btn.disabled = false;
+  }
+
+  async _direktScan() {
+    const btn = this.$("dk-scan");
+    btn.disabled = true;
+    this._dkMsg("Suche Miner im Netzwerk … (bis zu 2 Minuten)");
+    this.$("dk-found").innerHTML = "";
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/miner_suchen" });
+      const list = r.miner || [];
+      this._dkMsg(list.length ? `✓ ${list.length} Miner in ${r.subnetz} gefunden` : `Kein Miner in ${r.subnetz} gefunden`, list.length ? "ok" : "bad");
+      this.$("dk-found").innerHTML = list
+        .map((m) => `<div class="dk-hit"><span><b>${escapeHtml(m.ip)}</b> ${escapeHtml(m.modell || "")}</span><button class="ghost small" data-ip="${escapeHtml(m.ip)}">Übernehmen</button></div>`)
+        .join("");
+      this.$("dk-found").querySelectorAll("[data-ip]").forEach((b) => b.addEventListener("click", () => (this.$("dk-ip").value = b.dataset.ip)));
+    } catch (e) {
+      this._dkMsg(`Suche fehlgeschlagen: ${e.message || e.code}`, "bad");
+    }
+    btn.disabled = false;
+  }
+
+  /* ----- Sicherung ----- */
+  _bkMsg(text, cls = "") {
+    const el = this.$("bk-msg");
+    el.textContent = text;
+    el.className = `ed-msg ${cls}`;
+  }
+
+  async _backupExport() {
+    try {
+      const data = await this._hass.callWS({ type: "s21_heizung/export" });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `antminer-heizung-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      this._bkMsg("✓ Sicherung heruntergeladen", "ok");
+    } catch (e) {
+      this._bkMsg(`Sicherung fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+    }
+  }
+
+  async _backupImport(file) {
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch (e) {
+      this._bkMsg("Die Datei ist keine gültige Sicherung (kein JSON).", "bad");
+      return;
+    }
+    if (!data || data.typ !== "antminer_heizung_sicherung") {
+      this._bkMsg("Das ist keine Sicherung der Antminer Heizung.", "bad");
+      return;
+    }
+    const wann = data.erstellt ? new Date(data.erstellt).toLocaleString(LOCALE) : "unbekannt";
+    if (!confirm(`Sicherung vom ${wann} (Version ${data.version || "?"}) einspielen?\n\nDie aktuellen Einstellungen und Zuordnungen werden überschrieben.`)) return;
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/import", data });
+      this._bkMsg(`✓ Eingespielt: ${r.zuordnungen} Zuordnungen, ${r.einstellungen} Einstellungen, ${r.grenzwerte} Grenzwerte`, "ok");
+      this._cfgRequested = false;
+      await this._loadConfig();
+    } catch (e) {
+      this._bkMsg(`Einspielen fehlgeschlagen: ${e.message || e.code || e}`, "bad");
+    }
+  }
+
+  /* ----- Zeitleiste ----- */
+  async _maybeLoadEvents() {
+    if (this._eventsLoading || !this._roles || Date.now() - this._eventsAt < EVENTS_REFRESH_MS) return;
+    const roles = ["status", "miner_switch", "kuehlpumpe", "pumpe_kuehler", "pumpe2", "steuerung", "modus", "heizbedarf", "ww_ventil", "betriebsart"];
+    const byId = {};
+    roles.forEach((r) => {
+      const id = this.id(r);
+      if (id && this._hass.states[id]) byId[id] = r;
+    });
+    if (!Object.keys(byId).length) return;
+    this._eventsLoading = true;
+    try {
+      const res = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(Date.now() - 24 * 3600e3).toISOString(),
+        entity_ids: Object.keys(byId),
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      const ev = [];
+      for (const [id, arr] of Object.entries(res || {})) {
+        const role = byId[id];
+        let prev = null;
+        let prevKey = null;
+        arr.forEach((p, i) => {
+          const t = ((p.lu ?? p.lc) || 0) * 1000;
+          const st = p.s;
+          if (role === "status") {
+            const key = String(st).replace(/\s*\(\d{1,2}:\d{2}\)\s*$/, "");
+            if (i > 0 && key !== prevKey && st !== "unknown" && st !== "unavailable") ev.push(this._statusEvent(t, key));
+            prevKey = key;
+          } else if (i > 0 && st !== prev) {
+            const e = this._stateEvent(role, t, st);
+            if (e) ev.push(e);
+          }
+          prev = st;
+        });
+      }
+      ev.sort((a, b) => b.t - a.t);
+      this._events = ev.slice(0, 40);
+      this._eventsAt = Date.now();
+    } catch (e) {
+      console.warn("Antminer Heizung: Zeitleiste konnte nicht geladen werden", e);
+      this._eventsAt = Date.now() - EVENTS_REFRESH_MS + 60000;
+    } finally {
+      this._eventsLoading = false;
+      this._renderEvents();
+    }
+  }
+
+  _statusEvent(t, key) {
+    if (key.includes("NOTAUS")) return { t, icon: "⛔", cls: "alarm", text: key };
+    if (key.startsWith("Hand:")) return { t, icon: "✋", cls: "", text: key };
+    const m = key.match(/^(\d+)\s*W\s*[–-]\s*(.+)$/);
+    if (!m) return { t, icon: "ℹ️", cls: "", text: key };
+    const w = parseInt(m[1], 10);
+    return w > 0
+      ? { t, icon: "⚡", cls: "ok", text: `Regelung: ${fmt(w)} W`, sub: m[2] }
+      : { t, icon: "⏸️", cls: "idle", text: "Regelung: aus", sub: m[2] };
+  }
+
+  _stateEvent(role, t, st) {
+    const off = st === "unavailable" || st === "unknown";
+    switch (role) {
+      case "miner_switch":
+        return off ? { t, icon: "⚠️", cls: "warn", text: "Miner nicht erreichbar" } : st === "on" ? { t, icon: "⛏️", cls: "ok", text: "Miner gestartet" } : { t, icon: "⏹️", cls: "idle", text: "Miner gestoppt" };
+      case "kuehlpumpe":
+      case "pumpe_kuehler":
+      case "pumpe2": {
+        const n = { kuehlpumpe: "Miner-Pumpe", pumpe_kuehler: "Notkühler-Pumpe", pumpe2: "Wärmetauscher-Pumpe" }[role];
+        return off ? { t, icon: "🚨", cls: role === this._mainPump() ? "alarm" : "warn", text: `${n} nicht erreichbar` } : { t, icon: "💧", cls: st === "on" ? "ok" : "idle", text: `${n} ${st === "on" ? "an" : "aus"}` };
+      }
+      case "steuerung":
+        return off ? null : { t, icon: st === "Automatik" ? "🤖" : "✋", cls: "", text: st === "Automatik" ? "Automatik übernimmt" : "Handbetrieb" };
+      case "ww_ventil":
+        return off ? null : { t, icon: "🚿", cls: st === "on" ? "ok" : "", text: `Warmwasser-Ladung ${st === "on" ? "an" : "aus"}` };
+      case "betriebsart":
+        return off ? null : { t, icon: st === "Kühler" ? "❄️" : "🛢️", cls: "", text: `Betriebsart: ${st}` };
+      case "modus":
+        return off ? null : { t, icon: MODE_ICONS[st] || "🔀", cls: "", text: `Modus: ${st}` };
+      case "heizbedarf":
+        return off ? null : st === "on" ? { t, icon: "🔥", cls: "", text: "Heizbedarf – Puffer kühlt ab" } : { t, icon: "✅", cls: "", text: "Puffer voll" };
+      default:
+        return null;
+    }
+  }
+
+  _renderEvents() {
+    const box = this.$ && this.$("events");
+    if (!box) return;
+    let html;
+    if (!this._events) html = `<p class="dim">Wird geladen …</p>`;
+    else if (!this._events.length) html = `<p class="dim">Keine Ereignisse in den letzten 24 Stunden.</p>`;
+    else {
+      const today = new Date().toDateString();
+      html = this._events
+        .map((e) => {
+          const d = new Date(e.t);
+          const time = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+          const day = d.toDateString() === today ? "" : "gestern ";
+          return `<div class="ev ${e.cls ? "lv-" + e.cls : ""}"><span class="ev-time">${day}${time}</span><span class="ev-dot">${e.icon}</span><span class="ev-text">${escapeHtml(e.text)}${e.sub ? `<small>${escapeHtml(e.sub)}</small>` : ""}</span></div>`;
+        })
+        .join("");
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  /* ----- Verlauf ----- */
+  async _maybeLoadHistory() {
+    if (this._histLoading || Date.now() - this._histAt < HIST_REFRESH_MS) return;
+    const roles = ["leistung", "pv", "power_limit", "puffer_oben", "puffer_unten", "wasser1", "wasser2"];
+    const ids = roles.map((r) => this.id(r)).filter((id) => id && this._hass.states[id]);
+    if (!ids.length) return;
+    this._histLoading = true;
+    try {
+      const start = new Date(Date.now() - HIST_HOURS * 3600 * 1000);
+      const res = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: start.toISOString(),
+        entity_ids: ids,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      const hist = {};
+      for (const [id, arr] of Object.entries(res || {})) {
+        hist[id] = arr
+          .map((p) => [((p.lu ?? p.lc) || 0) * 1000, parseFloat(p.s)])
+          .filter(([t, v]) => t > 0 && Number.isFinite(v));
+      }
+      this._hist = hist;
+      this._histStart = start.getTime();
+      this._histAt = Date.now();
+      this._update();
+      if (this._stats && !this._stats.today) this._statsAt = 0;
+      this._maybeLoadStats();
+    } catch (e) {
+      console.warn("Antminer Heizung: Verlauf konnte nicht geladen werden", e);
+      this._histAt = Date.now() - HIST_REFRESH_MS + 60000; // in 1 min erneut
+    } finally {
+      this._histLoading = false;
+    }
+  }
+
+  _seriesFrom(src, defs, appendNow = true) {
+    const now = Date.now();
+    return defs
+      .filter(([role]) => this.id(role) && src && src[this.id(role)] && src[this.id(role)].length)
+      .map(([role, name, color, dash, fn]) => {
+        let pts = src[this.id(role)].slice();
+        const cur = this.num(role);
+        if (appendNow && Number.isFinite(cur)) pts.push([now, cur]);
+        if (fn) pts = pts.map(([t, v]) => [t, fn(v)]);
+        return { name, color, dash, pts };
+      });
+  }
+
+  _series(defs) {
+    return this._seriesFrom(this._hist, defs);
+  }
+
+  async _statSeries(ids, start, period = "hour", type = "mean") {
+    ids = ids.filter(Boolean);
+    if (!ids.length) return {};
+    const res = await this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: start.toISOString(),
+      statistic_ids: ids,
+      period,
+      types: [type],
+    });
+    const out = {};
+    for (const [id, arr] of Object.entries(res || {}))
+      out[id] = arr.map((p) => [this._ts(p.start), p[type]]).filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v));
+    return out;
+  }
+
+  async _histSeries(ids, hours) {
+    ids = ids.filter((id) => id && this._hass.states[id]);
+    if (!ids.length) return {};
+    const res = await this._hass.callWS({
+      type: "history/history_during_period",
+      start_time: new Date(Date.now() - hours * 3600e3).toISOString(),
+      entity_ids: ids,
+      minimal_response: true,
+      no_attributes: true,
+      significant_changes_only: false,
+    });
+    const out = {};
+    for (const [id, arr] of Object.entries(res || {}))
+      out[id] = arr.map((p) => [((p.lu ?? p.lc) || 0) * 1000, parseFloat(p.s)]).filter(([t, v]) => t > 0 && Number.isFinite(v));
+    return out;
+  }
+
+  async _loadRange() {
+    const r = this._range;
+    if (r === "24h") return;
+    const cached = this._rangeData[r];
+    if (cached && Date.now() - cached.at < YEAR_REFRESH_MS) return;
+    const days = r === "7d" ? 7 : 30;
+    const t0 = Date.now() - days * 864e5;
+    try {
+      const ids = ["leistung", "pv", "power_limit", "puffer_oben", "puffer_unten", "wasser1", "wasser2"].map((k) => this.id(k));
+      const data = await this._statSeries(ids, new Date(t0), "hour");
+      this._rangeData[r] = { at: Date.now(), t0, data };
+    } catch (e) {
+      console.warn("Antminer Heizung: Statistik für Zeitraum nicht verfügbar", e);
+      this._rangeData[r] = { at: Date.now(), t0, data: {} };
+    }
+    if (this._range === r) this._drawCharts();
+  }
+
+  _drawCharts() {
+    const r = this._range;
+    if (this.$) {
+      this.$("range").querySelectorAll("[data-range]").forEach((b) => b.classList.toggle("sel", b.dataset.range === r));
+      this._set("range-lbl", { "24h": "24 h", "7d": "7 Tage", "30d": "30 Tage" }[r]);
+    }
+    let src;
+    let opt;
+    if (r === "24h") {
+      if (!this._hist) return;
+      src = this._hist;
+      opt = { t0: this._histStart };
+    } else {
+      const d = this._rangeData[r];
+      if (!d) return;
+      src = d.data;
+      opt = { t0: d.t0, line: true };
+    }
+    this._chart(
+      "chart-power",
+      this._seriesFrom(src, [
+        ["leistung", "Miner", "var(--s21-orange)"],
+        ["power_limit", "Ziel", "var(--s21-orange)", "4 4"],
+        ["pv", "PV-Überschuss", "var(--s21-yellow)"],
+      ], r === "24h"),
+      "W",
+      0,
+      opt
+    );
+    this._chart(
+      "chart-temp",
+      this._seriesFrom(src, [
+        ["puffer_oben", "Puffer oben", "#e5534b"],
+        ["puffer_unten", "Puffer unten", "#4a90e2"],
+        ["wasser1", "Wasser 1", "#c678dd"],
+        ["wasser2", "Wasser 2", "#2fb7a5"],
+      ], r === "24h"),
+      "°C",
+      1,
+      opt
+    );
+  }
+
+  /* ----- Wandansicht ----- */
+  _renderKiosk({ oben, unten, fill, leistung, pv, heat, full, status, minerOn }) {
+    const k = this.$("kiosk");
+    if (!k || !k.classList.contains("open")) return;
+    const root = this.shadowRoot;
+    root.querySelector("#kgt").setAttribute("stop-color", tempColor(oben));
+    root.querySelector("#kgb").setAttribute("stop-color", tempColor(unten));
+    this._set("ki-oben", `${fmt(oben, 1)} °C`);
+    this._set("ki-unten", `${fmt(unten, 1)} °C`);
+    this._set("ki-fill", Number.isFinite(fill) ? `${fmt(fill)} %` : "–");
+    this._set("ki-w", minerOn ? `${fmt(leistung)} W` : "aus");
+    this._set("ki-kw", heat && minerOn ? `${fmt(heat.kw, 1)} kW` : "–");
+    this._set("ki-pv", Number.isFinite(pv) ? `${fmt(pv)} W` : "–");
+    this._set("ki-full", full || "–");
+    this._set("ki-status", status && status !== "unknown" ? status : "");
+    this._set("ki-clock", new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }));
+    k.classList.toggle("alarm", (status || "").includes("NOTAUS"));
+  }
+
+  /* ----- Anlage ----- */
+  _pufferImSystem() {
+    const s = this.st("ventil");
+    if (!s || s.state === "unavailable" || s.state === "unknown") return null;
+    const dom = this.id("ventil").split(".")[0];
+    let drin = dom === "cover" ? s.state === "closed" : s.state === "on";
+    if (this._settings.ventil_invert) drin = !drin;
+    return drin;
+  }
+
+  _onOff(role) {
+    const s = this.st(role);
+    if (!s || s.state === "unavailable" || s.state === "unknown") return null;
+    const v = parseFloat(s.state);
+    if (Number.isFinite(v)) return v > 0;
+    return ["on", "open", "heat", "true"].includes(s.state);
+  }
+
+  _temp(role) {
+    const s = this.st(role);
+    if (!s) return NaN;
+    if (this.id(role).startsWith("weather.")) return parseFloat(s.attributes.temperature);
+    return this.num(role);
+  }
+
+  async _loadAnlage() {
+    if (this._anlageLoading || (this._anlage && Date.now() - this._anlage.at < HIST_REFRESH_MS)) return;
+    this._anlageLoading = true;
+    try {
+      const ids = ["kamin_heiss", "kamin_kalt", "kamin_temp", "oel_vorlauf", "oel_ruecklauf", "puffer1_oben", "puffer_oben", "aussentemp"]
+        .map((k) => this.id(k))
+        .filter((id) => id && !id.startsWith("weather."));
+      const hist = await this._histSeries(ids, 24);
+      let kaminHeute = NaN;
+      let kaminMonat = NaN;
+      if (this.id("kamin_waerme")) {
+        const now = new Date();
+        const m0 = new Date(now.getFullYear(), now.getMonth(), 1);
+        const ch = await this._statSeries([this.id("kamin_waerme")], m0, "day", "change");
+        const arr = ch[this.id("kamin_waerme")] || [];
+        const d0 = this._dayStart(Date.now());
+        kaminMonat = arr.reduce((a, [, v]) => a + v, 0);
+        kaminHeute = arr.filter(([t]) => t >= d0).reduce((a, [, v]) => a + v, 0);
+        const u = this.unit("kamin_waerme", "kWh").toLowerCase();
+        const f = u === "wh" ? 1 / 1000 : u === "mwh" ? 1000 : 1;
+        kaminHeute *= f;
+        kaminMonat *= f;
+      }
+      // Ölbrenner: Stromaufnahme (Shelly) als Statistik, sonst An/Aus-Verlauf von heute
+      let oelToday = null;
+      let oelMonth = null;
+      let oelOnOffToday = null;
+      const oid = this.id("oel_leistung");
+      if (oid) {
+        const now = new Date();
+        const d0 = new Date(now);
+        d0.setHours(0, 0, 0, 0);
+        const [t, m] = await Promise.all([
+          this._statSeries([oid], d0, "5minute"),
+          this._statSeries([oid], new Date(now.getFullYear(), now.getMonth(), 1), "hour"),
+        ]);
+        oelToday = t[oid] || [];
+        oelMonth = m[oid] || [];
+      } else if (this.id("oel_brenner")) {
+        const d0 = this._dayStart(Date.now());
+        const res = await this._hass.callWS({
+          type: "history/history_during_period",
+          start_time: new Date(d0).toISOString(),
+          entity_ids: [this.id("oel_brenner")],
+          minimal_response: true,
+          no_attributes: true,
+        });
+        oelOnOffToday = ((res && res[this.id("oel_brenner")]) || []).map((p) => [((p.lu ?? p.lc) || 0) * 1000, p.s]);
+      }
+      this._anlage = { at: Date.now(), hist, kaminHeute, kaminMonat, oelToday, oelMonth, oelOnOffToday };
+    } catch (e) {
+      console.warn("Antminer Heizung: Anlagendaten nicht verfügbar", e);
+      this._anlage = { at: Date.now(), hist: {}, kaminHeute: NaN, kaminMonat: NaN };
+    } finally {
+      this._anlageLoading = false;
+      this._aSig = null;
+      this._renderAnlage();
+    }
+  }
+
+  _oelAn() {
+    const s = this._settings;
+    if (this.id("oel_leistung")) {
+      const w = this.num("oel_leistung");
+      if (!Number.isFinite(w)) return null;
+      return w > (s.oel_watt_an + s.oel_watt_aus) / 2;
+    }
+    return this._onOff("oel_brenner");
+  }
+
+  // Brennerlaufzeit in Stunden aus Mittelwerten der Stromaufnahme (Anteil zwischen Stillstand und Betrieb)
+  _oelHours(arr, h) {
+    if (!arr) return NaN;
+    const s = this._settings;
+    const span = Math.max(1, s.oel_watt_an - s.oel_watt_aus);
+    return arr.reduce((a, [, w]) => a + Math.max(0, Math.min(1, (w - s.oel_watt_aus) / span)) * h, 0);
+  }
+
+  _oelOnOffHours(pts) {
+    if (!pts || !pts.length) return NaN;
+    let hrs = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [t, st] = pts[i];
+      const t1 = i + 1 < pts.length ? pts[i + 1][0] : Date.now();
+      if (["on", "true", "heat"].includes(st) || parseFloat(st) > 0) hrs += (t1 - Math.max(t, this._dayStart(Date.now()))) / 3600e3;
+    }
+    return Math.max(0, hrs);
+  }
+
+  _oelFromHours(h) {
+    const s = this._settings;
+    const l = h * s.oel_duese_lh;
+    return { h, l, eur: l * s.oelpreis, kwh: l * s.oel_kwh_liter * (s.kesselwirkungsgrad / 100) };
+  }
+
+  _renderAnlage() {
+    if (!this.$) return;
+    this._loadAnlage();
+    const root = this.shadowRoot;
+    const s = this._settings;
+    const p2o = this.num("puffer_oben");
+    const p2u = this.num("puffer_unten");
+    const hasP1 = Number.isFinite(this.num("puffer1_oben")) || Number.isFinite(this.num("puffer1_unten"));
+    const p1o = hasP1 ? this.num("puffer1_oben") : p2o;
+    const p1u = hasP1 ? this.num("puffer1_unten") : p2u;
+    const aus = Number.isFinite(this.num("puffer_aus")) ? this.num("puffer_aus") : 58;
+    const fillOf = (o, u) => (Number.isFinite(o) && Number.isFinite(u) ? Math.max(0, Math.min(100, (((o + u) / 2 - 20) / (aus - 20)) * 100)) : NaN);
+    root.querySelector("#p2t").setAttribute("stop-color", tempColor(p2o));
+    root.querySelector("#p2b").setAttribute("stop-color", tempColor(p2u));
+    root.querySelector("#p1t").setAttribute("stop-color", tempColor(p1o));
+    root.querySelector("#p1b").setAttribute("stop-color", tempColor(p1u));
+    this.$("a-p1-rect").style.opacity = hasP1 ? 1 : 0.55;
+    this._set("a-p2-o", `${fmt(p2o, 1)} °C`);
+    this._set("a-p2-u", `${fmt(p2u, 1)} °C`);
+    this._set("a-p2-f", Number.isFinite(fillOf(p2o, p2u)) ? `${fmt(fillOf(p2o, p2u))} %` : "–");
+    this._set("a-p1-o", hasP1 ? `${fmt(p1o, 1)} °C` : "");
+    this._set("a-p1-u", hasP1 ? `${fmt(p1u, 1)} °C` : "keine Fühler");
+    this._set("a-p1-f", hasP1 && Number.isFinite(fillOf(p1o, p1u)) ? `${fmt(fillOf(p1o, p1u))} %` : hasP1 ? "–" : "≈");
+
+    // Kamin
+    const kT = this.num("kamin_temp");
+    const kH = this.num("kamin_heiss");
+    const kK = this.num("kamin_kalt");
+    const kP = this._onOff("kamin_pumpe");
+    const kaminAktiv = kP === true || (Number.isFinite(kH) && Number.isFinite(kK) && kH > kK + 3 && kH > 40);
+    const kaminDa = this.id("kamin_temp") || this.id("kamin_heiss") || this.id("kamin_pumpe");
+    const kaminSel = !!s.kamin_aktiv;
+    const oelSel = !!s.oel_aktiv;
+    const svgA = this.$("a-svg");
+    svgA.classList.toggle("no-kamin", !kaminSel);
+    svgA.classList.toggle("no-oel", !oelSel);
+    this.$("a-toggles").querySelectorAll("[data-tog]").forEach((b) => b.classList.toggle("on", !!s[b.dataset.tog]));
+    this._set("a-k-temp", Number.isFinite(kT) ? `${fmt(kT)} °C` : Number.isFinite(kH) ? `${fmt(kH)} °C` : kaminDa ? "–" : "");
+    this._set("a-k-sub", !kaminDa ? "nicht zugeordnet" : kaminAktiv ? "liefert Wärme" : "aus");
+    this._set("a-k-pumpe", kP === null ? "" : `Pumpe ${kP ? "an" : "aus"}`);
+    this._set("a-k-hot-t", Number.isFinite(kH) ? `${fmt(kH, 1)} °C` : "");
+    this._set("a-k-cold-t", Number.isFinite(kK) ? `${fmt(kK, 1)} °C` : "");
+    root.querySelector("#a-k-hot").style.stroke = tempColor(kH);
+    root.querySelector("#a-k-cold").style.stroke = tempColor(kK);
+    root.querySelector("#a-kamin").classList.toggle("active", kaminAktiv);
+
+    // Miner
+    const leistung = this.num("leistung");
+    const kuehler = !!this.st("betriebsart") && this.st("betriebsart").state === "Kühler";
+    const minerOn = this.on("miner_switch") || leistung > 200;
+    const w1 = this.num("wasser1");
+    const w2 = this.num("wasser2");
+    const heat = this._heatNow(leistung, Math.max(w1, w2), Math.min(w1, w2));
+    this._set("a-m-w", minerOn ? `${fmt(leistung)} W` : "aus");
+    this._set("a-m-sub", minerOn && heat ? `≈ ${fmt(heat.kw, 1)} kW Wärme` : "");
+    this._set("a-m-mode", kuehler ? "❄ Kühlerbetrieb" : "");
+    this._set("a-m-hot-t", Number.isFinite(Math.max(w1, w2)) ? `${fmt(Math.max(w1, w2), 1)} °C` : "");
+    this._set("a-m-cold-t", Number.isFinite(Math.min(w1, w2)) ? `${fmt(Math.min(w1, w2), 1)} °C` : "");
+    root.querySelector("#a-m-hot").style.stroke = tempColor(Math.max(w1, w2));
+    root.querySelector("#a-m-cold").style.stroke = tempColor(Math.min(w1, w2));
+    root.querySelector("#a-miner").classList.toggle("active", minerOn && !kuehler);
+
+    // Heizkreis / Öl / Ventil
+    const zirk = this._onOff("zirkpumpe");
+    const drin = this._pufferImSystem();
+    const oVL = this.num("oel_vorlauf");
+    const oRL = this.num("oel_ruecklauf");
+    const brenner = oelSel ? this._oelAn() : null;
+    const oW = this.num("oel_leistung");
+    this._set("a-o-st", !oelSel ? "abgewählt" : brenner === true ? "Brenner an" : brenner === false ? "Brenner aus" : drin ? "Reserve" : drin === false ? "Regulär" : "–");
+    this._set("a-o-sub", !oelSel ? "" : Number.isFinite(oW) ? `${fmt(oW)} W Strom` : drin === true ? "Puffer im System" : drin === false ? "Puffer getrennt" : "");
+    this._set("a-o-vl", Number.isFinite(oVL) ? `${fmt(oVL, 1)} °C` : "");
+    this._set("a-o-rl", Number.isFinite(oRL) ? `${fmt(oRL, 1)} °C` : "");
+    this._set("a-v-txt", drin === true ? "→ Puffer" : drin === false ? "→ Öl" : "");
+    root.querySelector("#a-p-oel").style.stroke = tempColor(oVL);
+    root.querySelector("#a-rad-v").style.stroke = tempColor(oRL);
+    root.querySelector("#a-v-p").style.stroke = tempColor(oRL);
+    root.querySelector("#a-oel-rad").style.stroke = tempColor(Number.isFinite(oVL) ? oVL : p1o);
+    root.querySelector("#a-zirk").classList.toggle("spin", zirk === true);
+    root.querySelector("#a-oel").classList.toggle("active", brenner === true);
+    const at = this._temp("aussentemp");
+    this._set("a-aussen", Number.isFinite(at) ? `🌡 außen ${fmt(at, 1)} °C` : "");
+    const circ = (name, on, dim = false) => {
+      const g = root.querySelector(`[data-circ="${name}"]`);
+      g.classList.toggle("on", !!on);
+      g.classList.toggle("dim", !!dim);
+    };
+    circ("kamin", kaminSel && kaminAktiv, !kaminDa);
+    svgA.classList.toggle("no-ww", !this.id("ww_temp"));
+    this._set("a-ww-t", Number.isFinite(this.num("ww_temp")) ? `${fmt(this.num("ww_temp"), 0)} °C` : "–");
+    root.querySelector("#awwgt").setAttribute("stop-color", tempColor(this.num("ww_temp")));
+    root.querySelector("#awwgb").setAttribute("stop-color", tempColor(this.num("ww_temp") - 8));
+    // Direkter Heizkreis ohne Ölheizung
+    const vlT = Number.isFinite(oVL) ? oVL : p1o;
+    root.querySelector("#a-uwp").classList.toggle("spin", zirk === true);
+    this._set("a-uwp-st", zirk === null ? "" : zirk ? "an" : "aus");
+    this._set("a-d-vl-t", Number.isFinite(vlT) ? `${fmt(vlT, 1)} °C` : "");
+    this._set("a-d-rl-t", Number.isFinite(oRL) ? `${fmt(oRL, 1)} °C` : "");
+    root.querySelector("#a-d-vl").style.stroke = tempColor(vlT);
+    root.querySelector("#a-d-rl").style.stroke = tempColor(oRL);
+    circ("direkt-vl", !oelSel && zirk === true);
+    circ("direkt-rl", !oelSel && zirk === true);
+    circ("miner", minerOn && this.on(this._mainPump()) && !kuehler, kuehler);
+    circ("heiz", zirk === true);
+    circ("v-puffer", zirk === true && drin === true, drin === false);
+    circ("puffer-oel", zirk === true && drin === true, drin === false);
+    circ("v-oel", zirk === true && drin === false, drin === true);
+
+    // Quellen-Kacheln, Preise, heute (nur bei Änderung neu)
+    const V = s.puffer_liter;
+    const mean2 = (p2o + p2u) / 2;
+    const mean1 = (p1o + p1u) / 2;
+    const stored = Number.isFinite(mean2) ? ((V / 2) * WH_PER_L_K * (Math.max(0, mean2 - 20) + Math.max(0, (Number.isFinite(mean1) ? mean1 : mean2) - 20))) / 1000 : NaN;
+    const tile = (icon, name, val, sub, on) => `<div class="src ${on ? "on" : ""}"><div class="src-h"><span>${icon}</span>${name}</div><b>${val}</b><small>${sub}</small></div>`;
+    const tiles = [
+      kaminSel && tile("🔥", "Kamin", !kaminDa ? "–" : kaminAktiv ? "liefert" : "aus", Number.isFinite(kH) && Number.isFinite(kK) ? `${fmt(kH, 1)} → ${fmt(kK, 1)} °C` : kaminDa ? "" : "unter ⚙ zuordnen", kaminAktiv),
+      tile("⛏️", "Miner", minerOn ? (heat ? `${fmt(heat.kw, 1)} kW` : `${fmt(leistung)} W`) : "aus", kuehler ? "Kühlerbetrieb – keine Wärme" : minerOn ? "heizt Puffer 2" : "", minerOn && !kuehler),
+      oelSel && tile("🛢️", "Öl", brenner === true ? "Brenner an" : brenner === false ? "Brenner aus" : drin === true ? "Reserve" : drin === false ? "regulär" : "–", [Number.isFinite(oW) ? `${fmt(oW)} W` : "", drin === true ? "Heizkreis aus dem Puffer" : drin === false ? "Puffer getrennt" : ""].filter(Boolean).join(" · "), brenner === true),
+      !oelSel && tile("🔄", "Heizkreis", zirk === null ? "–" : zirk ? "Pumpe an" : "Pumpe aus", [Number.isFinite(vlT) ? `Vorlauf ${fmt(vlT, 1)} °C` : "", Number.isFinite(oRL) ? `Rücklauf ${fmt(oRL, 1)} °C` : ""].filter(Boolean).join(" · ") || "direkt aus dem Puffer", zirk === true),
+      tile("🔋", "Puffer gesamt", Number.isFinite(stored) ? `${fmt(stored, 1)} kWh` : "–", hasP1 ? `${fmt(V)} l, über 20 °C` : `${fmt(V)} l, Puffer 1 geschätzt`, false),
+    ].filter(Boolean);
+    const tilesHtml = tiles.join("");
+    this.$("a-sources").style.setProperty("--n", tiles.length);
+    const srcEl = this.$("a-sources");
+    if (srcEl.innerHTML !== tilesHtml) srcEl.innerHTML = tilesHtml;
+
+    const sig = [this._recStamp, JSON.stringify(s), this._anlage && this._anlage.at, this._btc && this._btc.eur].join("|");
+    if (sig !== this._aSig) {
+      this._aSig = sig;
+      // Wärmepreis je kWh
+      const holz = s.holzpreis_rm / (s.holz_kwh_rm * (s.kamin_wirkungsgrad / 100));
+      const oel = s.oelpreis / (s.oel_kwh_liter * (s.kesselwirkungsgrad / 100));
+      const netzDirekt = s.strompreis;
+      const pvOnly = s.einspeiseverguetung / (s.wasseranteil / 100);
+      let minerHeute = NaN;
+      const e = this._recToday ? this._agg(this._recToday) : null;
+      const e30 = this._recAll ? this._agg(this._recAll, Date.now() - 30 * 864e5) : null;
+      const perKwh = (agg) => {
+        if (!agg || agg.total - agg.kuehler < 0.5) return NaN;
+        const b = this._bilanz(agg);
+        return (b.netz + b.einsp - (Number.isFinite(b.btcEur) ? b.btcEur : 0)) / b.waerme;
+      };
+      minerHeute = perKwh(e);
+      const miner30 = perKwh(e30);
+      const rows = [
+        kaminSel && ["🪵 Holz (Kamin)", holz],
+        oelSel && ["🛢️ Heizöl", oel],
+        ["⛏️ Miner, letzte 30 Tage", miner30, "nach Bitcoin-Ertrag"],
+        ["⛏️ Miner, heute", minerHeute, "nach Bitcoin-Ertrag"],
+        ["☀️ Miner nur mit PV, ohne Bitcoin", pvOnly, "entgangene Einspeisung"],
+        ["⚡ Netzstrom direkt", netzDirekt],
+      ].filter((r) => r && Number.isFinite(r[1]));
+      const max = Math.max(0.01, ...rows.map((r) => Math.abs(r[1])));
+      const priceHtml = rows
+        .map(([n, v, sub]) => `<div class="pr"><span>${n}${sub ? `<small>${sub}</small>` : ""}</span><div class="pr-bar"><div class="${v < 0 ? "neg" : ""}" style="width:${Math.min(100, (Math.abs(v) / max) * 100)}%"></div></div><b>${v < 0 ? "−" : ""}${fmt(Math.abs(v) * 100, 1)} ct</b></div>`)
+        .join("") + `<p class="dim small">Negativ heißt: Der Bitcoin-Ertrag ist höher als die Stromkosten, die Wärme ist also mehr als gratis.</p>`;
+      this.$("a-price").innerHTML = priceHtml;
+
+      // Heute erzeugt
+      const wa = s.wasseranteil / 100;
+      const mH = e ? Math.max(0, e.total - e.kuehler) * wa : NaN;
+      const kHt = this._anlage ? this._anlage.kaminHeute : NaN;
+      const kMo = this._anlage ? this._anlage.kaminMonat : NaN;
+      const mMo = this._recAll ? (() => { const n = new Date(); const a = this._agg(this._recAll, new Date(n.getFullYear(), n.getMonth(), 1).getTime()); return Math.max(0, a.total - a.kuehler) * wa; })() : NaN;
+      const A = this._anlage || {};
+      let oT = null;
+      let oM = null;
+      if (oelSel) {
+        if (A.oelToday) oT = this._oelFromHours(this._oelHours(A.oelToday, 5 / 60));
+        else if (A.oelOnOffToday) oT = this._oelFromHours(this._oelOnOffHours(A.oelOnOffToday));
+        if (A.oelMonth) oM = this._oelFromHours(this._oelHours(A.oelMonth, 1));
+      }
+      const hm = (h) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} min`;
+      const oRow = (lbl, o) => (o && Number.isFinite(o.h) ? `<div><span>${lbl}</span><b>${hm(o.h)} · ${fmt(o.l, 1)} l · ${fmt(o.eur, 2)} € · ≈ ${fmt(o.kwh, 0)} kWh</b></div>` : "");
+      this.$("a-today").innerHTML = `
+        <div class="rows">
+          <div><span>⛏️ Miner heute</span><b>${fmt(mH, 1)} kWh</b></div>
+          ${kaminSel ? `<div><span>🔥 Kamin heute</span><b>${Number.isFinite(kHt) ? fmt(kHt, 1) + " kWh" : "–"}</b></div>` : ""}
+          ${oRow("🛢️ Ölbrenner heute", oT)}
+          <div><span>⛏️ Miner diesen Monat</span><b>${fmt(mMo, 0)} kWh</b></div>
+          ${kaminSel ? `<div><span>🔥 Kamin diesen Monat</span><b>${Number.isFinite(kMo) ? fmt(kMo, 0) + " kWh" : "–"}</b></div>` : ""}
+          ${kaminSel && Number.isFinite(kMo) ? `<div><span>🪵 Holz diesen Monat (geschätzt)</span><b>${fmt(kMo / (s.holz_kwh_rm * (s.kamin_wirkungsgrad / 100)), 2)} rm · ${fmt(kMo * holz, 2)} €</b></div>` : ""}
+          ${oRow("🛢️ Ölbrenner diesen Monat", oM)}
+        </div>
+        ${kaminSel && !this.id("kamin_waerme") ? `<p class="dim small">Für die Kamin-Wärme einen Wärmemengen-Sensor (kWh) unter ⚙ zuordnen, z. B. vom Resol-Regler.</p>` : ""}
+        ${oelSel && !this.id("oel_leistung") && !this.id("oel_brenner") ? `<p class="dim small">Für den Ölverbrauch die Stromaufnahme der Ölheizung (Shelly) unter ⚙ zuordnen. Die Seite schätzt daraus Laufzeit, Liter, Kosten und Wärme.</p>` : ""}
+        ${oelSel && (oT || oM) ? `<p class="dim small">Öl geschätzt: Brenner läuft ab ${fmt((s.oel_watt_an + s.oel_watt_aus) / 2)} W, Düse ${fmt(s.oel_duese_lh, 2)} l/h – anpassbar unter ⚙ Einstellungen.</p>` : ""}`;
+
+      // Verlauf
+      if (this._anlage) {
+        const h = this._anlage.hist;
+        this._chart("a-chart", this._seriesFrom(h, [
+          ["kamin_heiss", "Kamin heiß", "#e5534b"],
+          ["kamin_kalt", "Kamin kalt", "#f0a020"],
+          ["kamin_temp", "Kamin Kessel", "#c678dd"],
+          ["oel_vorlauf", "Puffer → Öl", "#2fb7a5"],
+          ["oel_ruecklauf", "Heizkörper → Puffer", "#4a90e2"],
+          ["puffer1_oben", "Puffer 1 oben", "#ff8a65"],
+          ["aussentemp", "Außen", "#8a8f98"],
+        ]), "°C", 1, { t0: Date.now() - 24 * 3600e3 });
+      }
+    }
+  }
+
+  /* ----- Mining ----- */
+  async _loadMining() {
+    if (this._miningLoading || (this._mining && Date.now() - this._mining.at < YEAR_REFRESH_MS)) return;
+    this._miningLoading = true;
+    try {
+      const keys = ["hashrate", "expected_hashrate", "leistung", "efficiency", "board1_temp", "board2_temp", "board3_temp", "avg_temp"];
+      const data = await this._statSeries(keys.map((k) => this.id(k)), new Date(Date.now() - 30 * 864e5), "hour");
+      this._mining = { at: Date.now(), data };
+    } catch (e) {
+      console.warn("Antminer Heizung: Mining-Statistik nicht verfügbar", e);
+      this._mining = { at: Date.now(), data: {} };
+    } finally {
+      this._miningLoading = false;
+      this._renderMining();
+    }
+  }
+
+  _renderMining() {
+    if (!this.$) return;
+    const r = this._miningRange;
+    this.$("m-range").querySelectorAll("[data-mrange]").forEach((b) => b.classList.toggle("sel", b.dataset.mrange === r));
+    if (!this._mining) return;
+    const t0 = Date.now() - (r === "7d" ? 7 : 30) * 864e5;
+    const d = {};
+    for (const [id, pts] of Object.entries(this._mining.data)) d[id] = pts.filter(([t]) => t >= t0);
+    const opt = { t0, line: true };
+    const hu = this.unit("hashrate", "TH/s");
+    this._chart("m-chart-hash", this._seriesFrom(d, [["hashrate", "Hashrate", "var(--s21-orange)"], ["expected_hashrate", "Soll", "#8a8f98", "4 4"]], false), hu, 1, opt);
+    // Effizienz: Sensor, sonst aus Leistung / Hashrate
+    let effSeries = this._seriesFrom(d, [["efficiency", "Effizienz", "#2fb7a5"]], false);
+    const lp = d[this.id("leistung")] || [];
+    const hp = d[this.id("hashrate")] || [];
+    if (!effSeries.length && lp.length && hp.length) {
+      const hm = new Map(hp.map(([t, v]) => [t, v]));
+      effSeries = [{ name: "Effizienz (berechnet)", color: "#2fb7a5", pts: lp.filter(([t, v]) => v > 300 && hm.get(t) > 1).map(([t, v]) => [t, v / hm.get(t)]) }];
+    }
+    this._chart("m-chart-eff", effSeries, this.unit("efficiency", "J/TH"), 1, opt);
+    this._chart("m-chart-power", this._seriesFrom(d, [["leistung", "Leistung", "var(--s21-orange)"]], false), "W", 0, opt);
+    this._chart("m-chart-temp", this._seriesFrom(d, [
+      ["board1_temp", "Board 1", "#e5534b"],
+      ["board2_temp", "Board 2", "#f0a020"],
+      ["board3_temp", "Board 3", "#c678dd"],
+      ["avg_temp", "Ø", "#8a8f98", "4 4"],
+    ], false), "°C", 0, opt);
+
+    // Effizienzkurve aus 30 Tagen
+    const all = this._mining.data;
+    const L = all[this.id("leistung")] || [];
+    const E = new Map((all[this.id("efficiency")] || []).map(([t, v]) => [t, v]));
+    const Hh = new Map((all[this.id("hashrate")] || []).map(([t, v]) => [t, v]));
+    const pts = L.map(([t, w]) => [w, E.has(t) ? E.get(t) : Hh.get(t) > 1 ? w / Hh.get(t) : NaN]).filter(([w, e]) => w > 300 && Number.isFinite(e) && e > 5 && e < 60);
+    this._scatter(pts);
+  }
+
+  _scatter(pts) {
+    const box = this.$("m-scatter");
+    if (!pts.length) {
+      box.innerHTML = `<p class="dim">Noch zu wenig Daten. Die Kurve entsteht aus den Stundenwerten von Leistung und Effizienz der letzten 30 Tage.</p>`;
+      this._set("m-sweet", "");
+      return;
+    }
+    const W = 1200;
+    const H = 320;
+    const P = { l: 50, r: 40, t: 16, b: 30 };
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const x0 = Math.floor(Math.min(...xs) / 250) * 250;
+    const x1 = Math.ceil(Math.max(...xs) / 250) * 250 || x0 + 250;
+    const yLo = Math.min(...ys) * 0.97;
+    const yHi = Math.max(...ys) * 1.03;
+    const X = (v) => P.l + ((v - x0) / (x1 - x0 || 1)) * (W - P.l - P.r);
+    const Y = (v) => H - P.b - ((v - yLo) / (yHi - yLo || 1)) * (H - P.t - P.b);
+    // Median je 100 W
+    const bins = {};
+    pts.forEach(([w, e]) => (bins[Math.round(w / 100) * 100] = bins[Math.round(w / 100) * 100] || []).push(e));
+    const med = Object.entries(bins)
+      .map(([w, arr]) => {
+        arr.sort((a, b) => a - b);
+        return [Number(w), arr[Math.floor(arr.length / 2)], arr.length];
+      })
+      .sort((a, b) => a[0] - b[0]);
+    const good = med.filter((m) => m[2] >= 3);
+    let g = "";
+    for (let i = 0; i <= 4; i++) {
+      const v = yLo + ((yHi - yLo) * i) / 4;
+      g += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${P.l - 6}" y="${Y(v) + 4}" text-anchor="end" class="axis">${fmt(v, 1)}</text>`;
+    }
+    for (let w = x0; w <= x1; w += 500) g += `<text x="${X(w)}" y="${H - 8}" text-anchor="middle" class="axis">${fmt(w)} W</text>`;
+    const dots = pts.map(([w, e]) => `<circle cx="${X(w).toFixed(1)}" cy="${Y(e).toFixed(1)}" r="3" class="dot"/>`).join("");
+    const line = med.length > 1 ? `<path d="${med.map(([w, e], i) => `${i ? "L" : "M"}${X(w).toFixed(1)},${Y(e).toFixed(1)}`).join("")}" class="medline"/>` : "";
+    let best = null;
+    if (good.length) best = good.reduce((a, b) => (b[1] < a[1] ? b : a));
+    const bestMark = best ? `<circle cx="${X(best[0])}" cy="${Y(best[1])}" r="8" class="best"/>` : "";
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg">${g}${dots}${line}${bestMark}<text x="${W - P.r}" y="${P.t + 10}" text-anchor="end" class="axis">${escapeHtml(this.unit("efficiency", "J/TH"))} (weniger ist besser)</text></svg>`;
+    if (best) {
+      const top = good[good.length - 1];
+      const diff = ((top[1] - best[1]) / best[1]) * 100;
+      this._set("m-sweet", `🎯 Bestes Verhältnis bei ca. ${fmt(best[0])} W: ${fmt(best[1], 1)} J/TH.` + (top[0] > best[0] ? ` Bei ${fmt(top[0])} W: ${fmt(top[1], 1)} J/TH (${diff >= 0 ? "+" : ""}${fmt(diff, 0)} %). Fürs Heizen zählt die Wärme, fürs Mining der Sweet Spot.` : ""));
+    } else this._set("m-sweet", "Für einen Sweet Spot braucht es mindestens 3 Stunden je Leistungsstufe.");
+  }
+
+  _renderLernen() {
+    const box = this.$("lern");
+    if (!box) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const kurve = sa.abkuehlung_kurve || {};
+    const keys = Object.keys(kurve).sort((a, b) => (a === "x" ? 1 : b === "x" ? -1 : Number(a) - Number(b)));
+    const voll = this.num("puffer_aus");
+    const leer = this._settings.puffer_min_nutz;
+    const info = `<p class="dim small">Gemessen wird jede Stunde, in der weder Miner, Kamin noch Ölbrenner den Puffer heizen – getrennt nach Außentemperatur. Ab zwei Messungen je Bereich rechnet „Reicht bis“ mit diesen Werten.${this.id("aussentemp") ? "" : " Tipp: Mit einem Außentemperatur-Sensor (Einstellungen › Sensoren zuordnen) wird die Vorhersage genauer."}</p>`;
+    let html;
+    if (!keys.length) html = `<p class="dim">Noch keine Messungen. Die erste kommt nach einer Stunde ohne Wärmezufuhr.</p>${info}`;
+    else {
+      const rows = keys
+        .map((k) => {
+          const [rate, n] = kurve[k];
+          const lbl = k === "x" ? "ohne Außenfühler" : `${k} bis ${Number(k) + 5} °C`;
+          const h = Number.isFinite(voll) && rate > 0.05 ? (voll - leer) / rate : NaN;
+          return `<tr><td>${lbl}</td><td>${fmt(rate, 2)} K/h</td><td>${Number.isFinite(h) ? (h > 72 ? "> 3 Tage" : `${fmt(h, 0)} h`) : "–"}</td><td>${n}${n < 2 ? " · lernt noch" : ""}</td></tr>`;
+        })
+        .join("");
+      html = `<div class="table-wrap"><table class="btable"><tr><th>Außen</th><th>Abkühlung</th><th>Voll → leer</th><th>Messungen</th></tr>${rows}</table></div>${info}`;
+    }
+    if (box.innerHTML !== html) box.innerHTML = html;
+  }
+
+  _renderAllMiners() {
+    const card = this.$("m-all-card");
+    const n = this._minerN();
+    card.hidden = n < 2;
+    if (n < 2) return;
+    const sa = (this.st("status") || {}).attributes || {};
+    const info = {};
+    (sa.miner || []).forEach((m) => (info[m.nr] = m));
+    const roles = (k) =>
+      k === 1
+        ? { sw: "miner_switch", hr: "hashrate", t: "avg_temp", eff: "efficiency", ch: "chips" }
+        : { sw: `m${k}_switch`, hr: `m${k}_hashrate`, t: `m${k}_avg_temp`, eff: `m${k}_efficiency`, ch: `m${k}_chips` };
+    const val = (r, d = 0, u = "") => (this.avail(r) ? `${fmt(this.num(r), d)}${u ? " " + u : ""}` : "–");
+    let rows = "";
+    for (let k = 1; k <= n; k++) {
+      const r = roles(k);
+      const m = info[String(k)];
+      if (k > 1 && !this.id(r.sw)) {
+        rows += `<tr><td>Miner ${k}</td><td colspan="6" class="dim" style="text-align:left">nicht zugeordnet – unter Einstellungen › Sensoren zuordnen</td></tr>`;
+        continue;
+      }
+      const an = this.on(r.sw);
+      rows += `<tr><td>Miner ${k}</td><td>${an ? "🟢 an" : this.avail(r.sw) ? "⚪ aus" : "🔴 offline"}</td><td>${m ? fmt(m.leistung) + " W" : "–"}</td><td>${m && Number.isFinite(m.ziel) ? fmt(m.ziel) + " W" : "–"}</td><td>${val(r.hr, 1, this.unit(r.hr, "TH/s"))}</td><td>${val(r.t, 0, "°C")}</td><td>${val(r.eff, 1, this.unit(r.eff, "J/TH"))}</td></tr>`;
+    }
+    const html = `<tr><th>Miner</th><th>Status</th><th>Leistung</th><th>Ziel</th><th>Hashrate</th><th>Ø Temp.</th><th>Effizienz</th></tr>${rows}<tr><td><b>Gesamt</b></td><td></td><td><b>${fmt(Number(sa.miner_leistung))} W</b></td><td></td><td></td><td></td><td></td></tr>`;
+    const tb = this.$("m-all");
+    if (tb.innerHTML !== html) tb.innerHTML = html;
+  }
+
+  _renderMiningLive() {
+    if (!this.$) return;
+    if (!this._mining) this._loadMining();
+    this._renderAllMiners();
+    const hu = this.unit("hashrate", "TH/s");
+    const kpi = (n, v) => `<div class="kpi"><span>${n}</span><b>${v}</b></div>`;
+    const acc = this.num("accepted");
+    const rej = this.num("rejected");
+    const k = [
+      this._minerN() > 1
+        ? kpi("Hashrate gesamt", `${fmt([1, 2, 3, 4].slice(0, this._minerN()).reduce((x, k) => x + (this.avail(k === 1 ? "hashrate" : `m${k}_hashrate`) ? this.num(k === 1 ? "hashrate" : `m${k}_hashrate`) : 0), 0), 1)} ${hu}`)
+        : kpi("Hashrate", this.avail("hashrate") ? `${fmt(this.num("hashrate"), 1)} ${hu}` : "–"),
+      kpi("Soll", this.avail("expected_hashrate") ? `${fmt(this.num("expected_hashrate"), 1)} ${hu}` : "–"),
+      kpi("Effizienz", this.avail("efficiency") ? `${fmt(this.num("efficiency"), 1)} ${this.unit("efficiency", "J/TH")}` : "–"),
+      kpi("Leistung", `${fmt(this.num("leistung"))} W`),
+      kpi("Abgelehnt", Number.isFinite(acc + rej) && acc + rej > 0 ? `${fmt((rej / (acc + rej)) * 100, 2)} %` : "–"),
+    ].join("");
+    if (this.$("m-kpis").innerHTML !== k) this.$("m-kpis").innerHTML = k;
+    const cell = (role, d = 0, unitFb = "") => (this.avail(role) ? `${fmt(this.num(role), d)} ${escapeHtml(this.unit(role, unitFb))}` : "–");
+    const rows = [
+      ["Hashrate", (n) => cell(`board${n}_hash`, 1, "TH/s")],
+      ["Temperatur", (n) => cell(`board${n}_temp`, 0, "°C")],
+      ["Frequenz", (n) => cell(`board${n}_freq`, 0, "MHz")],
+      ["Spannung", (n) => cell(`board${n}_volt`, 2, "V")],
+      ["Aktive Chips", (n) => cell(`board${n}_chips`, 0, "")],
+    ];
+    const t = `<tr><th></th><th>Board 1</th><th>Board 2</th><th>Board 3</th></tr>` + rows.map(([n, f]) => `<tr><td>${n}</td>${[1, 2, 3].map((b) => `<td>${f(b)}</td>`).join("")}</tr>`).join("");
+    if (this.$("m-boards").innerHTML !== t) this.$("m-boards").innerHTML = t;
+    const fans = [1, 2, 3, 4]
+      .filter((n) => this.id(`fan${n}`))
+      .map((n) => {
+        const v = this.num(`fan${n}`);
+        return `<div class="fan-c"><svg viewBox="-20 -20 40 40" class="fan-ic ${v > 0 ? "spin" : ""}"><circle r="17" class="fan-ring"/><path d="M0,-13 L4,0 L0,13 L-4,0Z M-13,0 L0,4 L13,0 L0,-4Z" class="fan-blade"/></svg><span>Lüfter ${n}</span><b>${Number.isFinite(v) ? fmt(v) + " U/min" : "–"}</b></div>`;
+      })
+      .join("");
+    if (this.$("m-fans").innerHTML !== fans) this.$("m-fans").innerHTML = fans;
+  }
+
+  /* ----- Auswertung ----- */
+  _invest() {
+    return INVEST_KEYS.reduce((a, k) => a + (Number(this._settings[k]) || 0), 0);
+  }
+
+  _monthAgg(y, m) {
+    return this._agg(this._recAll, new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime());
+  }
+
+  _renderAuswertung() {
+    if (!this.$) return;
+    const sig = [this._recStamp, JSON.stringify(this._settings), this._btc && this._btc.eur, Math.round(this.num("efficiency") * 10)].join("|");
+    if (sig === this._auSig) return;
+    if (!this._recAll) {
+      this.$("am-body").innerHTML = `<p class="dim">Wird berechnet …</p>`;
+      return;
+    }
+    this._auSig = sig;
+    const s = this._settings;
+    const inv = this._invest();
+    const first = this._recAll.find((r) => r.M > 50);
+    const start = s.inbetriebnahme > 0 ? s.inbetriebnahme * 1000 : first ? first.t : Date.now();
+    const total = this._agg(this._recAll, start);
+    const b = this._bilanz(total);
+    const saved = b.vorteil;
+    const days = Math.max(1, (Date.now() - start) / 864e5);
+    const last30 = this._bilanz(this._agg(this._recAll, Date.now() - 30 * 864e5)).vorteil / Math.min(30, days);
+    const avg = saved / days;
+    const pct = inv > 0 ? Math.max(0, Math.min(100, (saved / inv) * 100)) : 0;
+    const when = (rate) => {
+      if (saved >= inv) return "erreicht 🎉";
+      if (!(rate > 0)) return "– (aktuell kein Gewinn)";
+      const d = new Date(Date.now() + ((inv - saved) / rate) * 864e5);
+      return d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
+    };
+    const badge = this.$("am-badge");
+    badge.className = `badge ${saved >= inv ? "ok" : "warn"}`;
+    badge.textContent = `${fmt(pct)} % amortisiert`;
+    this.$("am-body").innerHTML = `
+      <div class="am-top">
+        <div><span>Investiert</span><b>${fmt(inv, 0)} €</b></div>
+        <div><span>Bisher Vorteil ggü. Öl</span><b class="${saved >= 0 ? "pos" : "neg"}">${saved >= 0 ? "+" : "−"}${fmt(Math.abs(saved), 2)} €</b></div>
+        <div><span>Noch offen</span><b>${fmt(Math.max(0, inv - saved), 0)} €</b></div>
+      </div>
+      <div class="am-bar"><div style="width:${pct}%"></div></div>
+      <div class="rows">
+        <div><span>Seit</span><b>${new Date(start).toLocaleDateString(LOCALE)} (${fmt(days)} Tage)</b></div>
+        <div><span>Wärme erzeugt</span><b>${fmt(b.waerme, 0)} kWh · ersetzt ${fmt(b.oelL, 0)} l Öl</b></div>
+        <div><span>Bitcoin-Ertrag (geschätzt)</span><b>${Number.isFinite(b.btc) ? `${fmt(b.btc * 1e8)} sats · ${fmt(b.btcEur, 2)} €` : "–"}</b></div>
+        <div><span>Amortisiert bei aktuellem Tempo (30 Tage: ${fmt(last30, 2)} €/Tag)</span><b>${when(last30)}</b></div>
+        <div><span>Amortisiert im Schnitt seit Start (${fmt(avg, 2)} €/Tag)</span><b>${when(avg)}</b></div>
+      </div>
+      <p class="dim small">Die Rechnung schwankt mit der Jahreszeit: Im Winter ersetzt der Miner mehr Öl, im Sommer läuft er öfter im Kühlerbetrieb. Investition und Inbetriebnahme stellst du unter ⚙ Einstellungen ein.</p>`;
+
+    // Monatsbalken (12 Monate)
+    const now = new Date();
+    const wa = s.wasseranteil / 100;
+    const months = [];
+    for (let i = 11; i >= 0; i--) {
+      const y = now.getFullYear();
+      const m = now.getMonth() - i;
+      const d = new Date(y, m, 1);
+      const a = this._monthAgg(d.getFullYear(), d.getMonth());
+      const bb = this._bilanz(a);
+      months.push({ d, a, b: bb, heatPv: a.pv * wa * (a.total ? (a.total - a.kuehler) / a.total : 0), heatGrid: a.grid * wa * (a.total ? (a.total - a.kuehler) / a.total : 0), cool: a.kuehler });
+    }
+    const maxV = Math.max(1, ...months.map((m) => m.heatPv + m.heatGrid + m.cool + m.a.unknown * wa));
+    const W = 1200;
+    const H = 300;
+    const P = { l: 10, r: 10, t: 34, b: 28 };
+    const bw = (W - P.l - P.r) / 12;
+    let svg = "";
+    months.forEach((m, i) => {
+      const x = P.l + i * bw + 6;
+      const w = bw - 12;
+      const sc = (v) => (v / maxV) * (H - P.t - P.b);
+      let y = H - P.b;
+      const seg = (v, cls) => {
+        const h = sc(v);
+        if (h <= 0) return "";
+        y -= h;
+        return `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="${cls}" rx="2"/>`;
+      };
+      svg += seg(m.heatPv, "b-pv") + seg(m.heatGrid, "b-grid") + seg(m.a.unknown * wa, "b-unk") + seg(m.cool, "b-cool");
+      const tot = m.heatPv + m.heatGrid + m.a.unknown * wa;
+      if (m.a.n) svg += `<text x="${x + w / 2}" y="${y - 12}" text-anchor="middle" class="axis">${fmt(tot)}</text><text x="${x + w / 2}" y="${y - 2}" text-anchor="middle" class="axis ${m.b.vorteil >= 0 ? "pos" : "neg"}">${m.b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(m.b.vorteil))}€</text>`;
+      svg += `<text x="${x + w / 2}" y="${H - 10}" text-anchor="middle" class="axis">${MONTHS[m.d.getMonth()].slice(0, 3)}</text>`;
+    });
+    this.$("au-bars").innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg">${svg}</svg>
+      <div class="split-legend"><span><i class="pv"></i>Wärme aus PV</span><span><i class="grid-part"></i>Wärme aus Netz</span><span><i class="unk"></i>ohne PV-Daten</span><span><i class="cool-i"></i>Kühlerbetrieb (Strom)</span><span>Zahlen: kWh Wärme · Vorteil ggü. Öl</span></div>`;
+
+    // Heizperioden Juli–Juni
+    const seasons = [];
+    const startY = new Date(this._allStart || start).getFullYear() - 1;
+    for (let y = startY; y <= now.getFullYear(); y++) {
+      const t0 = new Date(y, 6, 1).getTime();
+      const t1 = new Date(y + 1, 6, 1).getTime();
+      const a = this._agg(this._recAll, t0, t1);
+      if (a && a.n) seasons.push({ y, a, b: this._bilanz(a) });
+    }
+    this.$("au-seasons").innerHTML = seasons.length
+      ? `<tr><th>Heizperiode</th><th>Wärme</th><th>Strom</th><th>davon Netz</th><th>ersetzt Öl</th><th>Bitcoin</th><th>Vorteil</th></tr>` +
+        seasons
+          .map(({ y, a, b }) => `<tr><td>${y}/${String((y + 1) % 100).padStart(2, "0")}</td><td>${fmt(b.waerme, 0)} kWh</td><td>${fmt(a.total, 0)} kWh</td><td>${a.total ? fmt((a.grid / a.total) * 100, 0) : "–"} %</td><td>${fmt(b.oelL, 0)} l</td><td>${Number.isFinite(b.btcEur) ? fmt(b.btcEur, 0) + " €" : "–"}</td><td class="${b.vorteil >= 0 ? "pos" : "neg"}">${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 0)} €</td></tr>`)
+          .join("")
+      : `<tr><td class="dim">Noch keine Daten.</td></tr>`;
+
+    // Berichtsmonate
+    const sel = this.$("rep-month");
+    const cur = sel.value;
+    sel.innerHTML = months
+      .slice()
+      .reverse()
+      .filter((m) => m.a.n)
+      .map((m) => `<option value="${m.d.getTime()}">${MONTHS[m.d.getMonth()]} ${m.d.getFullYear()}</option>`)
+      .join("");
+    if (cur) sel.value = cur;
+  }
+
+  _report() {
+    if (!this._recAll) return alert("Daten werden noch geladen …");
+    const sel = this.$("rep-month");
+    const d0 = new Date(Number(sel.value) || new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime());
+    const y = d0.getFullYear();
+    const m = d0.getMonth();
+    const s = this._settings;
+    const wa = s.wasseranteil / 100;
+    const a = this._monthAgg(y, m);
+    const b = this._bilanz(a);
+    const days = new Date(y, m + 1, 0).getDate();
+    const daily = [];
+    for (let d = 1; d <= days; d++) {
+      const e = this._agg(this._recAll, new Date(y, m, d).getTime(), new Date(y, m, d + 1).getTime());
+      daily.push(Math.max(0, e.total - e.kuehler) * wa);
+    }
+    const maxD = Math.max(1, ...daily);
+    const bars = daily.map((v, i) => `<rect x="${10 + i * 22}" y="${190 - (v / maxD) * 170}" width="16" height="${(v / maxD) * 170}" fill="#f08a24" rx="2"/><text x="${18 + i * 22}" y="205" font-size="9" text-anchor="middle" fill="#666">${i + 1}</text>`).join("");
+    const inv = this._invest();
+    const first = this._recAll.find((r) => r.M > 50);
+    const start = s.inbetriebnahme > 0 ? s.inbetriebnahme * 1000 : first ? first.t : Date.now();
+    const saved = this._bilanz(this._agg(this._recAll, start)).vorteil;
+    const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right"><b>${v}</b></td></tr>`;
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Antminer Heizung – ${MONTHS[m]} ${y}</title>
+<style>body{font-family:system-ui,Roboto,sans-serif;color:#222;max-width:760px;margin:30px auto;padding:0 20px}h1{margin:0;color:#e5534b}h2{font-size:15px;text-transform:uppercase;letter-spacing:.5px;color:#666;margin-top:28px}table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #eee}.hero{display:flex;gap:20px;margin-top:18px}.hero div{flex:1;background:#fff4ea;border-radius:12px;padding:12px 14px}.hero span{font-size:12px;color:#666;display:block}.hero b{font-size:24px}.small{font-size:11px;color:#888}@media print{body{margin:0}}</style></head><body>
+<h1>🔥 Antminer Heizung</h1><div>Monatsbericht ${MONTHS[m]} ${y}</div>
+<div class="hero"><div><span>Wärme erzeugt</span><b>${fmt(b.waerme, 0)} kWh</b></div><div><span>ersetzt Heizöl</span><b>${fmt(b.oelL, 0)} l</b></div><div><span>Vorteil ggü. Öl</span><b>${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €</b></div></div>
+<h2>Wärme pro Tag (kWh)</h2><svg viewBox="0 0 ${20 + days * 22} 210" width="100%">${bars}</svg>
+<h2>Energie und Kosten</h2><table>
+${row("Strom Miner", `${fmt(a.total, 1)} kWh`)}${row("davon PV (inkl. Speicher)", `${fmt(a.pv, 1)} kWh`)}${row("davon Netz", `${fmt(a.grid, 1)} kWh`)}${a.unknown > 0.05 ? row("ohne PV-Daten", `${fmt(a.unknown, 1)} kWh`) : ""}${a.kuehler > 0.05 ? row("Kühlerbetrieb (ohne Wärmenutzung)", `${fmt(a.kuehler, 1)} kWh`) : ""}
+${row("Betriebsstunden", fmt(a.hours, 0))}${row(`Stromkosten Netz (${fmt(s.strompreis, 2)} €/kWh)`, `${fmt(b.netz, 2)} €`)}${row(`Entgangene Einspeisung (${fmt(s.einspeiseverguetung, 2)} €/kWh)`, `${fmt(b.einsp, 2)} €`)}
+${row(`Gleiche Wärme mit Öl (${fmt(s.oelpreis, 2)} €/l)`, `${fmt(b.oelL, 1)} l · ${fmt(b.oelEur, 2)} €`)}${row("Bitcoin-Ertrag (geschätzt)", Number.isFinite(b.btc) ? `${fmt(b.btc * 1e8)} sats · ${fmt(b.btcEur, 2)} €` : "–")}${row("Vorteil gegenüber Öl", `${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €`)}
+</table>
+<h2>Amortisation</h2><table>${row("Investiert", `${fmt(inv, 0)} €`)}${row("Vorteil seit Inbetriebnahme", `${fmt(saved, 2)} €`)}${row("Amortisiert", `${fmt(inv > 0 ? Math.min(100, (saved / inv) * 100) : 0)} %`)}</table>
+<p class="small">Erstellt am ${new Date().toLocaleString(LOCALE)} mit Antminer Heizung v${PANEL_VERSION}. Wärme geschätzt mit ${fmt(s.wasseranteil)} % der Miner-Leistung; Öl mit ${fmt(s.oel_kwh_liter, 1)} kWh/l und ${fmt(s.kesselwirkungsgrad)} % Kesselwirkungsgrad; Bitcoin-Ertrag aus Energie, Effizienz und Netzwerk-Schwierigkeit ohne Transaktionsgebühren.</p>
+<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+    const w = window.open("", "_blank");
+    if (w) {
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    } else {
+      const blob = new Blob([html], { type: "text/html" });
+      const a2 = document.createElement("a");
+      a2.href = URL.createObjectURL(blob);
+      a2.download = `Antminer-Heizung-Bericht-${y}-${String(m + 1).padStart(2, "0")}.html`;
+      a2.click();
+    }
+  }
+
+  _chart(key, series, unit, dec, opt = {}) {
+    const wrap = this.$(key);
+    if (!wrap) return;
+    const vb = (wrap.querySelector(".chart-svg").getAttribute("viewBox") || "0 0 600 220").split(/\s+/).map(Number);
+    const W = vb[2] || 600;
+    const H = vb[3] || 220;
+    const P = { l: 44, r: 10, t: 10, b: 24 };
+    const t0 = opt.t0 ?? this._histStart;
+    const t1 = opt.t1 ?? Date.now();
+    const span = t1 - t0;
+    let lo = Infinity;
+    let hi = -Infinity;
+    series.forEach((s) => s.pts.forEach(([, v]) => ((lo = Math.min(lo, v)), (hi = Math.max(hi, v)))));
+    if (!Number.isFinite(lo)) {
+      wrap.querySelector(".chart-svg").innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="axis">Keine Daten</text>`;
+      wrap._meta = null;
+      return;
+    }
+    if (unit === "W") lo = Math.min(0, lo);
+    const pad = (hi - lo) * 0.08 || 1;
+    const zeroBased = lo >= 0 && lo <= (hi - lo) * 0.3;
+    lo = zeroBased ? 0 : lo - pad;
+    hi += pad;
+    const nice = (r) => {
+      const e = Math.pow(10, Math.floor(Math.log10(r)));
+      const f = r / e;
+      return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e;
+    };
+    const step = nice((hi - lo) / 4 || 1);
+    lo = Math.floor(lo / step) * step;
+    hi = Math.ceil(hi / step) * step;
+    const axDec = step < 0.1 ? 2 : step < 1 ? 1 : 0;
+    const x = (t) => P.l + ((t - t0) / (t1 - t0)) * (W - P.l - P.r);
+    const y = (v) => H - P.b - ((v - lo) / (hi - lo)) * (H - P.t - P.b);
+
+    let g = "";
+    for (let v = lo; v <= hi + step / 1000; v += step) {
+      g += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" class="gl"/>`;
+      g += `<text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end" class="axis">${fmt(v, axDec)}</text>`;
+    }
+    if (span <= 36 * 3600e3) {
+      for (let h = 0; h <= 24; h += 6) {
+        const t = t1 - (24 - h) * 3600e3;
+        if (t < t0) continue;
+        const d = new Date(t);
+        g += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle" class="axis">${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}</text>`;
+      }
+    } else {
+      const stepD = span > 15 * 864e5 ? 5 : 1;
+      const d0 = new Date(t0);
+      d0.setHours(0, 0, 0, 0);
+      for (let t = d0.getTime() + 864e5; t < t1; t += stepD * 864e5) {
+        const d = new Date(t);
+        g += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle" class="axis">${d.getDate()}.${d.getMonth() + 1}.</text>`;
+      }
+    }
+    const paths = series
+      .map((s) => {
+        // Stufenlinie: Wert gilt bis zur nächsten Änderung
+        let d = "";
+        s.pts.forEach(([t, v], i) => {
+          const tx = x(Math.max(t, t0));
+          if (i === 0) d += `M${tx.toFixed(1)},${y(v).toFixed(1)}`;
+          else if (opt.line) d += `L${tx.toFixed(1)},${y(v).toFixed(1)}`;
+          else d += `H${tx.toFixed(1)}V${y(v).toFixed(1)}`;
+        });
+        return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} stroke-linejoin="round"/>`;
+      })
+      .join("");
+    wrap.querySelector(".chart-svg").innerHTML = g + paths + `<line class="cursor" y1="${P.t}" y2="${H - P.b}" x1="-10" x2="-10"/>`;
+    wrap.querySelector(".legend").innerHTML = series
+      .map((s) => `<span><i style="background:${s.color}"></i>${escapeHtml(s.name)}</span>`)
+      .join("");
+    wrap._meta = { series, x, t0, t1, P, W, unit, dec, span };
+  }
+
+  _hover(wrap, ev) {
+    const tip = wrap.querySelector(".tip");
+    const cursor = wrap.querySelector(".cursor");
+    const m = wrap._meta;
+    if (!ev || !m || !cursor) {
+      tip.style.display = "none";
+      if (cursor) cursor.setAttribute("x1", -10), cursor.setAttribute("x2", -10);
+      return;
+    }
+    const svg = wrap.querySelector(".chart-svg");
+    const r = svg.getBoundingClientRect();
+    const sx = ((ev.clientX - r.left) / r.width) * m.W;
+    if (sx < m.P.l || sx > m.W - m.P.r) return this._hover(wrap, null);
+    const t = m.t0 + ((sx - m.P.l) / (m.W - m.P.l - m.P.r)) * (m.t1 - m.t0);
+    cursor.setAttribute("x1", sx);
+    cursor.setAttribute("x2", sx);
+    const d = new Date(t);
+    const rows = m.series
+      .map((s) => {
+        let val = NaN;
+        for (const [pt, pv] of s.pts) {
+          if (pt <= t) val = pv;
+          else break;
+        }
+        return `<div><i style="background:${s.color}"></i>${escapeHtml(s.name)} <b>${fmt(val, m.dec)} ${m.unit}</b></div>`;
+      })
+      .join("");
+    const tl = m.span > 36 * 3600e3
+      ? d.toLocaleString(LOCALE, { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+    tip.innerHTML = `<div class="tip-time">${tl}</div>${rows}`;
+    tip.style.display = "block";
+    const px = ev.clientX - wrap.getBoundingClientRect().left;
+    tip.style.left = `${Math.min(px + 12, wrap.clientWidth - 190)}px`;
+  }
+}
+
+/* ---------- Vorlage ---------- */
+const TEMPLATE = `
+<div class="topbar">
+  <ha-menu-button></ha-menu-button>
+  <div class="title">
+    <div class="h1">Antminer Heizung</div>
+    <div class="sub" data-k="status">–</div>
+  </div>
+  <button class="edit-btn" data-k="kiosk-btn" title="Wandansicht">⛶</button>
+  <button class="edit-btn" data-k="edit-btn" title="Sensoren zuordnen">✎</button>
+  <div class="pill idle" data-k="pill"><span class="dot"></span><span data-k="pill-text">–</span></div>
+</div>
+<nav class="nav" data-k="nav">
+  <button data-view="overview">🔥 Übersicht</button>
+  <button data-view="fahrplan">📅 Fahrplan</button>
+  <button data-view="anlage">🏠 Anlage</button>
+  <button data-view="mining">⛏️ Mining</button>
+  <button data-view="auswertung">📊 Auswertung</button>
+  <button data-view="labor">🧪 Miner-Labor</button>
+  <button data-view="settings">⚙️ Einstellungen</button>
+</nav>
+
+<div class="page">
+  <div class="demo-bar" data-k="demo-bar" hidden>🎬 <b>Demo</b> – Beispieldaten, es wird nichts geschaltet. <button class="primary small" data-k="demo-stop">Demo beenden</button></div>
+  <div data-k="alarms"></div>
+  <div class="view" data-view="overview">
+
+  <div class="grid top">
+    <section class="card schema-card">
+      <svg class="schema" viewBox="20 0 720 330" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="tank" x1="0" y1="0" x2="0" y2="1">
+            <stop id="g-top" offset="0%" stop-color="#e5534b"/>
+            <stop id="g-bot" offset="100%" stop-color="#4a90e2"/>
+          </linearGradient>
+          <filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+
+        <!-- PV -->
+        <g id="sun" transform="translate(140,52)">
+          <circle r="20" class="sun-core"/>
+          ${Array.from({ length: 8 }, (_, i) => `<line class="ray" x1="0" y1="-28" x2="0" y2="-36" transform="rotate(${i * 45})"/>`).join("")}
+          <text x="34" y="6" class="lbl-big" data-k="s-pv">–</text>
+          <text x="34" y="-14" class="lbl">PV-Überschuss</text>
+        </g>
+        <path d="M140,92 V140" class="wire"/>
+
+        <!-- Miner -->
+        <g id="miner-box">
+          <rect x="40" y="140" width="200" height="150" rx="18" class="box"/>
+          <text x="60" y="170" class="lbl" data-k="s-mlbl">ANTMINER</text>
+          <text x="60" y="212" class="lbl-huge" data-k="s-leistung">–</text>
+          <text x="60" y="240" class="lbl" data-k="s-hash">–</text>
+          <g class="fan" transform="translate(205,258)"><circle r="16" class="fan-ring"/><path d="M0,-12 L4,0 L0,12 L-4,0Z M-12,0 L0,4 L12,0 L0,-4Z" class="fan-blade"/></g>
+        </g>
+
+        <!-- Leitungen -->
+        <path id="pipe-hot" d="M240,175 H470" class="pipe"/>
+        <path d="M240,175 H470" class="flowline"/>
+        <path id="pipe-cold" d="M470,270 H240" class="pipe"/>
+        <path d="M470,270 H240" class="flowline"/>
+        <text x="300" y="163" class="lbl" data-k="s-heiss">–</text>
+        <text x="300" y="255" class="lbl" data-k="s-kalt">–</text>
+        <text x="410" y="163" class="lbl dim" data-k="s-spreiz"></text>
+        <text x="355" y="205" text-anchor="middle" class="lbl-kw" data-k="s-kw"></text>
+
+        <!-- Kühlerpumpe -->
+        <g id="pump" transform="translate(395,270)">
+          <circle r="17" class="pump-body"/>
+          <g class="impeller"><path d="M0,-11 L3,0 L0,11 L-3,0Z M-11,0 L0,3 L11,0 L0,-3Z"/></g>
+        </g>
+        <text x="395" y="310" text-anchor="middle" class="lbl dim">Pumpe <tspan data-k="s-pumpe"></tspan></text>
+
+        <!-- Warmwasser -->
+        <defs><linearGradient id="wwg" x1="0" y1="0" x2="0" y2="1"><stop id="wwgt" offset="0%" stop-color="#e5534b"/><stop id="wwgb" offset="100%" stop-color="#f0a020"/></linearGradient></defs>
+        <g id="ww-grp" class="ww-part">
+          <path d="M610,110 H645" class="pipe thin"/>
+          <rect x="645" y="50" width="80" height="130" rx="18" fill="url(#wwg)" class="tank ww-tank"/>
+          <text x="685" y="38" text-anchor="middle" class="lbl dim">🚿 Warmwasser</text>
+          <text x="685" y="122" text-anchor="middle" class="lbl on-tank" data-k="s-ww">–</text>
+          <text x="685" y="205" text-anchor="middle" class="lbl small" data-k="s-ww-st"></text>
+        </g>
+
+        <!-- Notkühler -->
+        <g id="cooler">
+          <rect x="470" y="110" width="140" height="190" rx="18" class="cooler-box"/>
+          ${Array.from({ length: 11 }, (_, i) => `<line x1="${484 + i * 11}" y1="122" x2="${484 + i * 11}" y2="288" class="fin"/>`).join("")}
+          <g class="cfan" transform="translate(540,165)"><circle r="26" class="cfan-ring"/><path class="cfan-blade" d="M0,-20 L6,0 L0,20 L-6,0Z M-20,0 L0,6 L20,0 L0,-6Z"/></g>
+          <g class="cfan" transform="translate(540,245)"><circle r="26" class="cfan-ring"/><path class="cfan-blade" d="M0,-20 L6,0 L0,20 L-6,0Z M-20,0 L0,6 L20,0 L0,-6Z"/></g>
+          <text x="540" y="98" text-anchor="middle" class="lbl">❄ Notkühler</text>
+          <text x="540" y="322" text-anchor="middle" class="lbl dim">Puffer abgetrennt</text>
+        </g>
+
+        <!-- Puffer -->
+        <g class="tankgrp">
+        <rect x="470" y="30" width="140" height="280" rx="28" fill="url(#tank)" class="tank"/>
+        <rect x="470" y="30" width="140" height="280" rx="28" class="tank-glass"/>
+        <text x="540" y="168" text-anchor="middle" class="lbl-huge on-tank" data-k="s-fill">–</text>
+        <text x="540" y="192" text-anchor="middle" class="lbl on-tank">Füllung</text>
+        <text x="540" y="60" text-anchor="middle" class="lbl on-tank" data-k="s-oben">–</text>
+        <text x="540" y="292" text-anchor="middle" class="lbl on-tank" data-k="s-unten">–</text>
+        <text x="540" y="22" text-anchor="middle" class="lbl dim">Puffer 2 × 500 l</text>
+        </g>
+
+      </svg>
+    </section>
+
+    <section class="card control">
+      <div class="ring-wrap">
+        <svg viewBox="0 0 180 180" class="ring">
+          <circle cx="90" cy="90" r="70" class="ring-bg" stroke-dasharray="${(2 * Math.PI * 70 * 0.75).toFixed(1)} 999" transform="rotate(135 90 90)"/>
+          <circle id="ring-val" cx="90" cy="90" r="70" class="ring-fg" stroke-dasharray="0 999" transform="rotate(135 90 90)"/>
+          <circle id="ring-target" r="6" class="ring-target"/>
+          <text x="90" y="92" text-anchor="middle" class="ring-num" data-k="ring-w">–</text>
+          <text x="90" y="114" text-anchor="middle" class="ring-unit">Watt</text>
+          <text x="90" y="150" text-anchor="middle" class="ring-unit" data-k="ring-ziel">–</text>
+        </svg>
+      </div>
+      <div class="bedarf" data-k="bedarf">–</div>
+      <div class="seg-group two" data-k="steu">
+        <button class="seg" data-steu="Automatik"><span>🤖</span>Automatik</button>
+        <button class="seg" data-steu="Hand"><span>✋</span>Hand</button>
+      </div>
+      <div class="hand" data-k="hand">
+        <div class="hand-row">
+          <button class="big go" data-k="h-start">▶ Starten</button>
+          <button class="big halt" data-k="h-stop">■ Stoppen</button>
+        </div>
+        <div class="setting" data-role="hand_watt">
+          <div class="setting-head"><span>Leistung im Handbetrieb</span><b data-v="hand_watt">–</b></div>
+          <input type="range" data-r="hand_watt">
+        </div>
+      </div>
+      <div class="phase" data-k="phase"></div>
+      <div class="vorheiz" data-k="vorheiz"></div>
+      <div class="seg-group two" data-k="betrieb">
+        <button class="seg" data-betrieb="Puffer"><span>🛢️</span>Puffer</button>
+        <button class="seg" data-betrieb="Kühler"><span>❄️</span>Kühler</button>
+      </div>
+      <div class="seg-group" data-k="modes"></div>
+    </section>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><span>Leistung</span><b data-k="k-leistung">–</b></div>
+    <div class="kpi"><span>PV-Überschuss</span><b data-k="k-pv">–</b></div>
+    <div class="kpi"><span>Hashrate</span><b data-k="k-hash">–</b></div>
+    <div class="kpi"><span>Effizienz</span><b data-k="k-eff">–</b></div>
+    <div class="kpi"><span>Spreizung</span><b data-k="k-spreiz">–</b></div>
+  </div>
+
+  <section class="card heat">
+    <div class="heat-stat"><span data-k="w-in-lbl">In den Puffer</span><b data-k="w-in">–</b><small data-k="w-in-src"></small></div>
+    <div class="heat-stat"><span>Puffer netto</span><b data-k="w-net">–</b><small data-k="w-net-src"></small></div>
+    <div class="heat-stat"><span>Voll in</span><b data-k="w-full">–</b><small data-k="w-full-src"></small></div>
+    <div class="heat-stat"><span>Gespeichert</span><b data-k="w-stored">–</b><small data-k="w-stored-src"></small></div>
+    <div class="heat-stat"><span>Reicht bis</span><b data-k="w-reicht">–</b><small data-k="w-reicht-src"></small></div>
+  </section>
+
+  <section class="card gewinn">
+    <div class="card-head"><h3>Gewinn pro Stunde</h3><span class="dim small" data-k="gw-kurs"></span></div>
+    <div class="gw-stats">
+      <div class="gw-stat"><span>Mining-Ertrag</span><b data-k="gw-ertrag">–</b><small data-k="gw-ertrag-src"></small></div>
+      <div class="gw-stat"><span>Nach Netzstrom</span><b data-k="gw-gewinn">–</b><small data-k="gw-gewinn-src"></small></div>
+      <div class="gw-stat"><span>Heute Ertrag</span><b data-k="gw-heute-e">–</b><small>seit 0 Uhr</small></div>
+      <div class="gw-stat"><span>Heute nach Netzstrom</span><b data-k="gw-heute-g">–</b><small>PV-Überschuss zählt kostenlos</small></div>
+    </div>
+    <div class="gw-chart" data-k="gw-chart"></div>
+    <div class="gw-legend"><span><i class="e"></i>Ertrag</span><span><i class="g"></i>nach Netzstrom</span><span class="dim">je Stunde · letzte 24 h</span></div>
+  </section>
+
+  <section class="card fahrplan-mini">
+    <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fpo-badge">–</span><button class="primary small" data-k="fpo-open">📅 Fahrplan öffnen</button></div>
+    <div class="fp-sum" data-k="fpo-sum"><p class="dim">Wird gerechnet …</p></div>
+  </section>
+
+  <div class="grid two">
+    <section class="card">
+      <div class="card-head">
+        <h3>Bilanz</h3>
+        <div class="tabs"><button data-tab="today">Heute</button><button data-tab="month">Monat</button><button data-tab="year">12 Monate</button></div>
+        <button class="gear" data-k="bz-gear" title="Preise und Anlage">⚙</button>
+      </div>
+      <div data-k="bz-body"></div>
+    </section>
+    <section class="card">
+      <h3>Zeitleiste · 24 h</h3>
+      <div class="events" data-k="events"><p class="dim">Wird geladen …</p></div>
+    </section>
+  </div>
+
+  <div class="grid two">
+    <section class="card">
+      <h3>PV-Prognose</h3>
+      <div data-k="prog"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Miner-Gesundheit</h3><span class="badge" data-k="health-badge">–</span></div>
+      <div class="health" data-k="health"></div>
+      <div class="wartung">
+        <div class="wartung-head"><span>Wartung</span><span class="dim" data-k="wartung-txt"></span></div>
+        <div class="bar"><div data-k="wartung-bar"></div></div>
+        <button class="ghost small" data-k="wartung-btn">Wartung erledigt</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid two">
+    <section class="card">
+      <div class="card-head"><h3>Leistung</h3><div class="tabs" data-k="range"><button data-range="24h">24 h</button><button data-range="7d">7 Tage</button><button data-range="30d">30 Tage</button></div></div>
+      <div class="chart" data-k="chart-power"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div>
+    </section>
+    <section class="card">
+      <h3>Temperaturen · <span data-k="range-lbl">24 h</span></h3>
+      <div class="chart" data-k="chart-temp"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div>
+    </section>
+  </div>
+
+  </div>
+
+  <!-- ===================== FAHRPLAN ===================== -->
+  <div class="view" data-view="fahrplan">
+    <section class="card fs-card">
+      <div class="card-head"><h3>Fahrplan-Steuerung</h3><span class="badge" data-k="fs-badge">–</span></div>
+      <div class="seg-group five" data-k="fs-seg">
+        <button class="seg" data-fs="regelung"><span>⚙️</span>Regelung</button>
+        <button class="seg" data-fs="pv"><span>☀️</span>PV</button>
+        <button class="seg" data-fs="boerse"><span>💶</span>Strombörse</button>
+        <button class="seg" data-fs="waerme"><span>🔥</span>Wärmebedarf</button>
+        <button class="seg" data-fs="manuell"><span>✋</span>Manuell</button>
+      </div>
+      <p class="dim" data-k="fs-txt"></p>
+      <div class="fs-soll" data-k="fs-soll" hidden>
+        <div class="lo-form fs-grid">
+          <label>Puffer oben tagsüber<span class="u"><input type="number" min="20" max="80" step="1" data-k="fs-tag"> °C</span></label>
+          <label>Puffer oben nachts<span class="u"><input type="number" min="20" max="80" step="1" data-k="fs-nacht"> °C</span></label>
+          <label>Tag von<span class="u"><input type="number" min="0" max="23" step="1" data-k="fs-von"> Uhr</span></label>
+          <label>Tag bis<span class="u"><input type="number" min="0" max="24" step="1" data-k="fs-bis"> Uhr</span></label>
+          <label>Hysterese<span class="u"><input type="number" min="1" max="15" step="1" data-k="fs-hyst"> K</span></label>
+        </div>
+      </div>
+      <div class="fs-man" data-k="fs-man" hidden>
+        <div data-k="fs-rows"></div>
+        <div class="fs-man-foot">
+          <button class="ghost small" data-k="fs-add">+ Zeitfenster</button>
+          <label>Außerhalb der Zeitfenster<select data-k="fs-aussen"><option value="regelung">normale Regelung</option><option value="pv">nur PV-Überschuss</option><option value="aus">Miner aus</option></select></label>
+        </div>
+        <p class="dim small">„Miner an“ läuft mit der eingetragenen Leistung (leer = Höchstleistung) – auch mit Netzstrom. „Puffer auf Temperatur“ lädt, bis Puffer unten das Soll erreicht, und lädt nach, wenn Puffer oben um die Hysterese darunter fällt. Fenster über Mitternacht (z. B. 22:00–06:00) zählen ab dem Start-Tag.</p>
+      </div>
+      <div class="ed-actions static"><button class="primary" data-k="fs-save">Übernehmen</button><span class="dim small" data-k="fs-dirty" hidden>nicht gespeichert</span><span class="ed-msg" data-k="fs-msg"></span></div>
+      <p class="fs-jetzt" data-k="fs-jetzt"></p>
+      <p class="bad-line" data-k="fs-hand" hidden>Die Steuerung steht auf Hand – der Fahrplan greift nur in Automatik. <button class="primary small" data-k="fs-auto">Automatik einschalten</button></p>
+      <p class="dim small">Sicherheit geht immer vor: Notaus, Wasser-Höchsttemperatur, Pumpenüberwachung, Kamin-Stopp und Netzbezug-Grenze gelten in jeder Strategie.</p>
+    </section>
+  <section class="card fahrplan">
+    <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
+    <div class="fp-sum" data-k="fp-sum"></div>
+    <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
+    <div class="gw-legend"><span><i class="e"></i>Miner aus PV</span><span><i class="fp-n"></i>Miner aus dem Netz</span><span><i class="fp-pv"></i>PV erwartet</span><span><i class="fp-t"></i>Puffer oben</span><span><i class="fp-s"></i>Soll</span><span data-k="fp-leg-p" hidden><i class="fp-pb"></i>Strompreis · <i class="fp-pg"></i>günstig · <i class="fp-pr"></i>teuer</span></div>
+    <p class="dim small" data-k="fp-note"></p>
+  </section>
+
+    <div class="grid two">
+      <section class="card">
+        <div class="card-head"><h3>Strompreis</h3><span class="badge" data-k="fp-pr-badge">–</span></div>
+        <div data-k="fp-preis"></div>
+      </section>
+      <section class="card">
+        <h3>Preisgrenzen (Strategie Regelung)</h3>
+        <div class="lo-form fp-form">
+          <label class="chk wide"><input type="checkbox" data-k="dy-an"> Miner nach Strompreis steuern (Automatik)</label>
+          <label>Günstig unter<span class="u"><input type="number" min="0" step="0.5" data-k="dy-billig"> ct/kWh</span></label>
+          <label>oder die günstigsten<span class="u"><input type="number" min="0" max="24" step="1" data-k="dy-n"> Stunden/Tag</span></label>
+          <label>Teuer ab<span class="u"><input type="number" min="0" step="0.5" data-k="dy-teuer"> ct/kWh</span></label>
+          <div class="lo-save"><button class="primary small" data-k="dy-save">Speichern</button><span class="ed-msg" data-k="dy-msg"></span></div>
+        </div>
+        <p class="dim small">In der Strategie „Strombörse“ gilt nur „Günstig unter“: darunter wird immer geladen. <b>Günstig:</b> Der Miner lädt den Puffer mit Netzstrom bis kurz unter die Abschalttemperatur – auch wenn er noch nicht kalt ist. <b>Teuer:</b> kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert (Kamin und Öl bleiben die Reserve). 0 = aus. Alle Sicherheitsgrenzen, Kamin-Stopp und Netzbezug-Grenze gelten weiter.</p>
+      </section>
+    </div>
+    <div class="grid two">
+      <section class="card">
+        <div class="card-head"><h3>Lohnt sich das?</h3><span class="badge" data-k="rt-badge">–</span></div>
+        <div data-k="rt-body"></div>
+        <div class="ed-actions static"><label class="chk"><input type="checkbox" data-k="rt-an"> Netzstrom nur nutzen, wenn es sich lohnt</label><button class="primary small" data-k="rt-save">Speichern</button><span class="ed-msg" data-k="rt-msg"></span></div>
+        <p class="dim small">Eingeschaltet: Über der Grenze „mit Wärmebedarf“ nimmt der Miner keinen Netzstrom (Öl bzw. Holz heizt dann günstiger); unter der Grenze „lohnt immer“ lädt er den Puffer auch ohne Wärmebedarf. Gilt in den Strategien Regelung und Strombörse, mit festem und dynamischem Tarif.</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Wärmebedarf deines Hauses</h3><span class="badge" data-k="hw-badge">–</span></div>
+        <div data-k="hw-body"></div>
+      </section>
+    </div>
+    <section class="card">
+      <h3>Stunde für Stunde</h3>
+      <div class="fp-tab-wrap" data-k="fp-tab"></div>
+    </section>
+  </div>
+
+  <!-- ===================== ANLAGE ===================== -->
+  <div class="view" data-view="anlage">
+    <div class="sel-row" data-k="a-toggles">
+      <span class="dim">Anzeigen:</span>
+      <button data-tog="kamin_aktiv">🔥 Kamin</button>
+      <button data-tog="oel_aktiv">🛢️ Ölheizung</button>
+    </div>
+    <section class="card schema-card">
+      <svg class="schema anlage-svg" data-k="a-svg" viewBox="0 0 900 450" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="p1g" x1="0" y1="0" x2="0" y2="1"><stop id="p1t" offset="0%" stop-color="#888"/><stop id="p1b" offset="100%" stop-color="#888"/></linearGradient>
+          <linearGradient id="p2g" x1="0" y1="0" x2="0" y2="1"><stop id="p2t" offset="0%" stop-color="#888"/><stop id="p2b" offset="100%" stop-color="#888"/></linearGradient>
+        </defs>
+        <!-- Leitungen -->
+        <g class="circ kamin-part" data-circ="kamin">
+          <path id="a-k-hot" d="M210,80 H300" class="pipe"/><path d="M210,80 H300" class="flowline"/>
+          <path id="a-k-cold" d="M300,160 H210" class="pipe"/><path d="M300,160 H210" class="flowline"/>
+        </g>
+        <g class="circ" data-circ="miner">
+          <path id="a-m-hot" d="M210,300 H300" class="pipe"/><path d="M210,300 H300" class="flowline"/>
+          <path id="a-m-cold" d="M300,395 H210" class="pipe"/><path d="M300,395 H210" class="flowline"/>
+        </g>
+        <path d="M410,90 H450 M410,390 H450" class="pipe thin"/>
+        <g class="circ oel-part" data-circ="puffer-oel">
+          <path id="a-p-oel" d="M560,75 H640" class="pipe"/><path d="M560,75 H640" class="flowline"/>
+        </g>
+        <g class="circ oel-part" data-circ="heiz">
+          <path id="a-oel-rad" d="M780,90 H845 V120" class="pipe"/><path d="M780,90 H845 V120" class="flowline"/>
+          <path id="a-rad-v" d="M845,330 V380 H710 V345" class="pipe"/><path d="M845,330 V380 H710 V345" class="flowline"/>
+        </g>
+        <g class="circ oel-part" data-circ="v-puffer">
+          <path id="a-v-p" d="M695,330 H600 V400 H560" class="pipe"/><path d="M695,330 H600 V400 H560" class="flowline"/>
+        </g>
+        <g class="circ oel-part" data-circ="v-oel">
+          <path id="a-v-oel" d="M710,315 V160" class="pipe"/><path d="M710,315 V160" class="flowline"/>
+        </g>
+        <!-- Kamin -->
+        <g id="a-kamin" class="dev kamin-part">
+          <rect x="40" y="40" width="170" height="150" rx="18" class="box"/>
+          <text x="58" y="68" class="lbl">🔥 Kamin</text>
+          <text x="58" y="112" class="lbl-huge" data-k="a-k-temp">–</text>
+          <text x="58" y="140" class="lbl dim" data-k="a-k-sub"></text>
+          <text x="58" y="172" class="lbl dim" data-k="a-k-pumpe"></text>
+        </g>
+        <text x="255" y="70" text-anchor="middle" class="lbl small kamin-part" data-k="a-k-hot-t"></text>
+        <text x="255" y="182" text-anchor="middle" class="lbl small kamin-part" data-k="a-k-cold-t"></text>
+        <!-- Miner -->
+        <g id="a-miner" class="dev">
+          <rect x="40" y="260" width="170" height="160" rx="18" class="box"/>
+          <text x="58" y="288" class="lbl">⛏️ Miner</text>
+          <text x="58" y="332" class="lbl-huge" data-k="a-m-w">–</text>
+          <text x="58" y="360" class="lbl dim" data-k="a-m-sub"></text>
+          <text x="58" y="392" class="lbl dim" data-k="a-m-mode"></text>
+        </g>
+        <text x="255" y="290" text-anchor="middle" class="lbl small" data-k="a-m-hot-t"></text>
+        <text x="255" y="417" text-anchor="middle" class="lbl small" data-k="a-m-cold-t"></text>
+        <!-- Puffer -->
+        <rect x="300" y="40" width="110" height="390" rx="26" fill="url(#p2g)" class="tank"/>
+        <rect x="450" y="40" width="110" height="390" rx="26" fill="url(#p1g)" class="tank" data-k="a-p1-rect"/>
+        <text x="355" y="30" text-anchor="middle" class="lbl dim">Puffer 2</text>
+        <text x="505" y="30" text-anchor="middle" class="lbl dim">Puffer 1</text>
+        <text x="355" y="70" text-anchor="middle" class="lbl on-tank" data-k="a-p2-o">–</text>
+        <text x="355" y="238" text-anchor="middle" class="lbl-big on-tank" data-k="a-p2-f">–</text>
+        <text x="355" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p2-u">–</text>
+        <text x="505" y="70" text-anchor="middle" class="lbl on-tank" data-k="a-p1-o">–</text>
+        <text x="505" y="238" text-anchor="middle" class="lbl-big on-tank" data-k="a-p1-f">–</text>
+        <text x="505" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p1-u">–</text>
+        <text x="430" y="445" text-anchor="middle" class="lbl small dim">parallel</text>
+        <g class="ww-part" data-k="a-ww">
+          <defs><linearGradient id="awwg" x1="0" y1="0" x2="0" y2="1"><stop id="awwgt" offset="0%" stop-color="#e5534b"/><stop id="awwgb" offset="100%" stop-color="#f0a020"/></linearGradient></defs>
+          <path d="M560,235 H580" class="pipe thin"/>
+          <rect x="580" y="185" width="56" height="100" rx="14" fill="url(#awwg)" class="tank ww-tank"/>
+          <text x="608" y="177" text-anchor="middle" class="lbl small dim">🚿 WW</text>
+          <text x="608" y="240" text-anchor="middle" class="lbl small on-tank" data-k="a-ww-t">–</text>
+        </g>
+        <!-- Öl -->
+        <g id="a-oel" class="dev oel-part">
+          <rect x="640" y="40" width="140" height="120" rx="18" class="box"/>
+          <text x="656" y="66" class="lbl">🛢️ Öl</text>
+          <text x="656" y="104" class="lbl-big" data-k="a-o-st">–</text>
+          <text x="656" y="134" class="lbl dim" data-k="a-o-sub"></text>
+        </g>
+        <text x="600" y="66" text-anchor="middle" class="lbl small oel-part" data-k="a-o-vl"></text>
+        <!-- Heizkörper -->
+        <g id="a-rad" class="dev">
+          <rect x="800" y="120" width="90" height="210" rx="14" class="box"/>
+          ${Array.from({ length: 6 }, (_, i) => `<rect x="${812 + i * 12}" y="140" width="7" height="170" rx="3" class="rib"/>`).join("")}
+          <text x="845" y="350" text-anchor="middle" class="lbl small dim">Heizkörper</text>
+        </g>
+        <g id="a-zirk" class="oel-part" transform="translate(812,90)"><circle r="13" class="pump-body"/><g class="impeller"><path d="M0,-9 L2.5,0 L0,9 L-2.5,0Z M-9,0 L0,2.5 L9,0 L0,-2.5Z"/></g></g>
+        <text x="845" y="400" text-anchor="middle" class="lbl small oel-part" data-k="a-o-rl"></text>
+        <!-- Ventil -->
+        <g id="a-ventil" class="oel-part" transform="translate(710,330)"><path d="M-14,-10 L0,0 L-14,10Z M14,-10 L0,0 L14,10Z M-10,-14 L0,0 L10,-14Z" class="valve"/><circle r="4" class="valve-c"/></g>
+        <text x="710" y="300" text-anchor="end" class="lbl small oel-part" data-k="a-v-txt" transform="translate(-14,0)"></text>
+        <!-- Ohne Ölheizung: Puffer -> Umwälzpumpe -> Heizkörper -> Puffer -->
+        <g class="noel-part">
+          <g class="circ" data-circ="direkt-vl"><path id="a-d-vl" d="M560,75 H845 V120" class="pipe"/><path d="M560,75 H845 V120" class="flowline"/></g>
+          <g class="circ" data-circ="direkt-rl"><path id="a-d-rl" d="M845,330 V400 H560" class="pipe"/><path d="M845,330 V400 H560" class="flowline"/></g>
+          <g id="a-uwp" transform="translate(700,75)"><circle r="18" class="pump-body"/><g class="impeller"><path d="M0,-12 L3,0 L0,12 L-3,0Z M-12,0 L0,3 L12,0 L0,-3Z"/></g></g>
+          <text x="700" y="118" text-anchor="middle" class="lbl small">Umwälzpumpe <tspan data-k="a-uwp-st"></tspan></text>
+          <text x="615" y="62" text-anchor="middle" class="lbl small" data-k="a-d-vl-t"></text>
+          <text x="700" y="422" text-anchor="middle" class="lbl small" data-k="a-d-rl-t"></text>
+        </g>
+        <text x="880" y="30" text-anchor="end" class="lbl" data-k="a-aussen"></text>
+      </svg>
+    </section>
+
+    <div class="src-grid" data-k="a-sources"></div>
+
+    <div class="grid two">
+      <section class="card">
+        <h3>Wärmepreis je kWh</h3>
+        <div data-k="a-price"></div>
+      </section>
+      <section class="card">
+        <h3>Heute erzeugt</h3>
+        <div data-k="a-today"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h3>Temperaturen Heizsystem · 24 h</h3>
+      <div class="chart" data-k="a-chart"><svg class="chart-svg" viewBox="0 0 1200 260"></svg><div class="legend"></div><div class="tip"></div></div>
+    </section>
+    <section class="card">
+      <h3>Gelernte Abkühlung des Puffers</h3>
+      <div data-k="lern"></div>
+    </section>
+  </div>
+
+  <!-- ===================== MINING ===================== -->
+  <div class="view" data-view="mining">
+    <div class="card-head page-head">
+      <h3>Mining</h3>
+      <div class="tabs" data-k="m-range"><button data-mrange="7d">7 Tage</button><button data-mrange="30d">30 Tage</button></div>
+    </div>
+    <div class="kpis" data-k="m-kpis"></div>
+    <section class="card" data-k="m-all-card" hidden>
+      <h3>Alle Miner</h3>
+      <div class="table-wrap"><table class="btable" data-k="m-all"></table></div>
+      <p class="dim small">Die Regelung verteilt die Gesamtleistung: so wenige Miner wie nötig, alle gleich stark. Diagramme und Hashboards unten zeigen Miner 1.</p>
+    </section>
+    <div class="grid two">
+      <section class="card"><h3>Hashrate</h3><div class="chart" data-k="m-chart-hash"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
+      <section class="card"><h3>Effizienz</h3><div class="chart" data-k="m-chart-eff"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
+    </div>
+    <div class="grid two">
+      <section class="card"><h3>Leistung</h3><div class="chart" data-k="m-chart-power"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
+      <section class="card"><h3>Temperaturen Hashboards</h3><div class="chart" data-k="m-chart-temp"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h3>Effizienzkurve · Sweet Spot</h3><button class="ghost small" data-k="et-open">⏱ Effizienztest …</button></div>
+      <div class="scatter" data-k="m-scatter"></div>
+      <div class="prog-line" data-k="m-sweet"></div>
+    </section>
+    <section class="card">
+      <h3>Hashboards im Detail</h3>
+      <div class="table-wrap"><table class="btable" data-k="m-boards"></table></div>
+      <div class="fans" data-k="m-fans"></div>
+    </section>
+  <div class="grid two">
+    <section class="card">
+      <h3>Hashboards</h3>
+      <div class="boards" data-k="boards"></div>
+      <div class="facts">
+        <div><span>Ø Temperatur</span><b data-k="m-avg">–</b></div>
+        <div><span>Kühlmittel</span><b data-k="m-fluid">–</b></div>
+        <div><span>Aktive Chips</span><b data-k="m-chips">–</b></div>
+        <div><span>Soll-Hashrate</span><b data-k="m-soll">–</b></div>
+      </div>
+    </section>
+    <section class="card">
+      <h3>Pool</h3>
+      <div class="facts">
+        <div class="wide"><span>Pool</span><b data-k="m-pool">–</b></div>
+        <div><span>Shares ok / abgelehnt</span><b data-k="m-shares">–</b></div>
+        <div><span>Quote</span><b data-k="m-reject">–</b></div>
+        <div><span>Laufzeit</span><b data-k="m-uptime">–</b></div>
+      </div>
+    </section>
+  </div>
+
+  </div>
+
+  <!-- ===================== AUSWERTUNG ===================== -->
+  <div class="view" data-view="auswertung">
+    <section class="card amort">
+      <div class="card-head"><h3>Amortisation</h3><span class="badge" data-k="am-badge">–</span></div>
+      <div data-k="am-body"><p class="dim">Wird berechnet …</p></div>
+    </section>
+    <section class="card">
+      <h3>Monate</h3>
+      <div class="bars" data-k="au-bars"></div>
+    </section>
+    <section class="card">
+      <h3>Heizperioden (Juli – Juni)</h3>
+      <div class="table-wrap"><table class="btable" data-k="au-seasons"></table></div>
+    </section>
+    <section class="card">
+      <h3>Bericht</h3>
+      <div class="report-row">
+        <select data-k="rep-month"></select>
+        <button class="primary" data-k="rep-btn">📄 Bericht als PDF</button>
+      </div>
+      <p class="dim">Öffnet den Monatsbericht zum Drucken. Im Druckdialog „Als PDF speichern“ wählen.</p>
+    </section>
+  </div>
+
+  <!-- ===================== EINSTELLUNGEN ===================== -->
+  <div class="view" data-view="labor">
+    <div class="grid two">
+      <section class="card">
+        <div class="card-head"><h3>Profil</h3><span class="badge" data-k="lb-prof-badge">–</span></div>
+        <div class="seg-group four" data-k="lb-prof">
+          <button class="seg" data-prof="Eco"><span>🌱</span>Eco</button>
+          <button class="seg" data-prof="Normal"><span>⚖️</span>Normal</button>
+          <button class="seg" data-prof="Turbo"><span>🚀</span>Turbo</button>
+          <button class="seg" data-prof="Auto"><span>🤖</span>Auto</button>
+        </div>
+        <p class="dim small" data-k="lb-prof-txt"></p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>Wächter</h3><span class="badge" data-k="lb-wa-badge">–</span></div>
+        <div data-k="lb-wa"></div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><h3>Miner direkt · Braiins</h3><span class="badge" data-k="lb-bx-badge">–</span></div>
+      <div data-k="lb-bx"><p class="dim">Wird geladen …</p></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Effizienztest · Sweet Spot</h3><span class="badge" data-k="lb-et-badge">–</span><button class="primary small" data-k="lb-et-open">⏱ Test öffnen</button></div>
+      <div data-k="lb-et"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Hashboard-Wärmebild</h3><span class="badge" data-k="lb-hb-badge">–</span></div>
+      <div class="hb-wrap" data-k="lb-hb"></div>
+    </section>
+    <section class="card lotto">
+      <div class="card-head"><h3>Solo-Lotto</h3><span class="badge" data-k="lo-badge">–</span><span class="dim small" data-k="lb-lo-src"></span></div>
+      <div data-k="lb-lo"></div>
+      <div class="lo-ctl">
+        <div class="lo-state" data-k="lo-state"></div>
+        <div class="lo-btns"><button class="primary" data-k="lo-an">🎰 Auf Solo umstellen</button><button class="ghost" data-k="lo-aus">↩ Zurück zum normalen Pool</button><span class="ed-msg" data-k="lo-msg"></span></div>
+        <details class="lo-set" data-k="lo-set"><summary>Solo-Pool &amp; Lotto-Tag einstellen</summary>
+          <div class="lo-form">
+            <label class="wide">Deine Bitcoin-Adresse (der Gewinn geht direkt dorthin)<input type="text" data-k="lo-adr" placeholder="bc1q…" spellcheck="false"></label>
+            <label class="wide">Solo-Pool<input type="text" data-k="lo-pool" placeholder="stratum+tcp://solo.ckpool.org:3333" spellcheck="false"></label>
+            <label>Worker-Name<input type="text" data-k="lo-worker" spellcheck="false"></label>
+            <label>Lotto-Tag (automatisch)<select data-k="lo-tag"><option value="0">aus</option><option value="1">jeden Montag</option><option value="2">jeden Dienstag</option><option value="3">jeden Mittwoch</option><option value="4">jeden Donnerstag</option><option value="5">jeden Freitag</option><option value="6">jeden Samstag</option><option value="7">jeden Sonntag</option></select></label>
+            <label>Passwort deiner normalen Pools<input type="text" data-k="lo-pw" spellcheck="false"></label>
+            <div class="lo-save"><button class="primary small" data-k="lo-save">Speichern</button></div>
+          </div>
+          <p class="dim small">Beim Umstellen merkt sich die Heizung deine bisherigen Pools und stellt sie beim Zurückschalten wieder her. Die Braiins API gibt Pool-Passwörter nicht heraus – deshalb wird beim Zurückstellen das Passwort von oben benutzt (bei Braiins Pool und den meisten Pools egal, Standard „x“). Am Lotto-Tag schaltet die Heizung um 0 Uhr auf Solo und am nächsten Tag zurück. Geht nur mit der Verbindung „Braiins OS+ API“.</p>
+        </details>
+      </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Erfolge</h3><span class="badge" data-k="lb-er-badge">–</span></div>
+      <div class="badges" data-k="lb-er"></div>
+    </section>
+    <div class="grid two">
+      <section class="card"><h3>Rekorde</h3><div data-k="lb-re"></div></section>
+      <section class="card"><div class="card-head"><h3>Gesamt seit Beginn</h3><button class="primary small" data-k="lb-share">📸 Teilen-Bild</button></div><div data-k="lb-ge"></div></section>
+    </div>
+  </div>
+
+  <div class="view" data-view="settings">
+  <section class="card" data-k="settings-card">
+    <h3>Einstellungen · Regelung</h3>
+    <div class="settings" data-k="settings"></div>
+    <button class="ghost" data-k="defaults">Standardwerte setzen</button>
+  </section>
+
+  <section class="card">
+    <h3>Preise, Anlage, Gesundheit, Investition &amp; Push</h3>
+    <div class="bz-fields" data-k="bz-fields"></div>
+    <div class="ed-actions static">
+      <button class="primary" data-k="bz-save">Speichern</button>
+      <button class="ghost" data-k="push-test">Testnachricht senden</button>
+      <span class="ed-msg" data-k="bz-msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h3>Miner verbinden</h3><span class="badge" data-k="dk-badge">–</span></div>
+    <p class="dim">Die Seite verbindet sich direkt mit deinem Miner – dieselbe Technik wie hass-miner (pyasic), für Braiins OS, VNish und Bitmain-Firmware. Nach dem Verbinden werden Schalter, Leistungsziel, Hashrate, Temperaturen und Hashboards automatisch zugeordnet. hass-miner brauchst du danach nicht mehr.</p>
+    <div data-k="dk-list"></div>
+    <div class="dk-form">
+      <label>Miner<span><select data-k="dk-nr"><option value="1">Miner 1</option><option value="2">Miner 2</option><option value="3">Miner 3</option><option value="4">Miner 4</option></select></span></label>
+      <label>IP-Adresse<span><input type="text" data-k="dk-ip" placeholder="z. B. 192.168.1.50" spellcheck="false"></span></label>
+      <label>Verbindung<span><select data-k="dk-art"><option value="pyasic">Automatisch (pyasic)</option><option value="braiins">Braiins OS+ API</option></select></span></label>
+      <label>Benutzer<span><input type="text" data-k="dk-user" placeholder="Standard der Firmware" spellcheck="false" autocomplete="off"></span></label>
+      <label>Passwort<span><input type="password" data-k="dk-pw" placeholder="Standard der Firmware" autocomplete="new-password"></span></label>
+    </div>
+    <div class="ed-actions static">
+      <button class="primary" data-k="dk-connect">Verbinden</button>
+      <button class="ghost" data-k="dk-scan">Im Netzwerk suchen</button>
+      <span class="ed-msg" data-k="dk-msg"></span>
+    </div>
+    <div data-k="dk-found"></div>
+    <p class="dim small">Benutzer und Passwort nur ausfüllen, wenn du sie in der Weboberfläche des Miners geändert hast. Beim ersten Verbinden lädt Home Assistant die Bibliothek pyasic nach – das kann eine Minute dauern.</p>
+  </section>
+
+  <section class="card">
+    <h3>Hilfe &amp; Diagnose</h3>
+    <div class="ed-actions static">
+      <button class="primary" data-k="wz-open">🧭 Einrichtungs-Assistent</button>
+      <button class="ghost" data-k="demo-open">🎬 Demo ansehen</button>
+      <button class="ghost" data-k="diag-btn">🩺 Diagnose herunterladen</button>
+      <label class="lang-sel">Sprache / Language <select data-k="lang-sel"><option value="de">Deutsch</option><option value="en">English</option></select></label>
+    </div>
+    <p class="dim small">Bei Problemen die Diagnose-Datei an den Fehlerbericht hängen (GitHub → Issues). Passwörter, Bitcoin-Adresse und Benutzernamen sind darin geschwärzt.</p>
+  </section>
+
+  <section class="card">
+    <h3>Sicherung</h3>
+    <p class="dim">Alle Einstellungen, Sensor-Zuordnungen, Grenzwerte und die gelernte Abkühlung als Datei speichern – und nach einer Neuinstallation oder auf einem zweiten System wieder einspielen.</p>
+    <div class="ed-actions static">
+      <button class="primary" data-k="bk-export">Sicherung herunterladen</button>
+      <button class="ghost" data-k="bk-import">Sicherung einspielen …</button>
+      <input type="file" accept="application/json,.json" data-k="bk-file" hidden>
+      <span class="ed-msg" data-k="bk-msg"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <details data-k="ed-details" open>
+      <summary data-k="ed-sum"><span>Sensoren zuordnen</span><span class="dim"> · </span><span data-k="ed-count">–</span></summary>
+      <p class="dim">Entity-ID eintippen oder aus der Liste wählen. Rechts siehst du sofort den aktuellen Wert. Danach „Speichern“.</p>
+      <div data-k="ed-auto"></div>
+      <div data-k="editor"></div>
+      <div class="ed-actions">
+        <button class="primary" data-k="ed-save" disabled>Speichern</button>
+        <button class="ghost" data-k="ed-autosearch">🔎 Automatisch suchen</button>
+        <button class="ghost" data-k="ed-reset" disabled>Verwerfen</button>
+        <span class="ed-msg" data-k="ed-msg"></span>
+      </div>
+    </details>
+  </section>
+
+  </div>
+
+  <div class="foot">Antminer Heizung v${PANEL_VERSION}</div>
+</div>
+
+<!-- ===================== EFFIZIENZTEST ===================== -->
+<div class="modal" data-k="wz-modal" hidden>
+  <div class="modal-box wz-box">
+    <div class="card-head"><div class="wz-steps" data-k="wz-steps"></div><button class="ghost small" data-k="wz-close" title="Schließen">✕</button></div>
+    <div data-k="wz-body"></div>
+    <div class="ed-actions static wz-nav"><button class="ghost" data-k="wz-back">← Zurück</button><button class="primary" data-k="wz-next">Weiter →</button></div>
+  </div>
+</div>
+
+<div class="modal" data-k="sh-modal" hidden>
+  <div class="modal-box sh-box">
+    <div class="card-head"><h3>Teilen-Bild</h3><div class="tabs" data-k="sh-tabs"><button data-sh="monat">Dieser Monat</button><button data-sh="vormonat">Letzter Monat</button><button data-sh="gesamt">Gesamt</button></div><button class="ghost small" data-k="sh-close">✕</button></div>
+    <div class="sh-prev"><img data-k="sh-img" alt="Vorschau Teilen-Bild"></div>
+    <p class="dim small" data-k="sh-note"></p>
+    <div class="ed-actions static"><button class="primary" data-k="sh-share">📤 Teilen</button><button class="ghost" data-k="sh-dl">⬇ Herunterladen</button></div>
+  </div>
+</div>
+
+<div class="modal" data-k="et-modal" hidden>
+  <div class="modal-box">
+    <div class="card-head"><h3>Effizienztest · Sweet Spot finden</h3><button class="ghost small" data-k="et-close">✕</button></div>
+    <div data-k="et-body">
+      <p class="dim">Der Miner läuft nacheinander verschiedene Leistungsstufen – erst aufwärts, dann abwärts. Jede Stufe schwingt zuerst ein (40 % der Zeit), danach wird alle 30 Sekunden gemessen. Pro Stufe zählt der Median. Effizienz = Leistung ÷ Hashrate (J/TH). Sweet Spot ist die Stufe mit der besten Effizienz; liegen Stufen innerhalb 1 % gleichauf, gewinnt die höhere Leistung.</p>
+      <div class="et-form">
+        <label>Von<span><input type="number" step="50" data-et="test_min_w"> W</span></label>
+        <label>Bis<span><input type="number" step="50" data-et="test_max_w"> W</span></label>
+        <label>Schritt<span><input type="number" step="50" data-et="test_schritt_w"> W</span></label>
+        <label>Je Stufe<span><input type="number" step="1" data-et="test_minuten"> min</span></label>
+        <label>Durchgänge<span><select data-et="test_durchgaenge"><option value="1">nur aufwärts</option><option value="2">auf- und abwärts</option></select></span></label>
+      </div>
+      <div class="et-dauer" data-k="et-dauer"></div>
+      <p class="dim small">Der Puffer muss die Wärme aufnehmen können – am besten im Kühlerbetrieb oder bei kaltem Puffer starten. Notaus, Netzbezug-Grenze und „Puffer voll“ brechen den Test sicher ab. Während des Tests pausiert die Automatik.</p>
+      <div class="ed-actions static">
+        <button class="primary" data-k="et-start">Test starten</button>
+        <button class="ghost" data-k="et-stop">Abbrechen</button>
+        <span class="ed-msg" data-k="et-msg"></span>
+      </div>
+      <div class="et-prog" data-k="et-prog"></div>
+      <div class="et-res" data-k="et-res"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== WANDANSICHT ===================== -->
+<div class="kiosk" data-k="kiosk">
+  <div class="k-top"><span class="k-clock" data-k="ki-clock">–</span><span class="k-status" data-k="ki-status">–</span></div>
+  <div class="k-main">
+    <svg class="k-tank" viewBox="0 0 200 360">
+      <defs><linearGradient id="kg" x1="0" y1="0" x2="0" y2="1"><stop id="kgt" offset="0%" stop-color="#e5534b"/><stop id="kgb" offset="100%" stop-color="#4a90e2"/></linearGradient></defs>
+      <rect x="10" y="10" width="180" height="340" rx="40" fill="url(#kg)"/>
+      <text x="100" y="60" text-anchor="middle" class="k-t" data-k="ki-oben">–</text>
+      <text x="100" y="195" text-anchor="middle" class="k-fill" data-k="ki-fill">–</text>
+      <text x="100" y="330" text-anchor="middle" class="k-t" data-k="ki-unten">–</text>
+    </svg>
+    <div class="k-stats">
+      <div><span>Miner</span><b data-k="ki-w">–</b></div>
+      <div><span>In den Puffer</span><b data-k="ki-kw">–</b></div>
+      <div><span>PV-Überschuss</span><b data-k="ki-pv">–</b></div>
+      <div><span>Voll in</span><b data-k="ki-full">–</b></div>
+    </div>
+  </div>
+  <div class="k-hint">Tippen zum Schließen</div>
+</div>
+`;
+
+/* ---------- Stil ---------- */
+const STYLE = `
+:host {
+  --s21-orange: #f08a24;
+  --s21-yellow: #f5c518;
+  --s21-ok: #2fb76b;
+  --s21-warn: #f0a020;
+  --s21-alarm: #e5534b;
+  --s21-radius: 20px;
+  display: block;
+  min-height: 100vh;
+  background: var(--primary-background-color);
+  color: var(--primary-text-color);
+  font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif);
+}
+* { box-sizing: border-box; }
+.topbar {
+  position: sticky; top: 0; z-index: 3; min-height: 56px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 20px;
+  background: linear-gradient(120deg, rgba(240,138,36,.95), rgba(229,83,75,.92));
+  color: #fff;
+  box-shadow: 0 4px 20px rgba(0,0,0,.15);
+}
+.title { flex: 1; min-width: 0; }
+.h1 { font-size: 22px; font-weight: 700; letter-spacing: .2px; }
+.sub { font-size: 13px; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.18); font-weight: 600; font-size: 14px; backdrop-filter: blur(6px); }
+.pill .dot { width: 10px; height: 10px; border-radius: 50%; background: #ccc; }
+.pill.ok .dot { background: #7dffb0; box-shadow: 0 0 10px #7dffb0; animation: pulse 2s infinite; }
+.pill.warn .dot { background: #ffe08a; }
+.pill.alarm { background: #fff; color: var(--s21-alarm); }
+.pill.alarm .dot { background: var(--s21-alarm); animation: pulse .8s infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+
+.page { max-width: 1400px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 18px; }
+.grid { display: grid; gap: 18px; }
+.grid.top { grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); }
+.grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 980px) { .grid.top, .grid.two { grid-template-columns: 1fr; } }
+
+.card {
+  background: var(--card-background-color, #fff);
+  border-radius: var(--s21-radius);
+  padding: 18px 20px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.06);
+  border: 1px solid var(--divider-color, rgba(0,0,0,.06));
+}
+h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .6px; }
+.dim { color: var(--secondary-text-color); fill: var(--secondary-text-color); }
+
+.alarm { background: var(--s21-alarm); color: #fff; padding: 14px 18px; border-radius: 14px; font-weight: 600; margin-bottom: 10px; animation: pulse 2s infinite; }
+
+/* Schema */
+.schema-card { padding: 10px; }
+svg.schema { width: 100%; height: auto; display: block; }
+.lbl { font-size: 14px; fill: var(--primary-text-color); }
+.lbl-big { font-size: 22px; font-weight: 700; fill: var(--primary-text-color); }
+.lbl-huge { font-size: 34px; font-weight: 800; fill: var(--primary-text-color); }
+.on-tank { fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.25); stroke-width: 3px; }
+.box { fill: var(--secondary-background-color, #f3f3f3); stroke: var(--divider-color, #ddd); stroke-width: 2; transition: all .4s; }
+#miner-box.active .box { stroke: var(--s21-orange); filter: url(#glow); }
+.fan-ring { fill: none; stroke: var(--secondary-text-color); stroke-width: 2; opacity: .5; }
+.fan-blade { fill: var(--secondary-text-color); opacity: .6; transform-origin: 0 0; }
+#miner-box.active .fan-blade { animation: spin 1s linear infinite; }
+.pipe { fill: none; stroke-width: 12; stroke-linecap: round; stroke: #8a8f98; transition: stroke 1s; }
+.pipe.heat { stroke: var(--divider-color, #ccc); stroke-width: 8; }
+.flowline { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 3; stroke-dasharray: 2 18; stroke-linecap: round; opacity: 0; }
+svg.flow .flowline { opacity: 1; animation: flow 1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -20; } }
+.pump-body { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 2.5; }
+.impeller path { fill: var(--secondary-text-color); }
+#pump.spin .impeller, #zirk.spin .impeller { animation: spin .9s linear infinite; }
+#pump.spin .pump-body, #zirk.spin .pump-body { stroke: #4a90e2; }
+#pump.dead .pump-body { stroke: var(--s21-alarm); stroke-dasharray: 4 3; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.tank { transition: all 1s; }
+.tank-glass { fill: url(#tank); fill-opacity: 0; stroke: rgba(0,0,0,.15); stroke-width: 2; }
+.sun-core { fill: #c9c9c9; transition: fill .6s; }
+.ray { stroke: #c9c9c9; stroke-width: 3; stroke-linecap: round; }
+#sun.bright .sun-core { fill: var(--s21-yellow); filter: url(#glow); }
+#sun.bright .ray { stroke: var(--s21-yellow); }
+.wire { stroke: var(--divider-color, #ccc); stroke-width: 2; stroke-dasharray: 4 4; fill: none; }
+
+/* Steuerung */
+.control { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+.ring-wrap { display: flex; justify-content: center; }
+.ring { width: 220px; max-width: 100%; }
+.ring-bg { fill: none; stroke: var(--divider-color, #e5e5e5); stroke-width: 14; stroke-linecap: round; }
+.ring-fg { fill: none; stroke: var(--s21-orange); stroke-width: 14; stroke-linecap: round; transition: stroke-dasharray 1s; }
+.ring-target { fill: var(--card-background-color, #fff); stroke: var(--primary-text-color); stroke-width: 3; }
+.ring-num { font-size: 36px; font-weight: 800; fill: var(--primary-text-color); }
+.ring-unit { font-size: 13px; fill: var(--secondary-text-color); }
+.bedarf { text-align: center; font-weight: 600; }
+.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+button { font: inherit; cursor: pointer; }
+.toggle {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid var(--divider-color, #ddd); background: var(--secondary-background-color, #f5f5f5); color: var(--primary-text-color);
+  transition: all .25s; text-align: left; font-weight: 600; font-size: 14px;
+}
+.toggle .knob { flex: none; width: 34px; height: 20px; border-radius: 10px; background: #bbb; position: relative; transition: background .25s; }
+.toggle .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .25s; }
+.toggle.on { border-color: var(--s21-ok); }
+.toggle.on .knob { background: var(--s21-ok); }
+.toggle.on .knob::after { left: 16px; }
+.seg-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: var(--secondary-background-color, #f2f2f2); padding: 5px; border-radius: 14px; }
+.seg { border: none; background: transparent; color: var(--secondary-text-color); padding: 10px 6px; border-radius: 10px; font-size: 12px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: all .25s; }
+.seg span { font-size: 18px; }
+.seg.sel { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+
+/* Kennzahlen */
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { background: var(--card-background-color, #fff); border-radius: 16px; padding: 14px 16px; border: 1px solid var(--divider-color, rgba(0,0,0,.06)); display: flex; flex-direction: column; gap: 4px; }
+.kpi span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.kpi b { font-size: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Diagramme */
+.chart { position: relative; }
+.chart-svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+line.gl { stroke: var(--divider-color, #e5e5e5); stroke-width: 1; }
+.axis { font-size: 11px; fill: var(--secondary-text-color); }
+.cursor { stroke: var(--secondary-text-color); stroke-width: 1; stroke-dasharray: 3 3; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin-top: 6px; }
+.legend i, .tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.tip { display: none; position: absolute; top: 6px; width: 180px; pointer-events: none; background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 10px; padding: 8px 10px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+.tip-time { font-weight: 700; margin-bottom: 4px; }
+
+/* Miner */
+.boards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.board { background: var(--secondary-background-color, #f5f5f5); border-radius: 14px; padding: 12px; }
+.board-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font-size: 13px; margin-bottom: 8px; }
+.board-head b { white-space: nowrap; }
+.bar { height: 8px; border-radius: 4px; background: var(--divider-color, #ddd); overflow: hidden; }
+.bar div { height: 100%; border-radius: 4px; transition: width 1s; }
+.board-foot { font-size: 20px; font-weight: 700; margin-top: 6px; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
+.facts div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.facts .wide { grid-column: 1 / -1; }
+.facts span { font-size: 12px; color: var(--secondary-text-color); }
+.facts b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Einstellungen */
+.settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px 28px; margin-bottom: 14px; }
+.setting-head { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 6px; }
+.setting.missing { opacity: .4; pointer-events: none; }
+input[type=range] { width: 100%; accent-color: var(--s21-orange); }
+.ghost { border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); padding: 8px 16px; border-radius: 10px; }
+
+/* Wärme */
+.lbl-kw { font-size: 18px; font-weight: 700; fill: var(--s21-orange); }
+.heat { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; background: linear-gradient(135deg, rgba(240,138,36,.12), rgba(229,83,75,.06)), var(--card-background-color, #fff); }
+@media (max-width: 1100px) { .heat { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .heat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.heat-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.heat-stat span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.heat-stat b { font-size: 30px; font-weight: 800; white-space: nowrap; }
+.heat-stat b.pos { color: var(--s21-ok); }
+.heat-stat b.neg { color: #4a90e2; }
+.heat-stat small { font-size: 12px; color: var(--secondary-text-color); }
+
+/* Effizienztest-Fenster */
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow: auto; }
+.modal[hidden] { display: none; }
+.modal-box { width: min(760px, 100%); background: var(--card-background-color, #fff); color: var(--primary-text-color); border-radius: 20px; padding: 22px 24px; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+.et-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+@media (max-width: 700px) { .et-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.et-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--secondary-text-color); }
+.et-form input, .et-form select { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.et-form span { display: flex; align-items: center; gap: 6px; color: var(--primary-text-color); }
+.et-dauer { margin-bottom: 6px; }
+.et-bar { height: 10px; border-radius: 5px; background: var(--secondary-background-color, #eee); overflow: hidden; margin: 14px 0 8px; }
+.et-bar > div { height: 100%; background: var(--s21-orange); }
+.et-best { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 16px 0 8px; font-size: 16px; }
+.et-svg { width: 100%; height: auto; display: block; margin: 8px 0; }
+.btable tr.best td { color: var(--s21-ok); font-weight: 700; }
+
+/* Automatische Sensorsuche */
+.auto-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 14px; margin: 8px 0 14px; border-radius: 12px; background: rgba(240,138,36,.12); border: 1px solid rgba(240,138,36,.45); }
+.auto-banner span { flex: 1; min-width: 200px; }
+input.sug { outline: 2px solid var(--s21-orange); outline-offset: -1px; }
+
+/* Miner direkt verbinden */
+.dk-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin: 14px 0 6px; }
+.dk-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--secondary-text-color); }
+.dk-form input, .dk-form select { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ddd); background: var(--card-background-color, #fff); color: var(--primary-text-color); font-size: 14px; }
+.dk-tab td, .dk-tab th { text-align: left; white-space: normal; }
+.dk-tab td.dk-act { white-space: nowrap; text-align: right; }
+.dk-act button { margin-left: 4px; }
+.dk-hit { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--divider-color, #eee); }
+button.danger { color: var(--s21-alarm); }
+@media (max-width: 700px) {
+  .dk-tab, .dk-tab tbody, .dk-tab tr, .dk-tab td { display: block; width: 100%; box-sizing: border-box; text-align: left !important; }
+  .dk-tab tr:first-child { display: none; }
+  .dk-tab tr { padding: 10px 0; border-bottom: 1px solid var(--divider-color, #eee); }
+  .dk-tab td { border: none !important; padding: 2px 0 !important; }
+  .dk-act { white-space: normal; text-align: left; }
+  .dk-act button { margin: 6px 6px 0 0; }
+}
+
+/* Miner-Labor */
+.seg-group.four { grid-template-columns: repeat(4, 1fr); }
+.et-mini { display: flex; gap: 6px; align-items: flex-end; height: 130px; margin: 10px 0; }
+.et-mini > div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
+.et-mini i { display: block; width: 100%; border-radius: 6px 6px 2px 2px; background: rgba(240,138,36,.45); }
+.et-mini > div.best i { background: var(--s21-ok); }
+.et-mini span { font-size: 11px; color: var(--secondary-text-color); white-space: nowrap; }
+.et-bar { height: 8px; border-radius: 4px; background: var(--secondary-background-color, #eee); overflow: hidden; margin-top: 8px; }
+.et-bar > div { height: 100%; background: var(--s21-orange); }
+.card-head .primary.small { padding: 6px 12px; font-size: 13px; }
+.hb-wrap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 900px) { .hb-wrap { grid-template-columns: 1fr; } }
+.hb-wrap > p { grid-column: 1 / -1; margin: 0; }
+.hb { border: 2px solid var(--divider-color, #e5e5e5); border-radius: 16px; padding: 14px; background: #15171c; color: #e6e6e6; }
+.hb.weak { border-color: var(--s21-warn); box-shadow: 0 0 0 3px rgba(240,160,32,.25); }
+.hb-head { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 14px; }
+.hb-svg { width: 100%; height: auto; display: block; }
+.hb-svg.on .chip { animation: chip var(--speed, 2s) ease-in-out infinite alternate; }
+@keyframes chip { from { opacity: 1; } to { opacity: .55; } }
+.hb-facts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: #b9b4ac; }
+.lo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-bottom: 12px; }
+@media (max-width: 1000px) { .lo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lo-grid > div { display: flex; flex-direction: column; gap: 4px; }
+.lo-grid span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.lo-grid b { font-size: 24px; font-weight: 800; }
+.lo-grid small { font-size: 12px; color: var(--secondary-text-color); }
+.lo-grid .prize b { color: var(--s21-orange); }
+.lo-ctl { border-top: 1px solid var(--divider-color, rgba(127,127,127,.2)); margin-top: 8px; padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.lo-btns { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.lo-btns button[disabled] { opacity: .45; cursor: default; }
+.lo-set summary { cursor: pointer; font-weight: 600; }
+.lo-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; margin: 12px 0 6px; }
+.lo-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
+.lo-form label.wide { grid-column: span 3; }
+.lo-form input, .lo-form select { font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); min-width: 0; }
+.lo-save { display: flex; align-items: flex-end; }
+@media (max-width: 700px) { .lo-form { grid-template-columns: 1fr; } .lo-form label.wide { grid-column: auto; } }
+.bad-line { color: var(--error-color, #db4437); }
+.ok-line { color: var(--success-color, #43a047); margin: 6px 0; }
+.bx + .bx { border-top: 1px solid var(--divider-color, rgba(127,127,127,.2)); margin-top: 14px; padding-top: 14px; }
+.bx-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.bx-head .badge { margin-left: auto; }
+.bx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.bx-grid > div { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.bx-grid span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.bx-grid b { font-size: 20px; }
+.bx-grid b.ok { color: var(--success-color, #43a047); } .bx-grid b.warn { color: var(--s21-orange); } .bx-grid b.bad { color: var(--error-color, #db4437); }
+.bx-grid button { margin-top: 4px; }
+@media (max-width: 700px) { .bx-grid { grid-template-columns: 1fr; } }
+.bx-pools ul, .bx-err { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; word-break: break-all; }
+.bx-pools li.akt { font-weight: 700; }
+.bx-pools, .bx-fehler { margin-top: 12px; }
+.bx-err li { padding: 8px 10px; border-radius: 10px; background: rgba(240,138,36,.10); word-break: normal; }
+.fp-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 10px; }
+@media (max-width: 900px) { .fp-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fp-svg .fp-k-billig { fill: rgba(67,160,71,.10); } .fp-svg .fp-k-teuer { fill: rgba(226,87,76,.08); }
+.fp-svg .fp-p { fill: #8b93a3; opacity: .75; } .fp-svg .fp-p-billig { fill: #43a047; opacity: 1; } .fp-svg .fp-p-teuer { fill: #e2574c; opacity: 1; }
+.gw-legend i.fp-pb { background: #8b93a3; } .gw-legend i.fp-pg { background: #43a047; } .gw-legend i.fp-pr { background: #e2574c; }
+.pk-billig { color: #2e7d32; font-weight: 700; } .pk-teuer { color: #d84336; font-weight: 700; }
+.fp-tab-wrap { overflow-x: auto; }
+.fp-tab td, .fp-tab th { white-space: nowrap; font-size: 13px; }
+.fp-tab td:last-child, .fp-tab th:last-child { white-space: normal; min-width: 180px; text-align: left; }
+.fp-tab tr.fp-day td { font-weight: 700; padding-top: 14px; border-bottom: 2px solid var(--divider-color, rgba(127,127,127,.3)); }
+.fp-tab tr.on td:nth-child(2) { color: var(--s21-orange); }
+.fp-tab td.netz { color: #d84336; }
+.fp-form .u { display: flex; align-items: center; gap: 6px; } .fp-form .u input { width: 90px; }
+.fp-form label.chk { flex-direction: row; align-items: center; gap: 8px; color: var(--primary-text-color); font-weight: 600; }
+.fp-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fp-form label.wide { grid-column: span 2; }
+@media (max-width: 700px) { .fp-form { grid-template-columns: 1fr; } .fp-form label.wide { grid-column: auto; } }
+.fahrplan-mini .card-head button { margin-left: 8px; }
+.seg-group.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 700px) { .seg-group.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fs-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 900px) { .fs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fs-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 10px 12px; border-radius: 12px; background: var(--secondary-background-color, rgba(127,127,127,.08)); margin-bottom: 8px; }
+.fs-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--secondary-text-color); }
+.fs-row label[hidden] { display: none; }
+.fs-row input, .fs-row select, .fs-man-foot select { font: inherit; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--card-background-color, #fff); color: var(--primary-text-color); }
+.fs-row input[type=number] { width: 90px; }
+.fs-days { display: flex; gap: 4px; }
+.fs-days button { border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: transparent; color: var(--secondary-text-color); border-radius: 8px; padding: 6px 7px; font-weight: 700; font-size: 12px; cursor: pointer; min-width: 32px; }
+.fs-days button.sel { background: var(--s21-orange); border-color: var(--s21-orange); color: #fff; }
+.fs-del { margin-left: auto; }
+.fs-man-foot { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin: 6px 0; }
+.fs-man-foot label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--secondary-text-color); }
+.fs-jetzt { font-weight: 600; margin: 8px 0 0; }
+.fp-svg .fp-soll { fill: none; stroke: var(--s21-orange); stroke-width: 2; stroke-dasharray: 6 4; }
+.gw-legend i.fp-s { background: var(--s21-orange); height: 3px; }
+.rt-verdict { font-weight: 700; font-size: 16px; margin: 4px 0 14px; } .rt-verdict.ok { color: #2e7d32; } .rt-verdict.bad { color: #d84336; }
+.rt-scale { position: relative; height: 18px; border-radius: 9px; overflow: visible; background: var(--secondary-background-color, #eee); margin: 30px 0 8px; }
+.rt-zone { position: absolute; top: 0; bottom: 0; } .rt-zone.z1 { left: 0; background: #43a047; border-radius: 9px 0 0 9px; } .rt-zone.z2 { background: #9ccc65; } .rt-zone.z3 { background: #e57373; border-radius: 0 9px 9px 0; }
+.rt-mark { position: absolute; top: -6px; bottom: -6px; width: 3px; background: var(--primary-text-color); transform: translateX(-1px); }
+.rt-mark span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+.rt-leg { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--secondary-text-color); margin-bottom: 12px; }
+.rt-leg i, .gw-legend i.hw-p, .gw-legend i.hw-f, .gw-legend i.hw-e { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.rt-leg i.z1 { background: #43a047; } .rt-leg i.z2 { background: #9ccc65; } .rt-leg i.z3 { background: #e57373; }
+.hw-svg .hw-pt { fill: var(--s21-orange); stroke: #fff; stroke-width: 1.5; } .hw-svg .hw-fit { stroke: #3b82f6; stroke-width: 2.5; }
+.hw-svg .hw-est { fill: none; stroke: #8b93a3; stroke-width: 2; stroke-dasharray: 5 4; } .hw-svg .hw-miner { stroke: #43a047; stroke-dasharray: 3 3; } .hw-svg .hw-miner-t { fill: #43a047; }
+.gw-legend i.hw-p { background: var(--s21-orange); border-radius: 50%; } .gw-legend i.hw-f { background: #3b82f6; height: 3px; } .gw-legend i.hw-e { background: #8b93a3; height: 3px; }
+label.chk { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.demo-bar { position: relative; z-index: 2; background: #6d28d9; color: #fff; padding: 10px 16px; border-radius: 12px; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.demo-bar[hidden] { display: none; }
+.wz-box { width: min(720px, 100%); }
+.wz-steps { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.wz-steps span { padding: 4px 9px; border-radius: 99px; background: var(--secondary-background-color, #eee); color: var(--secondary-text-color); }
+.wz-steps span.cur { background: var(--s21-orange); color: #fff; font-weight: 700; } .wz-steps span.done { color: #2e7d32; }
+.wz-box h2 { margin: 14px 0 6px; }
+.wz-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 12px 0; }
+@media (max-width: 700px) { .wz-fields { grid-template-columns: 1fr; } }
+.wz-f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.wz-f > span:first-child { font-weight: 600; }
+.wz-f input, .wz-row input, .wz-row select { font: inherit; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); min-width: 0; }
+.wz-f small { color: var(--secondary-text-color); }
+.wz-f.need input { border-color: #e2574c; } .wz-f.sug input { border-color: var(--s21-orange); background: rgba(240,138,36,.08); }
+.wz-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; } .wz-row input { flex: 1 1 200px; }
+.wz-big { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.wz-lang { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.wz-lang button { border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: transparent; color: var(--primary-text-color); padding: 6px 12px; border-radius: 10px; cursor: pointer; }
+.wz-lang button.sel { border-color: var(--s21-orange); background: rgba(240,138,36,.12); font-weight: 700; }
+.wz-check { list-style: none; padding: 0; display: grid; gap: 6px; } .wz-check li.ok { color: #2e7d32; } .wz-check li.bad { color: #d84336; font-weight: 600; }
+.wz-ok { list-style: none; padding: 0; color: #2e7d32; font-weight: 600; }
+.wz-nav { justify-content: space-between; }
+.lang-sel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
+.lang-sel select { font: inherit; padding: 6px 8px; border-radius: 8px; }
+.fp-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 700px) { .fp-svg { min-width: 680px; } }
+.fp-svg .fp-b { fill: var(--s21-orange); } .fp-svg .fp-bn { fill: #e2574c; }
+.fp-svg .fp-pv { fill: rgba(255,200,40,.22); stroke: rgba(230,180,20,.8); stroke-width: 1.5; }
+.fp-svg .fp-t { fill: none; stroke: #3b82f6; stroke-width: 2.5; stroke-linejoin: round; }
+.fp-svg .fp-leer { stroke: #3b82f6; stroke-dasharray: 3 4; opacity: .5; }
+.fp-svg .fp-mid { stroke: var(--secondary-text-color); stroke-dasharray: 4 4; opacity: .6; }
+.fp-svg .fp-hit { fill: transparent; }
+.fp-svg line.fp-mv { stroke: #43a047; stroke-width: 1.5; } .fp-svg text.fp-mv { fill: #43a047; }
+.fp-svg line.fp-mk { stroke: #e2574c; stroke-width: 1.5; } .fp-svg text.fp-mk { fill: #e2574c; }
+.gw-legend i.fp-n { background: #e2574c; } .gw-legend i.fp-pv { background: rgba(255,200,40,.6); } .gw-legend i.fp-t { background: #3b82f6; height: 3px; }
+.sh-box { width: min(560px, 100%); }
+.sh-box .card-head { flex-wrap: wrap; }
+.sh-prev img { width: 100%; border-radius: 14px; display: block; background: #111318; aspect-ratio: 4 / 5; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.bdg { border: 1px solid var(--divider-color, #e5e5e5); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; opacity: .65; }
+.bdg.got { opacity: 1; border-color: rgba(240,138,36,.6); background: linear-gradient(135deg, rgba(240,138,36,.12), transparent); }
+.bdg-ic { font-size: 24px; }
+.bdg-t { font-weight: 700; font-size: 14px; }
+.bdg-s { font-size: 12px; color: var(--secondary-text-color); }
+.bdg .bar { height: 6px; border-radius: 3px; background: var(--secondary-background-color, #eee); overflow: hidden; }
+.bdg .bar > div { height: 100%; background: var(--s21-orange); }
+
+/* Gewinn pro Stunde */
+.gw-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 14px; }
+@media (max-width: 900px) { .gw-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.gw-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.gw-stat span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.gw-stat b { font-size: 26px; font-weight: 800; white-space: nowrap; }
+.gw-stat b.pos { color: var(--s21-ok); }
+.gw-stat b.neg { color: var(--s21-alarm); }
+.gw-stat small { font-size: 12px; color: var(--secondary-text-color); }
+.gw-svg { width: 100%; height: auto; display: block; }
+.gw-svg .b-e { fill: var(--s21-orange); }
+.gw-svg .b-g { fill: var(--s21-ok); }
+.gw-svg .b-n { fill: var(--s21-alarm); }
+.gw-svg line.zero { stroke: var(--secondary-text-color); stroke-width: 1; opacity: .6; }
+.gw-svg g:hover rect:not([fill]) { opacity: .8; }
+.gw-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin-top: 6px; }
+.gw-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.gw-legend i.e { background: var(--s21-orange); }
+.gw-legend i.g { background: var(--s21-ok); }
+
+/* Bilanz */
+.card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.card-head h3 { margin: 0; flex: 1; }
+.tabs { display: flex; background: var(--secondary-background-color, #f2f2f2); padding: 3px; border-radius: 10px; }
+.tabs button { border: none; background: transparent; color: var(--secondary-text-color); padding: 6px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+.tabs button.sel { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.gear { border: none; background: transparent; color: var(--secondary-text-color); font-size: 20px; width: 34px; height: 34px; border-radius: 50%; }
+.gear:hover { background: var(--secondary-background-color, #f2f2f2); }
+.bz-form { display: none; background: var(--secondary-background-color, #f6f6f6); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; }
+.bz-form.open { display: block; }
+.bz-form .ed-actions { position: static; background: transparent; padding: 0; }
+.bz-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 18px; }
+.bz-fields label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.bz-fields input { width: 80px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; text-align: right; }
+.bz-hero { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.bz-hero span { color: var(--secondary-text-color); font-size: 13px; }
+.bz-hero b { font-size: 30px; font-weight: 800; }
+.bz-hero small { color: var(--secondary-text-color); }
+.split { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--divider-color, #e5e5e5); }
+.split div { height: 100%; transition: width 1s; }
+.pv { background: var(--s21-yellow); }
+.grid-part { background: #8a8f98; }
+.unk { background: repeating-linear-gradient(45deg, #c9c9c9 0 4px, transparent 4px 8px); }
+.split-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin: 6px 0 12px; }
+.split-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+.rows div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--divider-color, #eee); font-size: 14px; }
+.rows span { color: var(--secondary-text-color); }
+.bz-result { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; padding: 12px 14px; border-radius: 14px; }
+.bz-result.pos { background: rgba(47,183,107,.12); color: var(--s21-ok); }
+.bz-result.neg { background: rgba(229,83,75,.12); color: var(--s21-alarm); }
+.bz-result b { font-size: 24px; }
+
+/* Zeitleiste */
+.events { max-height: 430px; overflow-y: auto; position: relative; }
+.ev { display: grid; grid-template-columns: 82px 30px 1fr; align-items: start; gap: 6px; padding: 7px 0; position: relative; }
+.ev::before { content: ""; position: absolute; left: 96px; top: 0; bottom: 0; width: 2px; background: var(--divider-color, #e5e5e5); }
+.ev:first-child::before { top: 50%; }
+.ev:last-child::before { bottom: 50%; }
+.ev-time { font-size: 12px; color: var(--secondary-text-color); text-align: right; padding-top: 3px; white-space: nowrap; }
+.ev-dot { position: relative; z-index: 1; text-align: center; font-size: 15px; background: var(--card-background-color, #fff); border-radius: 50%; }
+.ev-text { font-size: 14px; display: flex; flex-direction: column; }
+.ev-text small { font-size: 12px; color: var(--secondary-text-color); }
+.ev.lv-alarm .ev-text { color: var(--s21-alarm); font-weight: 700; }
+.ev.lv-warn .ev-text { color: var(--s21-warn); font-weight: 600; }
+
+/* Kühler im Schema */
+#cooler { display: none; }
+svg.kuehler #cooler { display: block; }
+svg.kuehler .tankgrp { display: none; }
+.cooler-box { fill: var(--secondary-background-color, #eef3f8); stroke: #4a90e2; stroke-width: 2.5; }
+.fin { stroke: #4a90e2; stroke-width: 2; opacity: .35; }
+.cfan-ring { fill: var(--card-background-color, #fff); stroke: #4a90e2; stroke-width: 2.5; }
+.cfan-blade { fill: #4a90e2; transform-origin: 0 0; }
+svg.kuehler.flow .cfan-blade { animation: spin .8s linear infinite; }
+.seg-group.two { grid-template-columns: repeat(2, 1fr); }
+.seg-group.two .seg { flex-direction: row; justify-content: center; gap: 8px; font-size: 14px; }
+.seg-group.two .seg.sel[data-betrieb="Kühler"] { color: #4a90e2; }
+
+/* Kalender */
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-nav { border: none; background: var(--secondary-background-color, #f2f2f2); color: var(--primary-text-color); width: 32px; height: 32px; border-radius: 50%; font-size: 18px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-w { font-size: 11px; color: var(--secondary-text-color); text-align: center; padding-bottom: 2px; }
+.cal-d { border: 1px solid var(--divider-color, #eee); background: var(--secondary-background-color, #f6f6f6); color: var(--primary-text-color); border-radius: 10px; aspect-ratio: 1 / .8; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px; position: relative; font-size: 13px; }
+.cal-d small { font-size: 10px; font-weight: 700; }
+.cal-d.future { opacity: .35; }
+.cal-d.today { outline: 2px solid var(--s21-orange); outline-offset: -2px; }
+.cal-d.sel { outline: 2px solid var(--primary-text-color); outline-offset: -2px; }
+.cal-d.cool::after { content: "❄"; position: absolute; top: 1px; right: 3px; font-size: 9px; }
+.cal-legend { font-size: 11px; margin: 6px 0 12px; }
+.day-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; }
+.ghost.small { padding: 5px 12px; font-size: 13px; }
+.bat { background: #2fb7a5; }
+
+/* Prognose */
+.prog-line { font-size: 14px; margin: 4px 0 8px; }
+
+/* Gesundheit */
+.badge { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--secondary-background-color, #eee); }
+.badge.ok { background: rgba(47,183,107,.15); color: var(--s21-ok); }
+.badge.warn { background: rgba(240,160,32,.18); color: var(--s21-warn); }
+.badge.bad { background: rgba(229,83,75,.15); color: var(--s21-alarm); }
+.hi { display: grid; grid-template-columns: 26px 140px 1fr; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--divider-color, #eee); font-size: 14px; }
+.hi-ic { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; background: var(--secondary-background-color, #eee); color: var(--secondary-text-color); }
+.hi.ok .hi-ic { background: var(--s21-ok); color: #fff; }
+.hi.warn .hi-ic { background: var(--s21-warn); color: #fff; }
+.hi.bad .hi-ic { background: var(--s21-alarm); color: #fff; }
+.hi.bad .hi-d { color: var(--s21-alarm); font-weight: 600; }
+.hi.warn .hi-d { color: var(--s21-warn); font-weight: 600; }
+.hi-d { color: var(--secondary-text-color); text-align: right; }
+.hi.na { opacity: .6; }
+@media (max-width: 560px) { .hi { grid-template-columns: 26px 1fr; } .hi-d { grid-column: 2; text-align: left; } }
+.wartung { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.wartung-head { display: flex; justify-content: space-between; width: 100%; font-size: 14px; gap: 10px; flex-wrap: wrap; }
+.wartung .bar { width: 100%; }
+.wartung .bar div { background: var(--s21-ok); }
+.wartung .bar div.warn { background: var(--s21-warn); }
+.wartung .bar div.bad { background: var(--s21-alarm); }
+
+/* Einstellungen */
+.h3-gap { margin-top: 26px; }
+.bz-sec { grid-column: 1 / -1; font-size: 12px; font-weight: 700; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; margin-top: 6px; }
+.ed-actions.static { position: static; }
+
+/* Reiter */
+.nav { position: sticky; top: 56px; z-index: 2; display: flex; gap: 4px; padding: 8px 20px; overflow-x: auto; background: var(--primary-background-color); border-bottom: 1px solid var(--divider-color, #e5e5e5); scrollbar-width: none; }
+.nav::-webkit-scrollbar { display: none; }
+.nav button { flex: none; border: none; background: transparent; color: var(--secondary-text-color); padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+.nav button.sel { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 6px rgba(0,0,0,.12); }
+.view { display: none; flex-direction: column; gap: 18px; }
+.view.active { display: flex; }
+.page-head { margin: 0; }
+.small { font-size: 12px; }
+.lbl.small { font-size: 12px; }
+
+/* Anlage */
+.anlage-svg .box { transition: all .4s; }
+.dev.active .box { stroke: var(--s21-orange); filter: url(#glow); }
+#a-kamin.active .box { stroke: #e5534b; }
+.pipe.thin { stroke-width: 6; stroke: var(--divider-color, #ccc); }
+.circ .flowline { opacity: 0; }
+.circ.on .flowline { opacity: 1; animation: flow 1s linear infinite; }
+.circ.dim { opacity: .25; }
+.rib { fill: var(--divider-color, #ddd); }
+.valve { fill: var(--secondary-text-color); }
+.valve-c { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 2; }
+.src-grid { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .src-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.src { background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, rgba(0,0,0,.06)); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.src.on { border-color: var(--s21-orange); box-shadow: 0 0 0 1px var(--s21-orange) inset; }
+.src-h { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; display: flex; gap: 6px; }
+.src b { font-size: 22px; }
+.src small { font-size: 12px; color: var(--secondary-text-color); }
+.pr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 70px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--divider-color, #eee); font-size: 14px; }
+.pr span { display: flex; flex-direction: column; }
+.pr small { font-size: 11px; color: var(--secondary-text-color); }
+.pr b { text-align: right; }
+.pr-bar { height: 10px; background: var(--divider-color, #eee); border-radius: 5px; overflow: hidden; }
+.pr-bar div { height: 100%; background: var(--s21-orange); border-radius: 5px; }
+.pr-bar div.neg { background: var(--s21-ok); }
+
+.anlage-svg.no-kamin .kamin-part { display: none; }
+.anlage-svg.no-oel .oel-part { display: none; }
+.anlage-svg:not(.no-oel) .noel-part { display: none; }
+g.spin > .impeller { animation: spin .9s linear infinite; }
+g.spin > .pump-body { stroke: #4a90e2; }
+.sel-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sel-row button { border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--secondary-text-color); padding: 7px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; text-decoration: line-through; opacity: .7; }
+.sel-row button.on { border-color: var(--s21-orange); color: var(--primary-text-color); text-decoration: none; opacity: 1; box-shadow: 0 0 0 1px var(--s21-orange) inset; }
+
+/* Hand / Automatik */
+.hand { display: none; flex-direction: column; gap: 10px; background: var(--secondary-background-color, #f5f5f5); border-radius: 14px; padding: 12px; }
+.hand.show { display: flex; }
+.hand-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big { border: none; border-radius: 12px; padding: 14px 10px; font-size: 16px; font-weight: 700; color: #fff; }
+.big.go { background: var(--s21-ok); }
+.big.halt { background: var(--s21-alarm); }
+.phase { text-align: center; font-size: 14px; color: var(--secondary-text-color); min-height: 18px; }
+.vorheiz { text-align: center; font-size: 13px; font-weight: 600; color: #4a90e2; }
+.vorheiz:empty { display: none; }
+svg.no-ww .ww-part { display: none; }
+#ww-grp.active .ww-tank { filter: url(#glow); stroke: var(--s21-orange); stroke-width: 3; }
+.heat { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .heat { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .heat { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.heat-stat small.hint { color: #e5534b; font-weight: 700; }
+
+/* Mining */
+.scatter .dot { fill: var(--s21-orange); opacity: .35; }
+.scatter .medline { fill: none; stroke: var(--primary-text-color); stroke-width: 2; }
+.scatter .best { fill: none; stroke: var(--s21-ok); stroke-width: 3; }
+.table-wrap { overflow-x: auto; }
+.btable { width: 100%; border-collapse: collapse; font-size: 14px; }
+.btable th { text-align: right; font-size: 12px; color: var(--secondary-text-color); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--divider-color, #eee); }
+.btable th:first-child, .btable td:first-child { text-align: left; color: var(--secondary-text-color); }
+.btable td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--divider-color, #eee); white-space: nowrap; }
+.btable td.pos { color: var(--s21-ok); font-weight: 700; }
+.btable td.neg { color: var(--s21-alarm); font-weight: 700; }
+.fans { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 14px; }
+.fan-c { display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--secondary-background-color, #f5f5f5); border-radius: 14px; padding: 10px; font-size: 13px; }
+.fan-ic { width: 40px; height: 40px; }
+.fan-ic.spin .fan-blade { animation: spin 1s linear infinite; }
+
+/* Auswertung */
+.am-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.am-top div { display: flex; flex-direction: column; gap: 4px; }
+.am-top span { font-size: 12px; color: var(--secondary-text-color); text-transform: uppercase; letter-spacing: .5px; }
+.am-top b { font-size: 26px; font-weight: 800; }
+.am-top b.pos { color: var(--s21-ok); }
+.am-top b.neg { color: var(--s21-alarm); }
+@media (max-width: 560px) { .am-top { grid-template-columns: 1fr; } }
+.am-bar { height: 16px; border-radius: 8px; background: var(--divider-color, #e5e5e5); overflow: hidden; margin-bottom: 12px; }
+.am-bar div { height: 100%; background: linear-gradient(90deg, var(--s21-orange), var(--s21-ok)); border-radius: 8px; transition: width 1s; }
+.b-pv { fill: var(--s21-yellow); }
+.b-grid { fill: #8a8f98; }
+.b-unk { fill: #c9c9c9; }
+.b-cool { fill: #4a90e2; opacity: .6; }
+.cool-i { background: #4a90e2; opacity: .6; }
+.axis.pos { fill: var(--s21-ok); font-weight: 700; }
+.axis.neg { fill: var(--s21-alarm); font-weight: 700; }
+.report-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.report-row select, .bz-fields select { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
+
+/* Einstellungen */
+.bz-fields label.chk { justify-content: flex-start; gap: 10px; cursor: pointer; }
+.bz-fields label.chk input { width: 18px; height: 18px; accent-color: var(--s21-orange); }
+.bz-fields label.wide { grid-column: 1 / -1; }
+.bz-fields input[type=date] { width: 150px; text-align: left; }
+.bz-fields select { min-width: 220px; }
+
+/* Wandansicht */
+.kiosk { display: none; position: fixed; inset: 0; z-index: 10; background: radial-gradient(circle at 30% 20%, #2a1d14, #0d0f13 70%); color: #fff; padding: 3vh 4vw; flex-direction: column; cursor: pointer; }
+.kiosk.open { display: flex; }
+.kiosk.alarm { background: radial-gradient(circle at 30% 20%, #5a1414, #1a0606 70%); }
+.k-top { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; }
+.k-clock { font-size: 8vh; font-weight: 300; }
+.k-status { font-size: 2.6vh; opacity: .8; text-align: right; }
+.k-main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6vw; }
+.k-tank { height: 62vh; }
+.k-tank .k-t { font-size: 20px; fill: #fff; font-weight: 600; }
+.k-tank .k-fill { font-size: 46px; fill: #fff; font-weight: 800; }
+.k-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4vh 4vw; }
+.k-stats span { display: block; font-size: 2.2vh; opacity: .7; text-transform: uppercase; letter-spacing: 1px; }
+.k-stats b { font-size: 7vh; font-weight: 800; }
+.k-hint { text-align: center; opacity: .4; font-size: 1.8vh; }
+@media (orientation: portrait) { .k-main { flex-direction: column; } .k-tank { height: 38vh; } .k-stats b { font-size: 5vh; } }
+
+/* Sensoren zuordnen */
+.edit-btn { border: none; background: rgba(255,255,255,.18); color: #fff; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; }
+.edit-btn:hover { background: rgba(255,255,255,.3); }
+.erow { display: grid; grid-template-columns: 230px minmax(0, 1fr) 170px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--divider-color, #eee); }
+.erow label { font-size: 14px; display: flex; flex-direction: column; }
+.erow label small { font-size: 11px; color: var(--secondary-text-color); }
+.erow input { width: 100%; font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc); background: var(--secondary-background-color, #f6f6f6); color: var(--primary-text-color); }
+.erow input:focus { outline: 2px solid var(--s21-orange); outline-offset: 0; }
+.erow input.bad { border-color: var(--s21-alarm); }
+.eval { font-size: 13px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eval.ok { color: var(--s21-ok); }
+.eval.warn { color: var(--s21-warn); font-weight: 600; }
+.eval.bad { color: var(--s21-alarm); font-weight: 600; }
+.eval.none { color: var(--secondary-text-color); }
+@media (max-width: 700px) { .erow { grid-template-columns: 1fr; gap: 4px; } .eval { text-align: left; } }
+.ed-actions { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--card-background-color, #fff); padding: 10px 0; }
+.primary { border: none; background: var(--s21-orange); color: #fff; padding: 9px 20px; border-radius: 10px; font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+.ed-msg { font-size: 13px; }
+.ed-msg.ok { color: var(--s21-ok); } .ed-msg.warn { color: var(--s21-warn); } .ed-msg.bad { color: var(--s21-alarm); }
+summary { cursor: pointer; font-weight: 600; }
+summary.bad > span:first-child { color: var(--s21-alarm); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
+td { padding: 5px 8px; border-bottom: 1px solid var(--divider-color, #eee); }
+td:first-child { width: 160px; color: var(--secondary-text-color); }
+tr.bad td:last-child { color: var(--s21-alarm); font-weight: 600; }
+tr.warn td:last-child { color: var(--s21-warn); font-weight: 600; }
+tr.none td { opacity: .5; }
+h4 { margin: 12px 0 4px; }
+code { font-size: 12px; }
+.foot { text-align: center; font-size: 12px; color: var(--secondary-text-color); padding-bottom: 10px; }
+`;
+
+if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

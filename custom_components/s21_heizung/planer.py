@@ -121,14 +121,22 @@ def boerse(
     festpreis: float,
     maxw: float,
     aus: float,
+    minw: float = 1000.0,
+    schritt: float = 500.0,
 ) -> tuple[dict[datetime, dict[str, Any]], dict[str, Any]]:
-    """Günstigste Stunden so wählen, dass der Puffer oben nie unter das Soll fällt (gierig, Stunde für Stunde)."""
+    """Netzstrom so billig wie möglich einplanen, ohne dass Puffer oben unter das Soll fällt.
+
+    Vorgehen: Erst läuft alles nur mit PV (und in sehr günstigen Stunden voll). Dann wird für jede Unterschreitung
+    die billigste Stunde davor gesucht – auch Stunden lange vorher, z. B. eine billige Nacht für den nächsten Tag –
+    und dort Leistung in kleinen Schritten zugegeben (zuerst minw, dann je `schritt` W bis maxw). Kleinere Leistung
+    über mehr Stunden ist effizienter (J/TH) und überheizt den Puffer weniger.
+    """
     billig_ct = float(cfg.get("dyn_billig_ct") or 0)
     plan: dict[datetime, dict[str, Any]] = {}
     for h in stunden:
         p = preis(h)
         if p is not None and (p <= 0 or (billig_ct > 0 and p * 100 < billig_ct)):
-            plan[h] = {"art": "netz", "watt": maxw, "grund": f"Fahrplan Börse: sehr günstig ({p * 100:.0f} ct)"}
+            plan[h] = {"art": "netz", "watt": maxw, "grund": f"Fahrplan Börse: sehr günstig ({p * 100:.0f} ct)", "fest": True}
         else:
             plan[h] = {"art": "pv", "grund": "Fahrplan Börse: PV-Überschuss"}
 
@@ -136,7 +144,7 @@ def boerse(
         return plan.get(stunde(t))
 
     r = sim(pf)
-    for _ in range(len(stunden)):
+    for _ in range(400):
         st = r.get("stunden") or []
         gefunden = False
         for k, x in enumerate(st):
@@ -146,13 +154,17 @@ def boerse(
             kand = []
             for j in range(k + 1):
                 h = stunde(datetime.fromisoformat(st[j]["t"]))
-                if plan.get(h, {}).get("art") == "pv" and st[j]["unten"] < aus - 2:
-                    p = preis(h)
-                    kand.append(((p if p is not None else festpreis), -j, h))
+                e = plan.get(h, {})
+                w = float(e.get("watt") or 0) if e.get("art") == "netz" else 0.0
+                if e.get("fest") or w >= maxw or st[j]["unten"] >= aus - 2:
+                    continue
+                p = preis(h)
+                kand.append(((p if p is not None else festpreis), w, -j, h))
             if not kand:
                 continue
-            p, _, h = min(kand)
-            plan[h] = {"art": "netz", "watt": maxw, "grund": f"Fahrplan Börse: günstige Stunde ({p * 100:.0f} ct)"}
+            p, w, _, h = min(kand)
+            neu = min(maxw, max(minw, w + schritt) if w else minw)
+            plan[h] = {"art": "netz", "watt": neu, "grund": f"Fahrplan Börse: günstige Stunde ({p * 100:.0f} ct)"}
             gefunden = True
             break
         if not gefunden:

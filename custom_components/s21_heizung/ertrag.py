@@ -96,3 +96,39 @@ class Netzwerk:
                 self._next = time.monotonic() + REFRESH_S
         except Exception as err:  # noqa: BLE001
             _LOGGER.info("Antminer Heizung: Bitcoin-Daten nicht erreichbar (%s)", err)
+
+
+def rentabel(
+    netz: dict[str, float] | None,
+    kurs: float | None,
+    pool_gebuehr: float,
+    jth: float,
+    waerme_eur_kwh: float,
+    waerme_anteil: float,
+) -> dict[str, Any]:
+    """Ab welchem Strompreis lohnt sich Mining mit Netzstrom?
+
+    - mining_ct: Bitcoin-Ertrag je kWh Strom (bei jth J/TH)
+    - waerme_ct: Wert der Wärme je kWh Strom (ersetzt Öl bzw. Holz)
+    - grenze_ct: mit Wärmebedarf (Ertrag + Wärme) – solange der Strompreis darunter liegt, ist Netzstrom günstiger als Öl/Holz
+    - grenze_kuehler_ct: ohne Wärmebedarf (nur Ertrag)
+    """
+    eur = kurs if kurs and kurs > 0 else (netz or {}).get("eur")
+    diff = (netz or {}).get("diff")
+    reward = (netz or {}).get("reward") or BLOCK_REWARD_FALLBACK
+    if not (eur and diff and diff > 0 and jth > 0):
+        return {}
+    ths_je_kw = 1000.0 / jth
+    btc_kwh = ths_je_kw * 1e12 * 3600 / (diff * 2**32) * reward * (1 - pool_gebuehr / 100)
+    mining = btc_kwh * eur
+    waerme = waerme_eur_kwh * waerme_anteil
+    hashprice = ths_je_kw and (btc_kwh * eur * 24 / ths_je_kw)  # € je TH/s und Tag
+    return {
+        "jth": round(jth, 2),
+        "mining_ct": round(mining * 100, 2),
+        "waerme_ct": round(waerme * 100, 2),
+        "grenze_ct": round((mining + waerme) * 100, 2),
+        "grenze_kuehler_ct": round(mining * 100, 2),
+        "hashprice_eur": round(hashprice, 4),
+        "sats_kwh": round(btc_kwh * 1e8, 1),
+    }
