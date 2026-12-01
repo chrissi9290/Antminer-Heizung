@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.9.0"
+VERSION = "2.10.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -187,8 +187,16 @@ SETTINGS: dict[str, Any] = {
     "solar_tipp_w": 1500.0,  # ab so viel Einspeisung
     # 2.6: Energiemanager (Rangfolge für den Überschuss, Wallbox, Heizstab …)
     "em_aktiv": 0.0,
-    "em": {"liste": [], "rang": ["speicher", "miner"]},
-    "speicher_max_w": 5000.0,  # größte Ladeleistung aller Speicher zusammen
+    "em": {"liste": [], "rang": ["speicher", "miner", "kleinminer"]},
+    "speicher_max_w": 5000.0,
+    # 2.10: kleine Miner (Lotto/Solo) und Handbetrieb
+    "km": {"liste": []},
+    "km_rang": 0.0,  # 0 = nach dem großen Miner (nur Rest), 1 = vor dem großen Miner
+    "km_start_s": 120.0,
+    "km_stopp_s": 300.0,
+    "km_reserve_w": 30.0,
+    "km_max_temp": 75.0,
+    "hand_zurueck_h": 0.0,  # Handbetrieb nach … Stunden automatisch beenden (0 = nie)  # größte Ladeleistung aller Speicher zusammen
     # 2.7: eigene PV-Prognose
     "prog_quelle": "eigen",  # eigen = Integration rechnet selbst, extern = Sensoren (Forecast.Solar, Solcast …)
     "prog_modell": "openmeteo",  # openmeteo (Einstrahlung von Open-Meteo) oder wetter (Wetter-Entität + Sonnenmodell)

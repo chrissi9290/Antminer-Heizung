@@ -9,6 +9,11 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.10
+- **Handbetrieb-Seite (🖐️):** Die Anlage als Bild mit allen Pumpen und Ventilen. Über jedem Gerät steht **Auto/Hand** – in Hand schaltest du es selbst ein und aus, das Dreiwegeventil stellst du auf Puffer oder Kessel. Auch der Miner lässt sich dort auf Hand stellen, starten, stoppen und in der Leistung einstellen. Die Regelung lässt Geräte in Hand in Ruhe; die Sicherheit bleibt aktiv (Notaus schaltet Pumpen an und Miner aus, die Warmwasser-Grenze schließt das Ladeventil). Optional endet der Handbetrieb nach einer einstellbaren Zeit von selbst.
+- **Kleine Miner (Lotto/Solo):** Bis zu 30 Bitaxe, NerdQAxe, NerdMiner & Co. unter ⛏️ Mining. Je Miner ein Schalter (z. B. Steckdose) und optional die IP-Adresse (AxeOS: Leistung, Hashrate, Temperatur, beste Difficulty). Modus je Miner: ☀️ Sonne (nur Überschuss, wahlweise vor oder nach dem großen Miner bzw. an ihrem Platz im Energiemanager), 🔁 Immer, ⏹ Aus, 👁 Frei (nur anzeigen). Pause bei zu hoher Temperatur, Block-Chance und Push, falls wirklich ein Block gefunden wird.
+- Einstellungen: „Große & kleine Miner“ statt „Miner“.
+
 ### Neu in 2.9
 - **Bis zu 5 Solaranlagen mit je 2 Dachrichtungen:** Unter ⚙ Einstellungen › Solar & Prognose die Anzahl der Solaranlagen (Wechselrichter) wählen, dann je Anlage „Eine Richtung“ oder „Zwei Richtungen“ – jede Richtung mit Leistung, Ausrichtung und Neigung, dazu die Leistungsgrenze des Wechselrichters. Die Felder erscheinen sofort beim Umstellen.
 - Behoben: Ausrichtung Ost/Südost/Nordost ließ sich nicht speichern. Bisherige Dachflächen werden automatisch in Solaranlagen übernommen; PV-Erzeugung als Sensor für Solaranlage 1–5.

@@ -22,7 +22,7 @@ TYPEN = ("schalter", "regelbar", "wallbox")
 MODI = ("aus", "sonne", "sonne_min", "sofort", "ziel", "an")
 VOLT = 230.0
 HYST_W = 150.0
-FESTE = ("speicher", "miner")
+FESTE = ("speicher", "miner", "kleinminer")
 
 
 def _id(s: Any) -> str:
@@ -245,6 +245,15 @@ class Energiemanager:
                 summe_ist += mw
                 will = bool(getattr(c, "miner_will", True))
                 eintraege.append({"id": "miner", "fest": 0.0, "min": float(c.nv("min_watt") or 800) if will else 0.0, "max": float(c.nv("max_watt") or 3500) if will else 0.0, "laeuft": mw > 200})
+            elif rid == "kleinminer":
+                km = getattr(c, "km", None)
+                if km is None:
+                    continue
+                lo, hi, ist, laeuft = km.em_wunsch()
+                if hi <= 0:
+                    continue
+                summe_ist += ist
+                eintraege.append({"id": "kleinminer", "fest": 0.0, "min": lo, "max": hi, "laeuft": laeuft})
             elif rid in liste:
                 e = liste[rid]
                 z = self.zustand.setdefault(rid, {})

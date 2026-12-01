@@ -81,7 +81,7 @@ export const ENERGIE_CSS = `
 
 const MODI_TXT = { aus: "Aus", sonne: "Nur Sonne", sonne_min: "Sonne + Minimum", sofort: "Sofort", ziel: "Ziel", an: "Immer an" };
 const MODI_TYP = { wallbox: ["aus", "sonne", "sonne_min", "sofort", "ziel"], regelbar: ["aus", "sonne", "an"], schalter: ["aus", "sonne", "an"] };
-const ICON = { wallbox: "🚗", regelbar: "♨️", schalter: "🔌", speicher: "🔋", miner: "⛏️" };
+const ICON = { wallbox: "🚗", regelbar: "♨️", schalter: "🔌", speicher: "🔋", miner: "⛏️", kleinminer: "🎰" };
 
 export function installEnergie(cls, h) {
   const { fmt, escapeHtml } = h;
@@ -92,7 +92,7 @@ export function installEnergie(cls, h) {
   P._emCfg = function () {
     const em = (this._settings || {}).em;
     const c = em && typeof em === "object" ? em : {};
-    return { liste: Array.isArray(c.liste) ? c.liste.map((x) => ({ ...x })) : [], rang: Array.isArray(c.rang) ? [...c.rang] : ["speicher", "miner"] };
+    return { liste: Array.isArray(c.liste) ? c.liste.map((x) => ({ ...x })) : [], rang: Array.isArray(c.rang) ? [...c.rang] : ["speicher", "miner", "kleinminer"] };
   };
 
   P._emSave = async function (cfg) {
@@ -199,7 +199,7 @@ export function installEnergie(cls, h) {
     const hatAkku = this._akkuList().length > 0;
     const j = this._solarJetzt();
     const zeilen = cfg.rang
-      .filter((id) => id !== "speicher" || hatAkku)
+      .filter((id) => (id !== "speicher" || hatAkku) && (id !== "kleinminer" || ((((this.st("status") || {}).attributes || {}).kleinminer || {}).anzahl || 0) > 0))
       .map((id, idx, arr) => {
         let icon = ICON[id] || "🔌";
         let name = "";
@@ -212,6 +212,11 @@ export function installEnergie(cls, h) {
           name = this._akkuList().length > 1 ? `Hausspeicher (${this._akkuList().length})` : "Hausspeicher";
           info = `${Number.isFinite(j.soc) ? fmt(j.soc) + " %" : ""}${Number.isFinite(j.akku) ? ` · ${j.akku > 30 ? "lädt " + kw(j.akku) : j.akku < -30 ? "entlädt " + kw(-j.akku) : "Ruhe"}` : ""} · lädt selbst, wird nicht gesteuert`;
           rechts = aktiv && sa.speicher_w != null ? `<b>${kw(sa.speicher_w)}</b>reserviert` : "";
+        } else if (id === "kleinminer") {
+          const k = ((this.st("status") || {}).attributes || {}).kleinminer || {};
+          name = `Kleine Miner (${fmt(k.anzahl || 0)})`;
+          info = `${fmt(k.laufen || 0)} laufen · ${kw(k.w || 0)} · nur die im Modus „Sonne“`;
+          rechts = aktiv && Number.isFinite(k.budget) ? `<b>${kw(k.budget)}</b>Zuteilung` : "";
         } else if (id === "miner") {
           name = this._minerN() > 1 ? `${this._minerN()} Miner` : "Miner";
           info = `${kw(j.miner)} · Regelung wie eingestellt (Heizung/Überschuss)`;
@@ -327,7 +332,7 @@ export function installEnergie(cls, h) {
       const basis = e.name.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 16) || "v";
       let id = basis;
       let n = 2;
-      while (cfg.liste.some((x) => x.id === id) || ["speicher", "miner"].includes(id)) id = `${basis}_${n++}`;
+      while (cfg.liste.some((x) => x.id === id) || ["speicher", "miner", "kleinminer"].includes(id)) id = `${basis}_${n++}`;
       cfg.liste.push({ ...e, id });
       cfg.rang.push(id);
     }

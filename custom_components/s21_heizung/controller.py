@@ -311,6 +311,12 @@ class Controller:
         from .energiemanager import Energiemanager
 
         self.em = Energiemanager(self)
+        from .hand import Handbetrieb
+
+        self.handb = Handbetrieb(self)
+        from .kleinminer import Kleinminer
+
+        self.km = Kleinminer(self)
         self.miner_will = True
         self.netzladen: dict[str, Any] = {}
         self._netzladen_an: bool | None = None
@@ -571,6 +577,8 @@ class Controller:
             await self.netz_guard()
             await self.p14a_guard()
             await self.em.tick()
+            await self.handb.tick()
+            await self.km.tick()
             await self.netzladen_tick()
             self.pvcheck_tick()
             await self.prognose_tick()
@@ -617,7 +625,12 @@ class Controller:
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Antminer Heizung: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
 
-    async def switch(self, role: str, on: bool) -> None:
+    async def switch(self, role: str, on: bool, zwang: bool = False) -> None:
+        """Rolle schalten. Geräte im Handbetrieb nur, wenn die Sicherheit es verlangt (zwang)."""
+        if self.handb.aktiv(role):
+            if not zwang:
+                return
+            self.handb.zwang(role, on)
         eid = self.ent(role)
         if eid:
             await self.call(eid.split(".")[0], "turn_on" if on else "turn_off", eid)
@@ -731,6 +744,9 @@ class Controller:
             return "Wasser zu heiß – Start gesperrt"
         if self.luft() and self._luft_heiss() is not None:
             return "Miner zu heiß – Start gesperrt"
+        mp = self.main_pump()
+        if mp and self.handb.aktiv(mp) and self.s(mp) != "on":
+            return "Die Kühlerpumpe steht auf Hand und ist aus – erst die Pumpe einschalten."
         self.notaus = None
         watt = int(watt or self.hand_watt())
         self.status = f"Hand: Start mit {watt} W ({dt_util.now().strftime('%H:%M')})"
@@ -752,6 +768,17 @@ class Controller:
         if self.mode() == "Hand" and self.phase == "laeuft":
             await self.set_power(self.hand_watt())
             self.publish()
+
+    async def hand_beendet(self, rolle: str) -> None:
+        """Gerät zurück auf Automatik: gleich in den Zustand bringen, den die Regelung will."""
+        if rolle in self.pumps() and self.running():
+            await self.switch(rolle, True)
+        elif rolle in self.other_pumps() or (rolle in ("kuehlpumpe", "pumpe2", "pumpe_kuehler") and self.phase == "aus" and not self.running()):
+            if not (rolle == "pumpe2" and not self.cfg("pumpe2_aus")):
+                await self.switch(rolle, False)
+        elif rolle == "ww_ventil" and self.ent("ww_ventil"):
+            await self.switch("ww_ventil", self.ww)
+        self.publish()
 
     # ---------------------------------------------------------------- Profile
     def profil(self) -> str:
@@ -826,7 +853,7 @@ class Controller:
         first = self.notaus != reason or self.phase != "notaus"
         await self.all_miners_off()
         for p in self.pumps():
-            await self.switch(p, True)
+            await self.switch(p, True, zwang=True)
         self.phase = "notaus"
         self.ziel = 0
         if first:
@@ -886,7 +913,7 @@ class Controller:
         wwt = self.f("ww_temp")
         if wwt is not None and wwt >= float(self.cfg("ww_max") or 65) and self.s("ww_ventil") == "on":
             self.ww = False
-            await self.switch("ww_ventil", False)
+            await self.switch("ww_ventil", False, zwang=True)
         # Notaus aufheben (Automatik) wenn Ursache weg und 10 min vergangen
         if self.notaus and self.phase == "notaus" and now - self.notaus_at > 600:
             ok = all(x is not None and x < wmax - 3 for x in w) and pump == "on"
@@ -1037,6 +1064,14 @@ class Controller:
         self.ww = d["ww"]
         self.grund = d["grund"]
         self.status = f"{d['watt']} W – {d['grund']} ({dt_util.now().strftime('%H:%M')})"
+        mp = self.main_pump()
+        if d["watt"] > 0 and mp and self.handb.aktiv(mp) and self.s(mp) != "on":
+            name = "Notkühler-Pumpe" if mp == "pumpe_kuehler" else "Kühlerpumpe"
+            self.grund = f"Handbetrieb: {name} aus – Miner bleibt aus"
+            self.status = f"{self.grund} ({dt_util.now().strftime('%H:%M')})"
+            if self.running():
+                self.run(self.sequence_stop())
+            return
         if d["watt"] > 0:
             if self.ueberschuss() and not self.running():
                 pause = float(self.cfg("ueb_pause_min") or 0) * 60 - (time.monotonic() - self._gestoppt_at)
@@ -1761,10 +1796,14 @@ class Controller:
         from .prognose import Prognose
 
         self.prognose = Prognose(data.get("prognose"))
+        from .hand import Handbetrieb
+
+        self.handb = Handbetrieb(self, data.get("hand"))
+        self.km.laden(data.get("km"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten()}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1830,4 +1869,6 @@ class Controller:
             "haus": {"heute_kwh": self.haus.kwh_tag(self.aussen()), "heizgrenze": (self.haus.modell or {}).get("heizgrenze"), "tage": len(self.haus.punkte)},
             "fahrplan_vorgabe": (self.plan_um(dt_util.now()) or {}).get("grund", ""),
             "lotto": self.lotto.status() if self.lotto else {},
+            "hand": self.handb.status(),
+            "kleinminer": self.km.anzeige(),
         }

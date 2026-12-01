@@ -178,6 +178,10 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .energiemanager import em_pruefen
 
             out[key] = em_pruefen(val)
+        elif key == "km":
+            from .kleinminer import km_pruefen
+
+            out[key] = km_pruefen(val)
         elif key in SETTINGS_TEXT:
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
@@ -675,6 +679,80 @@ async def ws_lotto(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     connection.send_result(msg["id"], {"ok": True})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/hand",
+        vol.Optional("rolle", default=""): str,
+        vol.Required("aktion"): vol.In(["auto", "hand", "an", "aus", "puffer", "kessel", "alle_auto"]),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Handbetrieb: Gerät auf Auto/Hand stellen oder von Hand schalten."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    err = await ctrl.handb.setzen(msg.get("rolle") or "", msg["aktion"])
+    ctrl.publish()
+    if err:
+        connection.send_error(msg["id"], "refused", err)
+        return
+    connection.send_result(msg["id"], {"hand": ctrl.handb.status()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/kleinminer",
+        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste"]),
+        vol.Optional("id", default=""): str,
+        vol.Optional("modus", default=""): str,
+        vol.Optional("liste"): list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Kleine Miner: Modus setzen, alle umstellen, Bitaxe neu starten, Liste speichern."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    entry = _entry(hass)
+    if ctrl is None or entry is None:
+        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        return
+    from .kleinminer import km_pruefen
+
+    aktion = msg["aktion"]
+    cfg = _settings(entry)
+    km = km_pruefen(cfg.get("km") or {})
+    err = None
+    if aktion == "liste":
+        try:
+            km = km_pruefen({"liste": msg.get("liste") or []})
+        except vol.Invalid as e:
+            connection.send_error(msg["id"], "invalid", str(e))
+            return
+    elif aktion in ("modus", "alle"):
+        if msg["modus"] not in ("aus", "sonne", "immer"):
+            connection.send_error(msg["id"], "invalid", "Modus aus, sonne oder immer")
+            return
+        for m in km["liste"]:
+            if aktion == "alle" or m["id"] == msg["id"]:
+                m["modus"] = msg["modus"]
+    elif aktion == "neustart":
+        err = await ctrl.km.neustart(msg["id"])
+    if aktion != "neustart":
+        stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+        hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "km": km}})
+        ctrl.km.sofort()
+        await ctrl.km.tick()
+    ctrl.publish()
+    if err:
+        connection.send_error(msg["id"], "failed", err)
+        return
+    connection.send_result(msg["id"], {"km": km, "settings": _settings(entry)})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/braiins_info"})
 @callback
 def ws_braiins_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -957,7 +1035,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

@@ -2,13 +2,19 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.9.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.9.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.10.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.10.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=2.10.0";
 
-const PANEL_VERSION = "2.9.0";
+const PANEL_VERSION = "2.10.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["2.10.0", [
+    ["<b>Handbetrieb-Seite:</b> die ganze Anlage als Bild, über jeder Pumpe und jedem Ventil Auto/Hand – in Hand schaltest du Ein/Aus bzw. stellst das Dreiwegeventil auf Puffer oder Kessel. Den Miner startest und stoppst du dort ebenfalls. Notaus und Warmwasser-Grenze greifen weiterhin.", "<b>Manual page:</b> the whole system as a diagram, with Auto/Manual above every pump and valve – in manual you switch on/off or set the 3-way valve to buffer or boiler. You can also start and stop the miner there. Emergency stop and hot-water limit stay active."],
+    ["<b>Kleine Miner (Lotto/Solo):</b> bis zu 30 Bitaxe, NerdQAxe, NerdMiner & Co. – je Miner Sonne (nur Überschuss), Immer, Aus oder Frei. Mit IP-Adresse kommen Leistung, Hashrate, Temperatur und beste Difficulty direkt vom Miner (AxeOS), dazu die Block-Chance. Temperaturschutz und eigener Platz im Energiemanager.", "<b>Small miners (lottery/solo):</b> up to 30 Bitaxe, NerdQAxe, NerdMiner & co. – per miner Solar (surplus only), Always, Off or Free. With an IP address, power, hashrate, temperature and best difficulty come straight from the miner (AxeOS), plus the block chance. Temperature protection and its own place in the energy manager."],
+    ["Einstellungen › Miner aufgeteilt in große und kleine Miner.", "Settings › miners split into large and small miners."],
+  ]],
   ["2.9.0", [
     ["<b>Bis zu 5 Solaranlagen</b> wählbar, jede mit einer oder zwei Dachrichtungen (z. B. Ost/West) – Leistung, Ausrichtung und Neigung je Richtung, dazu eine Leistungsgrenze je Wechselrichter. Die Felder erscheinen sofort beim Umstellen.", "<b>Up to 5 PV systems</b>, each with one or two roof orientations (e.g. east/west) – capacity, azimuth and tilt per orientation, plus a power limit per inverter. The fields appear immediately when switching."],
     ["Ausrichtung Ost/Südost/Nordost ließ sich nicht speichern („darf nicht negativ sein“) – behoben. Bisherige Dachflächen werden automatisch übernommen; PV-Erzeugung jetzt für Solaranlage 1–5.", "East/south-east/north-east orientation could not be saved (“must not be negative”) – fixed. Existing roof areas are migrated automatically; PV production now for system 1–5."],
@@ -62,6 +68,12 @@ const SETTINGS_DEFAULT = {
   a3_richtungen: 1, a3_kwp1: 5, a3_neigung1: 30, a3_ausrichtung1: 0, a3_kwp2: 5, a3_neigung2: 30, a3_ausrichtung2: 90, a3_wr_max_kw: 0,
   a4_richtungen: 1, a4_kwp1: 5, a4_neigung1: 30, a4_ausrichtung1: 0, a4_kwp2: 5, a4_neigung2: 30, a4_ausrichtung2: 90, a4_wr_max_kw: 0,
   a5_richtungen: 1, a5_kwp1: 5, a5_neigung1: 30, a5_ausrichtung1: 0, a5_kwp2: 5, a5_neigung2: 30, a5_ausrichtung2: 90, a5_wr_max_kw: 0,
+  km_rang: 0,
+  km_reserve_w: 30,
+  km_start_s: 120,
+  km_stopp_s: 300,
+  km_max_temp: 75,
+  hand_zurueck_h: 0,
   prog_modell: "openmeteo",
   pv_neigung: 30,
   pv_ausrichtung: 0,
@@ -283,8 +295,8 @@ const HASSMINER = {
 const BZ_KATEGORIEN = [
   ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
   ["strom", "⚡ Strom & Speicher", ["Preise", "Netzbezug", "Hausspeicher", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
-  ["heizung", "🔥 Heizung", ["Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
-  ["miner", "⛏️ Miner", ["Miner", "Miner-Labor", "Leise-Modus", "Gesundheit", "Pool"]],
+  ["heizung", "🔥 Heizung", ["Handbetrieb", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
+  ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Pool"]],
   ["push", "🔔 Push & Kosten", ["Push-Nachrichten", "Investition"]],
   ["sonst", "… Sonstiges", []],
 ];
@@ -354,12 +366,18 @@ const SETTINGS_FIELDS = [
   ["Speicher aus dem Netz laden", "netzladen_wirkungsgrad", "Wirkungsgrad Laden + Entladen", "%", 1],
   ["Speicher aus dem Netz laden", "netzladen_pv_grenze", "Nicht laden, wenn morgen mehr PV kommt als", "kWh", 1],
   ["Speicher aus dem Netz laden", "netzladen_bis_uhr", "Laden bis spätestens", "Uhr", 1],
-  ["Miner", "rang_effizienz", "Effizientesten Miner zuerst starten (mehrere Miner)", "", 1, "bool"],
-  ["Miner", "miner_anzahl", "Anzahl Miner im Kühlkreis (1–4)", "", 1],
-  ["Miner", "miner_abstand_s", "Abstand zwischen den Miner-Starts", "s", 1],
-  ["Miner", "pool_gebuehr", "Pool-Gebühr", "%", 0.1],
-  ["Miner", "effizienz_aktiv", "Netzstrom-Anteil auf den Sweet Spot begrenzen", "", 1, "bool"],
-  ["Miner", "sweet_spot_w", "Sweet Spot (aus dem Effizienztest)", "W", 50],
+  ["Große Miner", "rang_effizienz", "Effizientesten Miner zuerst starten (mehrere Miner)", "", 1, "bool"],
+  ["Große Miner", "miner_anzahl", "Anzahl große Miner im Kühlkreis (1–4)", "", 1],
+  ["Große Miner", "miner_abstand_s", "Abstand zwischen den Miner-Starts", "s", 1],
+  ["Große Miner", "pool_gebuehr", "Pool-Gebühr", "%", 0.1],
+  ["Große Miner", "effizienz_aktiv", "Netzstrom-Anteil auf den Sweet Spot begrenzen", "", 1, "bool"],
+  ["Große Miner", "sweet_spot_w", "Sweet Spot (aus dem Effizienztest)", "W", 50],
+  ["Kleine Miner (Lotto / Solo)", "km_rang", "Überschuss für die kleinen Miner", "", 0, "sel", [["0", "Nach dem großen Miner (nur Rest)"], ["1", "Vor dem großen Miner"]]],
+  ["Kleine Miner (Lotto / Solo)", "km_reserve_w", "Puffer beim Einschalten (Einspeisung über Nennleistung)", "W", 5],
+  ["Kleine Miner (Lotto / Solo)", "km_start_s", "Einschalten nach … Überschuss", "s", 10],
+  ["Kleine Miner (Lotto / Solo)", "km_stopp_s", "Ausschalten nach … ohne Überschuss", "s", 10],
+  ["Kleine Miner (Lotto / Solo)", "km_max_temp", "Pause, wenn ein Miner heißer ist als (laut AxeOS)", "°C", 1],
+  ["Handbetrieb", "hand_zurueck_h", "Handbetrieb automatisch beenden nach (0 = nie)", "h", 0.5],
   ["Miner-Labor", "eco_w", "Leistung im Eco-Profil je Miner (0 = Sweet Spot)", "W", 50],
   ["Miner-Labor", "wache_aktiv", "Wächter: Strom ohne Hashrate erkennen", "", 1, "bool"],
   ["Miner-Labor", "wache_min", "Wächter greift ein nach", "min", 1],
@@ -1376,7 +1394,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "fahrplan", "anlage", "solar", "mining", "auswertung", "labor", "settings"];
+    const valid = ["overview", "fahrplan", "anlage", "hand", "solar", "mining", "auswertung", "labor", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -1462,6 +1480,11 @@ class S21HeizungPanel extends HTMLElement {
       alarms.push("Kühlerpumpe nicht erreichbar, obwohl der Miner Strom zieht – sofort prüfen!");
     if (!this._luft() && Number.isFinite(heiss) && Number.isFinite(this.num("wasser_max")) && heiss >= this.num("wasser_max") - 3)
       alarms.push(`Wasser ${fmt(heiss, 1)} °C – nahe an der Notaus-Grenze (${fmt(this.num("wasser_max"))} °C)`);
+    {
+      const handA = (((this.st("status") || {}).attributes || {}).hand) || {};
+      const nH = Object.keys(handA).length;
+      if (nH && this._view !== "hand") alarms.push(`Handbetrieb: ${nH} ${nH === 1 ? "Pumpe/Ventil wird" : "Pumpen/Ventile werden"} nicht von der Regelung geschaltet (🖐️ Handbetrieb).`);
+    }
     const alarmEl = this.$("alarms");
     const alarmHtml = alarms.map((a) => `<div class="alarm">⚠️ ${escapeHtml(a)}</div>`).join("");
     if (alarmEl.innerHTML !== alarmHtml) alarmEl.innerHTML = alarmHtml;
@@ -1683,6 +1706,8 @@ class S21HeizungPanel extends HTMLElement {
       this._renderEnergie();
     }
     if (this._view === "mining") this._renderMiningLive();
+    if (this._view === "mining") this._renderKm();
+    if (this._view === "hand") this._renderHand();
     if (this._view === "mining") {
       this._renderPool();
       this._renderMv();
@@ -2332,6 +2357,7 @@ class S21HeizungPanel extends HTMLElement {
     if (key.startsWith("ueb_") || key === "einspeise_limit_w") return c.ueb;
     if (key === "luft_max_temp") return c.ueb && !c.hydro;
     if (key === "spreizung_max" || key === "push_pumpe") return c.hydro;
+    if (key === "hand_zurueck_h") return !this._luft();
     if (key.startsWith("drossel_")) return c.hydro && (key !== "drossel_quelle" || c.heiz);
     if (key.startsWith("p14a_") && key !== "p14a_aktiv") return !!Number((this._settings || {}).p14a_aktiv);
     return true;
@@ -5792,6 +5818,7 @@ const TEMPLATE = `
   <button data-view="overview">🔥 Übersicht</button>
   <button data-view="fahrplan">📅 Fahrplan</button>
   <button data-view="anlage" class="nur-heizung">🏠 Anlage</button>
+  ${HAND_NAV}
   ${SOLAR_NAV}
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
@@ -6229,6 +6256,8 @@ const TEMPLATE = `
     </section>
   </div>
 
+${HAND_HTML}
+
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
 
@@ -6243,6 +6272,7 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
       <div class="table-wrap"><table class="btable" data-k="m-all"></table></div>
       <p class="dim small">Die Regelung verteilt die Gesamtleistung: so wenige Miner wie nötig, alle gleich stark. Diagramme und Hashboards unten zeigen Miner 1.</p>
     </section>
+${KM_HTML}
     <div class="grid two">
       <section class="card"><h3>Hashrate</h3><div class="chart" data-k="m-chart-hash"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
       <section class="card"><h3>Effizienz</h3><div class="chart" data-k="m-chart-eff"><svg class="chart-svg" viewBox="0 0 600 220"></svg><div class="legend"></div><div class="tip"></div></div></section>
@@ -6589,6 +6619,7 @@ const STYLE = `
 :host(:not(.solar)) .nur-solar { display: none !important; }
 ${SOLAR_CSS}
 ${ENERGIE_CSS}
+${HAND_CSS}
 :host(.luft) .nur-wasser { display: none !important; }
 .bz-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
 .bz-tabs button, .st-tabs button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 14px; cursor: pointer; }
@@ -7285,4 +7316,5 @@ code { font-size: 12px; }
 
 installSolar(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE });
 installEnergie(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE });
+installHand(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE, tempColor });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);
