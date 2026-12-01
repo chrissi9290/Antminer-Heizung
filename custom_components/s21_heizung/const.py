@@ -3,12 +3,12 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.11.0"
+VERSION = "3.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
-PANEL_TITLE = "Antminer Heizung"
-PANEL_ICON = "mdi:fire-circle"
+PANEL_TITLE = "Energiezentrale"
+PANEL_ICON = "mdi:home-lightning-bolt"
 STATIC_URL = "/s21_heizung_static"
 
 ANY_ONOFF = ["switch", "binary_sensor", "input_boolean", "sensor"]
@@ -109,6 +109,19 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ]
         for k in (2, 3, 4)
     },
+    "waermequellen": [
+        ("wp_sg1", "", ["switch", "input_boolean"], "Wärmepumpe SG-Ready Kontakt 1 (optional)", "Heat pump SG-Ready contact 1"),
+        ("wp_sg2", "", ["switch", "input_boolean"], "Wärmepumpe SG-Ready Kontakt 2 (optional)", "Heat pump SG-Ready contact 2"),
+        ("wp_leistung", "", ["sensor"], "Wärmepumpe Leistung (W, optional)", "Heat pump power (W)"),
+        ("st_kollektor", "", ["sensor"], "Solarthermie Kollektortemperatur (optional)", "Solar thermal collector temperature"),
+        ("st_pumpe", "", ANY_ONOFF, "Solarthermie Pumpe (optional)", "Solar thermal pump"),
+        ("hk2_pumpe", "", ["switch", "binary_sensor", "input_boolean"], "Heizkreis 2 Pumpe (optional, z. B. Fußbodenheizung)", "Heating circuit 2 pump"),
+        ("hk2_vorlauf", "", ["sensor"], "Heizkreis 2 Vorlauf (optional)", "Heating circuit 2 flow"),
+        ("hk3_pumpe", "", ["switch", "binary_sensor", "input_boolean"], "Heizkreis 3 Pumpe (optional)", "Heating circuit 3 pump"),
+        ("hk3_vorlauf", "", ["sensor"], "Heizkreis 3 Vorlauf (optional)", "Heating circuit 3 flow"),
+        ("puffer3_oben", "", ["sensor"], "Puffer 3 oben (optional)", "Buffer 3 top"),
+        ("puffer3_unten", "", ["sensor"], "Puffer 3 unten (optional)", "Buffer 3 bottom"),
+    ],
     "warmwasser": [
         ("ww_temp", "", ["sensor"], "Warmwasser Temperatur", "Hot water temperature"),
         ("ww_ventil", "", ["switch", "input_boolean"], "Warmwasser Ladeventil / -pumpe (Miner → Warmwasser)", "Hot water charging valve/pump"),
@@ -131,6 +144,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
 
 STEP_TITLES = {
     "warmwasser": ("Warmwasser", "Hot water"),
+    "waermequellen": ("Wärmepumpe, Solarthermie & weitere Kreise", "Heat pump, solar thermal & more circuits"),
     "pumpen": ("Pumpen & Wetter", "Pumps & weather"),
     "anlage": ("Miner-Kreis & Puffer 2", "Miner loop & buffer 2"),
     "heizung": ("Heizsystem (Kamin, Kessel, Heizkreis)", "Heating system"),
@@ -198,6 +212,52 @@ SETTINGS: dict[str, Any] = {
     "km_max_temp": 75.0,
     "km_drosseln": 0.0,  # Bitaxe bei wenig Überschuss im Takt drosseln statt ausschalten
     "hand_zurueck_h": 0.0,
+    # 3.0: Räume & Thermostate
+    "raeume": {"liste": []},
+    "raeume_aktiv": 0.0,
+    "r_spar_aktiv": 0.0,  # Puffer zu kalt → alle Räume auf Spartemperatur
+    "r_spar_unter": 35.0,
+    "r_spar_hyst": 3.0,
+    "r_spar_temp": 18.0,
+    "r_frost_temp": 7.0,
+    "r_vorheizen": 1.0,
+    "r_vorheiz_max_h": 2.0,
+    "r_korrektur": 1.0,
+    "r_boost_temp": 24.0,
+    "r_boost_min": 60.0,
+    "hk_auto": 0.0,  # Puffer-Soll im Fahrplan nach gelernter Heizkurve
+    # 3.0: Wetter, Müll, Spardose
+    "wetter_ort": "",
+    "wetter_lat": 0.0,
+    "wetter_lon": 0.0,
+    "wetter_push": 1.0,
+    "muell_kalender": "",
+    "muell_ical": "",
+    "muell_push": 1.0,
+    "muell_push_uhr": 18.0,
+    "spar_adressen": "",
+    "spar_ziel_sats": 0.0,
+    "spar_push": 1.0,
+    # 3.0: Wärmepumpe SG-Ready, Solarthermie, Frostschutz, Baukasten
+    "wp_sg_aktiv": 0.0,
+    "wp_vorrang": "auto",
+    "wp_sg_ab_w": 1500.0,
+    "wp_puffer_max": 55.0,
+    "wp_halte_min": 15.0,
+    "wp_sg_p14a": 0.0,
+    "st_aktiv": 0.0,
+    "st_platz_k": 5.0,
+    "st_platz_bis": 12.0,
+    "st_prognose_kwh": 15.0,
+    "frost_aktiv": 0.0,
+    "frost_temp": 3.0,
+    "frost_intervall_min": 60.0,
+    "frost_lauf_min": 3.0,
+    "puffer_anzahl": 2.0,
+    "hk_anzahl": 1.0,
+    "hk1_art": "heizkoerper",
+    "hk2_art": "fussboden",
+    "hk3_art": "heizkoerper",
     "pumpe_wartung_h": 0.0,  # Wartungshinweis je Pumpe nach … Betriebsstunden (0 = aus)
     "pumpe_takt_max": 0.0,  # Push, wenn eine Pumpe öfter als … mal am Tag anspringt (0 = aus)  # Handbetrieb nach … Stunden automatisch beenden (0 = nie)  # größte Ladeleistung aller Speicher zusammen
     # 2.7: eigene PV-Prognose
@@ -397,7 +457,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

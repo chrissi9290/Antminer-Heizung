@@ -1,4 +1,4 @@
-/* Antminer Heizung – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
+/* Energiezentrale – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
 
 export const EM_HTML = `
     <section class="card" data-k="em-card">

@@ -1,9 +1,9 @@
-/* Antminer Heizung – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "2.11.0";
+/* Energiezentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
+const CARD_VERSION = "3.0.0";
 
 const T = {
-  de: { mint: "mint mit PV", title: "Antminer Heizung", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
-  en: { mint: "mining on PV", title: "Antminer Heating", oben: "top", unten: "bottom", miner: "Miner", pv: "PV surplus", hash: "Hashrate", ertrag: "Revenue", auto: "Automatic", hand: "Manual", plan: "Schedule 24 h", open: "Open", kein: "No schedule", strat: { regelung: "Control", pv: "PV", boerse: "Spot price", waerme: "Heat demand", manuell: "Manual" }, phase: { aus: "off", vorlauf: "starting", laeuft: "heating", nachlauf: "run-on", notaus: "EMERGENCY STOP" } },
+  de: { mint: "mint mit PV", title: "Energiezentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
+  en: { mint: "mining on PV", title: "Energiezentrale", oben: "top", unten: "bottom", miner: "Miner", pv: "PV surplus", hash: "Hashrate", ertrag: "Revenue", auto: "Automatic", hand: "Manual", plan: "Schedule 24 h", open: "Open", kein: "No schedule", strat: { regelung: "Control", pv: "PV", boerse: "Spot price", waerme: "Heat demand", manuell: "Manual" }, phase: { aus: "off", vorlauf: "starting", laeuft: "heating", nachlauf: "run-on", notaus: "EMERGENCY STOP" } },
 };
 
 function tempColor(t) {
@@ -56,7 +56,7 @@ class AntminerHeizungCard extends HTMLElement {
       this._ents = r.entities || {};
     } catch (e) {
       this._ents = {};
-      this._err = "Antminer Heizung ist nicht eingerichtet";
+      this._err = "Energiezentrale ist nicht eingerichtet";
     }
     this._loading = false;
     this._render();
@@ -177,6 +177,106 @@ class AntminerHeizungCard extends HTMLElement {
 if (!customElements.get("antminer-heizung-card")) {
   customElements.define("antminer-heizung-card", AntminerHeizungCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: "antminer-heizung-card", name: "Antminer Heizung", description: "Puffer, Miner, Status und Fahrplan auf einen Blick", preview: true });
+  window.customCards.push({ type: "antminer-heizung-card", name: "Energiezentrale", description: "Puffer, Miner, Status und Fahrplan auf einen Blick", preview: true });
   console.info(`%c ANTMINER-HEIZUNG-CARD %c ${CARD_VERSION} `, "background:#F08A24;color:#fff;font-weight:700", "");
+}
+
+/* ---------------------------------------------------------------- Müll- und Wetter-Karte */
+const WMO_IC = { 0: ["☀️", "🌙"], 1: ["🌤️", "🌙"], 2: ["⛅", "☁️"], 3: ["☁️", "☁️"], 45: ["🌫️", "🌫️"], 48: ["🌫️", "🌫️"], 51: ["🌦️", "🌧️"], 53: ["🌦️", "🌧️"], 55: ["🌧️", "🌧️"], 56: ["🌧️", "🌧️"], 57: ["🌧️", "🌧️"], 61: ["🌦️", "🌧️"], 63: ["🌧️", "🌧️"], 65: ["🌧️", "🌧️"], 66: ["🌧️", "🌧️"], 67: ["🌧️", "🌧️"], 71: ["🌨️", "🌨️"], 73: ["🌨️", "🌨️"], 75: ["❄️", "❄️"], 77: ["🌨️", "🌨️"], 80: ["🌦️", "🌧️"], 81: ["🌧️", "🌧️"], 82: ["⛈️", "⛈️"], 85: ["🌨️", "🌨️"], 86: ["❄️", "❄️"], 95: ["⛈️", "⛈️"], 96: ["⛈️", "⛈️"], 99: ["⛈️", "⛈️"] };
+const ezIcon = (c, tag = 1) => (WMO_IC[c] || ["🌡️", "🌡️"])[tag ? 0 : 1];
+const EZ_CSS = `ha-card{padding:14px 16px;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
+.h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}.h small{font-weight:400;color:var(--secondary-text-color)}
+.z{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;padding:7px 10px;border-radius:12px;background:var(--secondary-background-color,rgba(127,127,127,.08));margin-top:6px;font-size:14px}
+.z i{width:12px;height:12px;border-radius:50%;display:block}.z.bald{outline:2px solid #f7931a}.z small{color:var(--secondary-text-color)}
+.dim{color:var(--secondary-text-color);font-size:13px}
+.now{display:flex;align-items:center;gap:14px}.now .ic{font-size:48px;line-height:1}.now .t{font-size:38px;font-weight:700;line-height:1}
+.days{display:grid;grid-template-columns:repeat(var(--n,5),1fr);gap:6px;margin-top:12px;text-align:center;font-size:12.5px}.days b{display:block;font-size:20px;margin:2px 0}
+.warn{margin-top:8px;padding:6px 10px;border-radius:10px;background:rgba(229,83,75,.12);color:#c62828;font-size:13px}`;
+
+class EzBasisCard extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+  set hass(h) {
+    const erst = !this._hass;
+    this._hass = h;
+    if (erst || Date.now() - (this._at || 0) > 15 * 60000) this._laden();
+  }
+  async _laden() {
+    this._at = Date.now();
+    try {
+      this._d = await this._hass.callWS({ type: "s21_heizung/zuhause", aktion: this._aktion });
+      this._err = null;
+    } catch (e) {
+      this._err = e.message || String(e);
+    }
+    this._zeigen();
+  }
+  _loc() {
+    return (this._hass && this._hass.locale && this._hass.locale.language) || (this._hass && this._hass.language) || "de";
+  }
+}
+
+class EzMuellCard extends EzBasisCard {
+  constructor() {
+    super();
+    this._aktion = "muell";
+  }
+  static getStubConfig() {
+    return { anzahl: 4 };
+  }
+  getCardSize() {
+    return 3;
+  }
+  _zeigen() {
+    const de = this._loc().startsWith("de");
+    const n = Number(this._config.anzahl) || 4;
+    const t = ((this._d || {}).termine || []).slice(0, n);
+    const wann = (x) => (x.tage === 0 ? (de ? "heute" : "today") : x.tage === 1 ? (de ? "morgen" : "tomorrow") : de ? `in ${x.tage} Tagen` : `in ${x.tage} days`);
+    const esc = (s) => String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    this.shadowRoot.innerHTML = `<style>${EZ_CSS}</style><ha-card><div class="h">🗑️ ${esc(this._config.title || (de ? "Müllabfuhr" : "Waste collection"))}</div>
+      ${t.length ? t.map((x) => `<div class="z ${x.tage <= 1 ? "bald" : ""}"><i style="background:${x.farbe}"></i><span>${esc(x.name)}<br><small>${new Date(x.datum).toLocaleDateString(this._loc(), { weekday: "short", day: "2-digit", month: "2-digit" })}</small></span><b>${wann(x)}</b></div>`).join("") : `<div class="dim">${esc(this._err || (this._d || {}).fehler || (de ? "Keine Termine" : "No dates"))}</div>`}
+    </ha-card>`;
+  }
+}
+
+class EzWetterCard extends EzBasisCard {
+  constructor() {
+    super();
+    this._aktion = "wetter";
+  }
+  static getStubConfig() {
+    return { tage: 5 };
+  }
+  getCardSize() {
+    return 4;
+  }
+  _zeigen() {
+    const de = this._loc().startsWith("de");
+    const D = this._d || {};
+    const d = D.daten || {};
+    const c = d.current;
+    const esc = (s) => String(s || "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+    if (!c) {
+      this.shadowRoot.innerHTML = `<style>${EZ_CSS}</style><ha-card><div class="dim">${esc(this._err || D.fehler || "…")}</div></ha-card>`;
+      return;
+    }
+    const dy = d.daily || {};
+    const n = Math.min(7, Number(this._config.tage) || 5);
+    const f = (v, k = 0) => (Number.isFinite(v) ? v.toLocaleString(this._loc(), { maximumFractionDigits: k, minimumFractionDigits: k }) : "–");
+    const tage = (dy.time || []).slice(0, n).map((t, i) => `<div>${i === 0 ? (de ? "Heute" : "Today") : new Date(t).toLocaleDateString(this._loc(), { weekday: "short" })}<b>${ezIcon(dy.weather_code[i])}</b>${f(dy.temperature_2m_max[i])}° <span class="dim">${f(dy.temperature_2m_min[i])}°</span>${dy.precipitation_probability_max[i] >= 30 ? `<br><span style="color:#1e88e5">💧${dy.precipitation_probability_max[i]}%</span>` : ""}</div>`).join("");
+    const warn = (D.warnungen || []).slice(0, 2).map((a) => `<div class="warn">⚠️ ${esc(a.titel)}</div>`).join("");
+    this.shadowRoot.innerHTML = `<style>${EZ_CSS}</style><ha-card><div class="h">${esc(this._config.title || D.ort || (de ? "Wetter" : "Weather"))}<small>💨 ${f(c.wind_speed_10m)} km/h · 💧 ${f(c.relative_humidity_2m)} %</small></div>
+      <div class="now"><span class="ic">${ezIcon(c.weather_code, c.is_day)}</span><div><div class="t">${f(c.temperature_2m, 1)}°</div><div class="dim">${de ? "gefühlt" : "feels"} ${f(c.apparent_temperature)}°</div></div></div>
+      ${warn}<div class="days" style="--n:${n}">${tage}</div></ha-card>`;
+  }
+}
+
+if (!customElements.get("energiezentrale-muell-card")) {
+  customElements.define("energiezentrale-muell-card", EzMuellCard);
+  customElements.define("energiezentrale-wetter-card", EzWetterCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "energiezentrale-muell-card", name: "Energiezentrale – Müllabfuhr", description: "Nächste Abholtermine mit Farben (Waste Collection Schedule oder iCal)", preview: true });
+  window.customCards.push({ type: "energiezentrale-wetter-card", name: "Energiezentrale – Wetter", description: "Wetter jetzt, Warnungen und die nächsten Tage", preview: true });
 }

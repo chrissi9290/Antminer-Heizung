@@ -1,4 +1,4 @@
-/* Antminer Heizung – Handbetrieb-Seite (Pumpen, Ventile, Miner von Hand) und kleine Miner (Lotto/Solo) */
+/* Energiezentrale – Handbetrieb-Seite (Pumpen, Ventile, Miner von Hand) und kleine Miner (Lotto/Solo) */
 
 export const HAND_NAV = `<button data-view="hand">🖐️ Handbetrieb</button>`;
 
@@ -11,6 +11,8 @@ const GERAETE = [
   { rolle: "ww_ventil", name: "Warmwasser laden", icon: "🚿", art: "pumpe", x: 300, y: 510, px: 318, py: 468, teil: "hz h-ww" },
   { rolle: "ventil", name: "Dreiwegeventil", icon: "🔀", art: "ventil", x: 870, y: 260, px: 826, py: 284, teil: "hz" },
   { rolle: "zirkpumpe", name: "Heizkreispumpe", icon: "🔄", art: "pumpe", x: 930, y: 260, px: 884, py: 172, teil: "hz" },
+  { rolle: "hk2_pumpe", name: "Heizkreis 2", icon: "🔄", art: "pumpe", x: 1120, y: 236, px: 1134, py: 196, teil: "hz hk2" },
+  { rolle: "hk3_pumpe", name: "Heizkreis 3", icon: "🔄", art: "pumpe", x: 1250, y: 236, px: 1264, py: 196, teil: "hz hk3" },
 ];
 
 const pumpe = (g) =>
@@ -34,6 +36,7 @@ export const HAND_HTML = `
         <defs>
           <linearGradient id="hp1g" x1="0" y1="0" x2="0" y2="1"><stop id="hp1t" offset="0%" stop-color="#888"/><stop id="hp1b" offset="100%" stop-color="#888"/></linearGradient>
           <linearGradient id="hp2g" x1="0" y1="0" x2="0" y2="1"><stop id="hp2t" offset="0%" stop-color="#888"/><stop id="hp2b" offset="100%" stop-color="#888"/></linearGradient>
+          <linearGradient id="hp3g" x1="0" y1="0" x2="0" y2="1"><stop id="hp3t" offset="0%" stop-color="#888"/><stop id="hp3b" offset="100%" stop-color="#888"/></linearGradient>
         </defs>
         <g class="h-pipes">
           <path d="M210,320 H330" class="hpipe" data-hp="m-hot"/><path d="M330,440 H210" class="hpipe" data-hp="m-cold"/>
@@ -41,12 +44,17 @@ export const HAND_HTML = `
           <path d="M390,320 H560 M560,440 H390" class="hpipe puf" data-hp="wt"/>
           <path d="M440,70 H560 M560,115 H440" class="hpipe hz kam" data-hp="kamin"/>
           <path d="M300,320 V580 H450" class="hpipe hz h-ww" data-hp="ww"/>
-          <path d="M670,90 H710 M670,490 H710" class="hpipe thin puf hz"/>
+          <path d="M670,90 H710 M670,490 H710" class="hpipe thin puf hz" data-k="h-pverb"/>
           <path d="M820,260 H854" class="hpipe hz" data-hp="v-puf"/>
           <path d="M886,260 H916" class="hpipe hz" data-hp="hk-vl"/>
           <path d="M944,260 H1020 V330" class="hpipe hz" data-hp="hk-vl2"/>
           <path d="M1020,560 V610 H765 V540" class="hpipe hz" data-hp="hk-rl"/>
           <path d="M870,120 V244" class="hpipe hz h-kessel" data-hp="kessel"/>
+          <path d="M820,150 H1120 V330" class="hpipe hz hk2" data-hp="hk2-vl"/>
+          <path d="M1120,560 V600 H1020" class="hpipe hz hk2" data-hp="hk2-rl"/>
+          <path d="M820,135 H1250 V330" class="hpipe hz hk3" data-hp="hk3-vl"/>
+          <path d="M1250,560 V600 H1120" class="hpipe hz hk3" data-hp="hk3-rl"/>
+          <path d="M600,572 V540 M640,540 V572" class="hpipe hz h-st" data-hp="st"/>
         </g>
         <g class="h-nk"><rect x="30" y="30" width="180" height="90" rx="16" class="box"/><text x="48" y="62" class="lbl">❄️ Notkühler</text><text x="48" y="96" class="lbl dim" data-k="h-nk-st"></text></g>
         <g class="h-miner"><rect x="30" y="280" width="180" height="230" rx="18" class="box"/>
@@ -60,18 +68,25 @@ export const HAND_HTML = `
         <g class="puf hz">
           <rect x="560" y="40" width="110" height="500" rx="26" fill="url(#hp2g)" class="tank"/>
           <rect x="710" y="40" width="110" height="500" rx="26" fill="url(#hp1g)" class="tank" data-k="h-p1"/>
-          <text x="615" y="30" text-anchor="middle" class="lbl small dim">Puffer 2</text>
-          <text x="765" y="30" text-anchor="middle" class="lbl small dim">Puffer 1</text>
+          <rect x="652" y="40" width="76" height="500" rx="22" fill="url(#hp3g)" class="tank p3" data-k="h-p3"/>
+          <text x="690" y="30" text-anchor="middle" class="lbl small dim p3" data-k="h-p3l">Puffer 3</text>
+          <text x="690" y="74" text-anchor="middle" class="lbl small on-tank p3" data-k="h-p3o"></text>
+          <text x="690" y="525" text-anchor="middle" class="lbl small on-tank p3" data-k="h-p3u"></text>
+          <text x="615" y="30" text-anchor="middle" class="lbl small dim" data-k="h-p2l">Puffer 2</text>
+          <text x="765" y="30" text-anchor="middle" class="lbl small dim p1" data-k="h-p1l">Puffer 1</text>
           <text x="615" y="74" text-anchor="middle" class="lbl on-tank" data-k="h-p2o">–</text>
           <text x="615" y="525" text-anchor="middle" class="lbl on-tank" data-k="h-p2u">–</text>
-          <text x="765" y="74" text-anchor="middle" class="lbl on-tank" data-k="h-p1o"></text>
-          <text x="765" y="525" text-anchor="middle" class="lbl on-tank" data-k="h-p1u"></text>
+          <text x="765" y="74" text-anchor="middle" class="lbl on-tank p1" data-k="h-p1o"></text>
+          <text x="765" y="525" text-anchor="middle" class="lbl on-tank p1" data-k="h-p1u"></text>
         </g>
         <g class="hz h-ww"><rect x="450" y="545" width="70" height="80" rx="14" class="tank" fill="#e8823a"/><text x="485" y="538" text-anchor="middle" class="lbl small dim">🚿 WW</text><text x="485" y="592" text-anchor="middle" class="lbl small on-tank" data-k="h-ww-t">–</text></g>
         <g class="hz h-kessel"><rect x="850" y="25" width="200" height="95" rx="16" class="box"/><text x="866" y="56" class="lbl" data-k="h-kessel-lbl">🛢️ Kessel</text><text x="866" y="92" class="lbl dim" data-k="h-kessel-st"></text></g>
         <g class="hz"><rect x="980" y="330" width="80" height="230" rx="14" class="box"/>
           ${Array.from({ length: 5 }, (_, i) => `<rect x="${991 + i * 13}" y="348" width="7" height="194" rx="3" class="rib"/>`).join("")}
           <text x="1020" y="632" text-anchor="middle" class="lbl small dim">Heizkörper</text></g>
+        <g class="hz hk2"><rect x="1080" y="330" width="80" height="230" rx="14" class="box"/><path d="M1092,350 H1148 V375 H1092 V400 H1148 V425 H1092 V450 H1148 V475 H1092 V500 H1148 V525 H1092 V545" class="rib-fb" data-k="h-hk2-sym"/><path d="M1094,348 V542 M1107,348 V542 M1120,348 V542 M1133,348 V542 M1146,348 V542" class="rib-hk" data-k="h-hk2-rib"/><text x="1120" y="632" text-anchor="middle" class="lbl small dim" data-k="h-hk2-l">Heizkreis 2</text></g>
+        <g class="hz hk3"><rect x="1210" y="330" width="80" height="230" rx="14" class="box"/><path d="M1222,350 H1278 V375 H1222 V400 H1278 V425 H1222 V450 H1278 V475 H1222 V500 H1278 V525 H1222 V545" class="rib-fb" data-k="h-hk3-sym"/><path d="M1224,348 V542 M1237,348 V542 M1250,348 V542 M1263,348 V542 M1276,348 V542" class="rib-hk" data-k="h-hk3-rib"/><text x="1250" y="632" text-anchor="middle" class="lbl small dim" data-k="h-hk3-l">Heizkreis 3</text></g>
+        <g class="hz h-st"><rect x="575" y="572" width="140" height="56" rx="10" class="box st-box"/><path d="M585,580 L705,580 M585,596 L705,596 M585,612 L705,612" class="st-lin"/><text x="645" y="603" text-anchor="middle" class="lbl small" data-k="h-st-t">☀️ Solar</text></g>
         ${GERAETE.map((g) => `<g class="h-g ${g.teil || ""}" data-hg="${g.rolle}">${pumpe(g)}</g>`).join("")}
       </svg>
     </section>
@@ -136,6 +151,12 @@ export const HAND_CSS = `
 .hand-svg .hpipe.thin { stroke-width: 5; }
 .hand-svg .hpipe.an { stroke: var(--s21-orange, #f7931a); opacity: 1; }
 @media (max-width: 760px) { .hand-svg .h-fo { display: none; } }
+.hand-svg .rib-fb { fill: none; stroke: #e5534b; stroke-width: 4; stroke-linejoin: round; opacity: .7; }
+.hand-svg .rib-hk { stroke: var(--divider-color, #ccc); stroke-width: 7; stroke-linecap: round; }
+.hand-svg .st-box { fill: #1f3b57; }
+.hand-svg .st-lin { stroke: #6fa8dc; stroke-width: 2; }
+.hand-svg .h-st text { fill: #fff; }
+.hand-svg.ohne-hk2 .hk2, .hand-svg.ohne-hk3 .hk3, .hand-svg.ohne-st .h-st, .hand-svg.ohne-p3 .p3, .hand-svg.ein-puffer .p1 { display: none; }
 .hand-svg.ueb .hz, .hand-svg.ueb .puf, .hand-svg.ohne-kamin .kam, .hand-svg.ohne-ww .h-ww, .hand-svg.ohne-kessel .h-kessel, .hand-svg.ohne-nk .h-nk { display: none; }
 .hand-svg.luft .h-g, .hand-svg.luft .h-pipes, .hand-svg.luft .puf, .hand-svg.luft .h-nk { display: none; }
 @keyframes s21spin { to { transform: rotate(360deg); } }
@@ -319,6 +340,53 @@ export function installHand(cls, h) {
     svg.classList.toggle("ohne-ww", !this.id("ww_ventil") && !this.id("ww_temp"));
     svg.classList.toggle("ohne-kessel", !s.oel_aktiv);
     svg.classList.toggle("ohne-nk", !this.id("pumpe_kuehler"));
+    /* Baukasten: Puffer-Anzahl, Heizkreise, Solarthermie */
+    const nP = Math.max(1, Math.min(3, Number(s.puffer_anzahl) || 2));
+    const nHk = Math.max(1, Math.min(3, Number(s.hk_anzahl) || 1));
+    svg.classList.toggle("ohne-p3", nP < 3);
+    svg.classList.toggle("ein-puffer", nP === 1);
+    svg.classList.toggle("ohne-hk2", nHk < 2);
+    svg.classList.toggle("ohne-hk3", nHk < 3);
+    svg.classList.toggle("ohne-st", !Number(s.st_aktiv));
+    svg.setAttribute("viewBox", `0 0 ${nHk >= 3 ? 1400 : nHk === 2 ? 1270 : 1100} 640`);
+    if (this._hGeo !== nP) {
+      this._hGeo = nP;
+      const p2 = this.$("h-svg").querySelector('[fill="url(#hp2g)"]');
+      const p1 = this.$("h-p1");
+      const setx = (el, x, w) => {
+        el.setAttribute("x", x);
+        el.setAttribute("width", w);
+      };
+      const tx = (k, x) => this.$(k) && this.$(k).setAttribute("x", x);
+      if (nP === 1) {
+        setx(p2, 560, 260);
+        ["h-p2l", "h-p2o", "h-p2u"].forEach((k) => tx(k, 690));
+        this.$("h-pverb").setAttribute("d", "");
+      } else if (nP === 3) {
+        setx(p2, 560, 76);
+        setx(p1, 744, 76);
+        ["h-p2l", "h-p2o", "h-p2u"].forEach((k) => tx(k, 598));
+        ["h-p1l", "h-p1o", "h-p1u"].forEach((k) => tx(k, 782));
+        this.$("h-pverb").setAttribute("d", "M636,90 H652 M636,490 H652 M728,90 H744 M728,490 H744");
+      } else {
+        setx(p2, 560, 110);
+        setx(p1, 710, 110);
+        ["h-p2l", "h-p2o", "h-p2u"].forEach((k) => tx(k, 615));
+        ["h-p1l", "h-p1o", "h-p1u"].forEach((k) => tx(k, 765));
+        this.$("h-pverb").setAttribute("d", "M670,90 H710 M670,490 H710");
+      }
+    }
+    this._set("h-p2l", nP === 1 ? "Puffer" : "Puffer 2");
+    for (const n of [2, 3]) {
+      const fb = s[`hk${n}_art`] === "fussboden";
+      this.$(`h-hk${n}-sym`).style.display = fb ? "" : "none";
+      this.$(`h-hk${n}-rib`).style.display = fb ? "none" : "";
+      this._set(`h-hk${n}-l`, `${fb ? "Fußboden" : "Heizkörper"} ${n}`);
+    }
+    {
+      const kt = this.num("st_kollektor");
+      this._set("h-st-t", `☀️ Solar ${Number.isFinite(kt) ? fmt(kt, 0) + " °C" : ""}`);
+    }
 
     // Puffer & Temperaturen
     const tc = h.tempColor;
@@ -331,6 +399,10 @@ export function installHand(cls, h) {
     root.querySelector("#hp2b").setAttribute("stop-color", tc(p2u));
     root.querySelector("#hp1t").setAttribute("stop-color", tc(hasP1 ? p1o : p2o));
     root.querySelector("#hp1b").setAttribute("stop-color", tc(hasP1 ? p1u : p2u));
+    root.querySelector("#hp3t").setAttribute("stop-color", tc(this.num("puffer3_oben")));
+    root.querySelector("#hp3b").setAttribute("stop-color", tc(this.num("puffer3_unten")));
+    this._set("h-p3o", Number.isFinite(this.num("puffer3_oben")) ? `${fmt(this.num("puffer3_oben"), 0)}°` : "");
+    this._set("h-p3u", Number.isFinite(this.num("puffer3_unten")) ? `${fmt(this.num("puffer3_unten"), 0)}°` : "");
     this._set("h-p2o", Number.isFinite(p2o) ? `${fmt(p2o, 1)} °C` : "–");
     this._set("h-p2u", Number.isFinite(p2u) ? `${fmt(p2u, 1)} °C` : "–");
     this._set("h-p1o", hasP1 && Number.isFinite(p1o) ? `${fmt(p1o, 1)} °C` : "");
@@ -341,7 +413,8 @@ export function installHand(cls, h) {
     const k = this._k ? this._k() : { icon: "🛢️", kessel: "Kessel" };
     this._set("h-kessel-lbl", `${k.icon} ${k.art === "oel" ? "Öl" : k.kessel}`);
     const br = s.oel_aktiv && this._oelAn ? this._oelAn() : null;
-    this._set("h-kessel-st", br === true ? "Brenner an" : br === false ? "Brenner aus" : "");
+    const wpA = A.wp || {};
+    this._set("h-kessel-st", wpA.sg ? `SG ${wpA.sg}: ${{ 1: "Sperre", 2: "Normal", 3: "Empfehlung", 4: "Anlauf" }[wpA.sg]}` : br === true ? "Brenner an" : br === false ? "Brenner aus" : "");
 
     // Miner
     const leistung = this.num("leistung");
@@ -406,6 +479,11 @@ export function installHand(cls, h) {
     ["hk-vl", "hk-vl2", "hk-rl"].forEach((k2) => pipe(k2, zirk, true));
     pipe("v-puf", zirk && drin !== false, drin !== false);
     pipe("kessel", zirk && drin === false, drin === false);
+    pipe("hk2-vl", an("hk2_pumpe"), true);
+    pipe("hk2-rl", an("hk2_pumpe"), true);
+    pipe("hk3-vl", an("hk3_pumpe"), true);
+    pipe("hk3-rl", an("hk3_pumpe"), true);
+    pipe("st", this.id("st_pumpe") ? this._onOff("st_pumpe") === true : false);
     const vd = root.querySelector('[data-hdev="ventil"]');
     if (vd) {
       vd.querySelector('[data-port="puffer"]').classList.toggle("auf", drin === true);

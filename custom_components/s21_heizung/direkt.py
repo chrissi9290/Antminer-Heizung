@@ -37,7 +37,7 @@ async def pyasic_laden(hass: Any) -> Any:
         return mod
     from homeassistant.util.package import install_package
 
-    _LOGGER.info("Antminer Heizung: installiere pyasic==%s", PYASIC_VERSION)
+    _LOGGER.info("Energiezentrale: installiere pyasic==%s", PYASIC_VERSION)
     ok = await hass.async_add_executor_job(install_package, f"pyasic=={PYASIC_VERSION}")
     if not ok:
         raise RuntimeError(f"pyasic {PYASIC_VERSION} konnte nicht installiert werden")
@@ -225,7 +225,7 @@ class PyasicClient:
         try:
             raw = await asyncio.wait_for(fn(), timeout=10)
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Antminer Heizung: Board-Details von %s nicht lesbar: %s", self.ip, err)
+            _LOGGER.debug("Energiezentrale: Board-Details von %s nicht lesbar: %s", self.ip, err)
             return
         liste = raw.get("hashboards") if isinstance(raw, dict) else raw
         if not isinstance(liste, list):
@@ -262,7 +262,7 @@ class PyasicClient:
             await fn(*args)
         except Exception as err:  # noqa: BLE001 – manche Firmware antwortet leer, führt aber aus
             if name in ("stop_mining", "resume_mining"):
-                _LOGGER.warning("Antminer Heizung: %s %s meldet: %s", self.ip, name, err)
+                _LOGGER.warning("Energiezentrale: %s %s meldet: %s", self.ip, name, err)
                 return
             raise BraiinsError(f"{name}: {err}") from err
 

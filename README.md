@@ -1,4 +1,4 @@
-# 🔥 Antminer Heizung – Heizen mit Bitcoin-Minern in Home Assistant
+# ⚡ Energiezentrale – Heizen, Strom und Haus in Home Assistant
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 [![Prüfen](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml/badge.svg)](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml)
@@ -8,6 +8,22 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 ![Übersicht](docs/uebersicht.png)
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
+
+### Neu in 3.0 – jetzt „Energiezentrale“
+Aus der Antminer Heizung ist die **Energiezentrale** geworden – Heizen, Strom und Haus an einem Ort. Technisch bleibt alles kompatibel (Domain `s21_heizung`, Seite `/s21-heizung`), Einstellungen und Sensoren bleiben erhalten.
+
+- **🌡️ Räume & Thermostate:** Je Raum ein oder mehrere Thermostate (`climate.…`), optional Raumsensor und Fensterkontakt. Zeitpläne je Wochentag, Absenkung, Manuell, Aus, **Boost** mit Dauer (30 min – 4 h). **Raumsensor-Korrektur** (Thermostat wird so nachgestellt, dass es im Raum stimmt). **Puffer-Sparbetrieb:** Fällt Puffer oben unter X °C, heizen alle Räume nur noch auf die Spartemperatur, bis der Puffer wieder X + Hysterese hat – dann gilt wieder der Zeitplan. **Lernen:** Aufheizrate je Raum (rechtzeitig vorheizen) und die **Heizkurve** (Vorlauf je Außentemperatur) – auf Wunsch stellt sie den Puffer-Sollwert im Fahrplan ein. Hinweise, wenn ein Raum sein Soll nicht erreicht oder zu warm wird.
+- **⛅ Wetter & Müll:** Wetterbericht mit Ortssuche (Open-Meteo), 48-Stunden-Verlauf, 10 Tage, Sonnenauf-/untergang, UV, Wind und **DWD-Unwetterwarnungen** (Bright Sky) mit Push. **Müllkalender** aus der Integration [Waste Collection Schedule](https://github.com/mampfes/hacs_waste_collection_schedule) (wird automatisch erkannt) oder direkt über den iCal-Link deiner Gemeinde – mit Farben je Tonne und Push am Vorabend.
+- **Dashboard-Karten:** `custom:energiezentrale-muell-card` (Option `anzahl`) und `custom:energiezentrale-wetter-card` (Option `tage`), auch in der Kartenauswahl.
+- **Anlagen-Baukasten:** 1–3 Pufferspeicher, bis zu 3 Heizkreise (Heizkörper oder Fußbodenheizung) und Solarthermie – die Handbetrieb-Seite zeichnet genau deine Anlage.
+- **Wärmepumpe per SG-Ready:** Bei PV-Überschuss bekommt die Wärmepumpe die Einschaltempfehlung – automatisch, wenn sie mehr bringt als der Miner (JAZ × Wärmepreis gegen Wärme + Mining-Ertrag), oder fest per Vorrang. Optional Sperre bei §14a.
+- **Solarthermie:** Kollektor wird angezeigt; vormittags bei guter Prognose lässt der Miner Platz im Puffer.
+- **Frostschutz:** Bei Frost wird der Notkühler-Kreis regelmäßig kurz umgewälzt.
+- **🐷 Sats-Spardose:** Bitcoin-Adresse(n) nur lesend über mempool.space – Kontostand, Eingänge, Sparziel, Push bei neuen Sats.
+- **🧮 Kaufberater** (Auswertung): Lohnt sich ein Miner bei mir? Mit Wohnfläche, Dämmstandard, Heizung, PV und Strompreis.
+- **📟 ESPHome-Display-Generator** (Check & Hilfe): fertiger Code für OLED/TFT neben der Heizung.
+- **Erklärmodus:** ⓘ an Fachbegriffen in den Einstellungen und eine Begriffsliste unter Hilfe.
+- **Sprachen:** Deutsch, English, Français, Nederlands, Español.
 
 ### Neu in 2.11
 - **Stromtarif wählbar** (⚙ Einstellungen › Strom & Speicher › Preise): Festpreis oder Dynamisch (Strombörse). Bei Festpreis sind Strombörse, Preisgrenzen, Preis-Sensor und Speicher-Netzladen ausgeblendet und ausgeschaltet.
@@ -179,10 +195,10 @@ Hell und dunkel, Handy und Tablet: ![](docs/dunkel.png)
 
 1. **HACS → ⋮ → Benutzerdefinierte Repositories**
    URL `https://github.com/chrissi9290/Antminer-Heizung`, Typ **Integration** → Hinzufügen
-2. **Antminer Heizung** suchen → **Herunterladen**
+2. **Energiezentrale** suchen → **Herunterladen**
 3. **Home Assistant neu starten**
-4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Antminer Heizung“**
-5. In der Seitenleiste erscheint **Antminer Heizung**.
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Energiezentrale“**
+5. In der Seitenleiste erscheint **Energiezentrale**.
 
 ## Einrichtung Schritt für Schritt
 
@@ -313,7 +329,7 @@ Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne K
 
 ## Dashboard-Karte
 
-Die Karte wird automatisch geladen. Im Dashboard „Karte hinzufügen“ → „Antminer Heizung“ wählen oder per YAML:
+Die Karte wird automatisch geladen. Im Dashboard „Karte hinzufügen“ → „Energiezentrale“ wählen oder per YAML:
 
 ```yaml
 type: custom:antminer-heizung-card
@@ -390,7 +406,7 @@ Neue Zähler (Langzeitstatistik): `sensor.s21_heizung_strom` (Miner-Strom), `sen
 - Alles kostenlos, keine Premium-Sperren
 
 **1.1.0**
-- Neuer Name: Antminer Heizung – für alle wassergekühlten Antminer. Interne Kennung und Entitäten bleiben gleich, ein Update ist ohne Neueinrichtung möglich.
+- Neuer Name: Energiezentrale – für alle wassergekühlten Antminer. Interne Kennung und Entitäten bleiben gleich, ein Update ist ohne Neueinrichtung möglich.
 - Bis zu vier Miner in einem Kühlkreis
 - Gewinn pro Stunde mit Live-Bitcoin-Daten, brutto und nach Netzstrom
 - Lernende Abkühlkurve für „Reicht bis“

@@ -1,14 +1,14 @@
 {
-  "title": "Antminer Heizung",
+  "title": "Energiezentrale",
   "config": {
     "step": {
       "user": {
-        "title": "Antminer Heizung",
-        "description": "Adds the “Antminer Heizung” page to the sidebar. Assign the sensors directly on the page afterwards (bottom: “Sensoren zuordnen”)."
+        "title": "Energiezentrale",
+        "description": "Adds the “Energiezentrale” page to the sidebar. Assign the sensors directly on the page afterwards (bottom: “Sensoren zuordnen”)."
       }
     },
     "abort": {
-      "already_configured": "Antminer Heizung is already configured."
+      "already_configured": "Energiezentrale is already configured."
     }
   },
   "services": {

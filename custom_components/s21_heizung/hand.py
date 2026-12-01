@@ -18,6 +18,8 @@ ROLLEN: dict[str, str] = {
     "kamin_pumpe": "pumpe",
     "ww_ventil": "pumpe",
     "ventil": "ventil",
+    "hk2_pumpe": "pumpe",
+    "hk3_pumpe": "pumpe",
 }
 NAMEN = {
     "kuehlpumpe": "Kühlerpumpe Miner",
@@ -27,12 +29,14 @@ NAMEN = {
     "kamin_pumpe": "Kamin-Pumpe",
     "ww_ventil": "Warmwasser-Ladeventil",
     "ventil": "Dreiwegeventil",
+    "hk2_pumpe": "Heizkreis 2",
+    "hk3_pumpe": "Heizkreis 3",
 }
 AKTIONEN = ("auto", "hand", "an", "aus", "puffer", "kessel", "alle_auto")
 SCHALTBAR = ("switch", "input_boolean", "light", "fan", "cover")
 
 
-ZAEHL_ROLLEN = ("kuehlpumpe", "pumpe2", "pumpe_kuehler", "zirkpumpe", "kamin_pumpe", "ww_ventil")
+ZAEHL_ROLLEN = ("kuehlpumpe", "pumpe2", "pumpe_kuehler", "zirkpumpe", "kamin_pumpe", "ww_ventil", "hk2_pumpe", "hk3_pumpe")
 
 
 def ventil_pruefen(drin: bool | None, zirk_s: float, p_oben: float | None, vorlauf: float | None) -> str | None:

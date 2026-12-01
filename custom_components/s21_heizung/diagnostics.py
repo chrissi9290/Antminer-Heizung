@@ -1,4 +1,4 @@
-"""Diagnose-Daten (Einstellungen → Geräte & Dienste → Antminer Heizung → Diagnose herunterladen)."""
+"""Diagnose-Daten (Einstellungen → Geräte & Dienste → Energiezentrale → Diagnose herunterladen)."""
 
 from __future__ import annotations
 

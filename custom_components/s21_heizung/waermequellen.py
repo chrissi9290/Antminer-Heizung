@@ -1,0 +1,137 @@
+"""Weitere Wärmequellen und Schutz: Wärmepumpe (SG-Ready), Solarthermie, Frostschutz.
+
+SG-Ready (zwei Schaltkontakte der Wärmepumpe):
+    1 = Sperre      (Kontakt 1 an, 2 aus)
+    2 = Normal      (aus, aus)
+    3 = Empfehlung  (aus, an)   – PV-Überschuss: Wärmepumpe darf mehr laufen
+    4 = Anlaufbefehl (an, an)
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+SG = {1: (True, False), 2: (False, False), 3: (False, True), 4: (True, True)}
+
+
+def _f(v: Any, d: float = 0.0) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return d
+
+
+def wp_lohnt(jaz: float, waerme_ct: float, mining_ct: float) -> bool:
+    """Was bringt eine kWh Überschuss mehr? Wärmepumpe: JAZ × Wärmewert; Miner: Wärmewert + Mining-Ertrag."""
+    return jaz * waerme_ct > waerme_ct + mining_ct
+
+
+def sg_stufe(vorrang: str, ueberschuss_w: float, ab_w: float, puffer_voll: bool, lohnt: bool, gesperrt: bool) -> int:
+    if gesperrt:
+        return 1
+    if puffer_voll or ueberschuss_w < ab_w:
+        return 2
+    if vorrang == "miner":
+        return 2
+    if vorrang == "wp" or lohnt:
+        return 3
+    return 2
+
+
+class Waermequellen:
+    def __init__(self, ctrl: Any) -> None:
+        self.c = ctrl
+        self.sg = 2
+        self.sg_grund = ""
+        self._sg_at = -1e9
+        self._frost_an: float | None = None
+        self._frost_last = -1e9
+        self.frost = ""
+        self._frost_push = ""
+
+    # ------------------------------------------------------------ Wärmepumpe SG-Ready
+    async def wp_tick(self) -> None:
+        c = self.c
+        if not c.cfg("wp_sg_aktiv") or not (c.ent("wp_sg1") or c.ent("wp_sg2")):
+            self.sg_grund = ""
+            return
+        pv = c.f("pv")
+        ueb = (pv or 0) + (max(0.0, c.total_power() or 0) if str(c.cfg("wp_vorrang") or "auto") != "miner" else 0)
+        rolle = "puffer1_oben" if c.ent("puffer1_oben") else "puffer_oben"
+        p = c.f(rolle)
+        voll = p is not None and p >= _f(c.cfg("wp_puffer_max"), 55)
+        rent = c.rent or {}
+        lohnt = wp_lohnt(_f(c.cfg("wp_jaz"), 3.5), _f(rent.get("waerme_ct"), 10), _f(rent.get("mining_ct"), 8))
+        ziel = sg_stufe(str(c.cfg("wp_vorrang") or "auto"), ueb, _f(c.cfg("wp_sg_ab_w"), 1500), voll, lohnt, bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt())
+        halte = _f(c.cfg("wp_halte_min"), 15) * 60
+        if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1:
+            return
+        if ziel != self.sg or time.monotonic() - self._sg_at > 3600:
+            k1, k2 = SG[ziel]
+            await c.switch("wp_sg1", k1)
+            await c.switch("wp_sg2", k2)
+            self.sg = ziel
+            self._sg_at = time.monotonic()
+        self.sg_grund = {
+            1: "Sperre (§14a)",
+            2: "Normal" + (" – Puffer voll" if voll else " – Miner nutzt den Überschuss" if ueb >= _f(c.cfg("wp_sg_ab_w"), 1500) else ""),
+            3: f"PV-Überschuss – Wärmepumpe darf mehr ({'lohnt mehr als Mining' if lohnt else 'Vorrang Wärmepumpe'})",
+            4: "Anlaufbefehl",
+        }[ziel]
+
+    # ------------------------------------------------------------ Solarthermie
+    def st_platz_k(self) -> float:
+        """Vormittags bei viel Sonne Platz im Puffer lassen: Abschalttemperatur des Miners um … K senken."""
+        c = self.c
+        if not c.cfg("st_aktiv") or not c.ent("st_kollektor"):
+            return 0.0
+        from homeassistant.util import dt as dt_util
+
+        jetzt = dt_util.now()
+        if jetzt.hour >= int(_f(c.cfg("st_platz_bis"), 12)):
+            return 0.0
+        prog = c.prog("heute") if hasattr(c, "prog") else None
+        if prog is None or prog < _f(c.cfg("st_prognose_kwh"), 15):
+            return 0.0
+        return _f(c.cfg("st_platz_k"), 5)
+
+    def st_anzeige(self) -> dict[str, Any]:
+        c = self.c
+        if not c.ent("st_kollektor"):
+            return {}
+        return {"kollektor": c.f("st_kollektor"), "pumpe": c.on_or_pos("st_pumpe") if c.ent("st_pumpe") else None, "platz_k": self.st_platz_k()}
+
+    # ------------------------------------------------------------ Frostschutz
+    async def frost_tick(self) -> None:
+        """Bei Frost den Notkühler-Kreis regelmäßig kurz umwälzen, wenn er sonst steht."""
+        c = self.c
+        if not c.cfg("frost_aktiv") or not c.ent("pumpe_kuehler"):
+            self.frost = ""
+            return
+        aussen = c.aussen()
+        grenze = _f(c.cfg("frost_temp"), 3)
+        jetzt = time.monotonic()
+        if self._frost_an is not None:
+            if jetzt - self._frost_an >= _f(c.cfg("frost_lauf_min"), 3) * 60:
+                self._frost_an = None
+                if "pumpe_kuehler" not in c.pumps() or not c.running():
+                    await c.switch("pumpe_kuehler", False)
+            return
+        if aussen is None or aussen > grenze:
+            self.frost = ""
+            return
+        self.frost = f"Frostschutz aktiv ({aussen:.0f} °C außen)".replace(".", ",")
+        if c.s("pumpe_kuehler") == "on":
+            self._frost_last = jetzt
+            return
+        if jetzt - self._frost_last >= _f(c.cfg("frost_intervall_min"), 60) * 60:
+            self._frost_last = jetzt
+            self._frost_an = jetzt
+            await c.switch("pumpe_kuehler", True)
+            from homeassistant.util import dt as dt_util
+
+            tag = dt_util.now().date().isoformat()
+            if self._frost_push != tag:
+                self._frost_push = tag
+                c.notifier._send("frost", "❄️ Frostschutz", f"{aussen:.0f} °C außen – der Notkühler-Kreis wird jetzt regelmäßig kurz umgewälzt.".replace(".", ","), [], force=False)

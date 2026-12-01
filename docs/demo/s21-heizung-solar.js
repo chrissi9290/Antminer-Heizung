@@ -1,4 +1,4 @@
-/* Antminer Heizung – Solar-Seite (PV, Verbrauch, Speicher 1–3, Prognose, Verlauf, Amortisation) */
+/* Energiezentrale – Solar-Seite (PV, Verbrauch, Speicher 1–3, Prognose, Verlauf, Amortisation) */
 
 export const SOLAR_NAV = `<button data-view="solar" class="nur-solar">☀️ Solar</button>`;
 

@@ -1,6 +1,6 @@
 # In HACS aufnehmen lassen (Standard-Liste)
 
-Damit „Antminer Heizung“ in HACS ohne „Benutzerdefiniertes Repository“ gefunden wird:
+Damit „Energiezentrale“ in HACS ohne „Benutzerdefiniertes Repository“ gefunden wird:
 
 1. **GitHub-Repository vorbereiten**
    - Beschreibung (oben rechts, „About“): z. B. *Bitcoin-Miner (Antminer S21 Hydro u. a.) als Heizung und für PV-Überschuss – Home Assistant Integration*

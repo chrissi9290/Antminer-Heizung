@@ -165,7 +165,7 @@ class Effizienztest:
             raise
         except Exception as err:  # noqa: BLE001
             self.grund = f"Abgebrochen: {err}"
-            _LOGGER.warning("Antminer Heizung: Effizienztest %s", self.grund)
+            _LOGGER.warning("Energiezentrale: Effizienztest %s", self.grund)
         finally:
             self.laeuft = False
             self.messungen = [m for m in self.messungen if m.get("_d")]

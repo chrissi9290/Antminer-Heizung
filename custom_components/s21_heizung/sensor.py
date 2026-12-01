@@ -34,8 +34,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             StatusSensor(),
             MinerLeistungSensor(),
             WaermeSensor(),
-            EuroSensor(ERTRAG_ENTITY_ID, "ertrag", "Antminer Heizung Ertrag pro Stunde", "mdi:bitcoin"),
-            EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Antminer Heizung Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
+            EuroSensor(ERTRAG_ENTITY_ID, "ertrag", "Energiezentrale Ertrag pro Stunde", "mdi:bitcoin"),
+            EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Energiezentrale Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
             *[ZaehlerSensor(*z) for z in ZAEHLER],
             *[PrognoseSensor(*p) for p in PROGNOSE],
         ]
@@ -53,7 +53,7 @@ class StatusSensor(SensorEntity):
     """Was die Regelung gerade tut, z. B. „2400 W – PV-Überschuss (10:20)“."""
 
     _attr_should_poll = False
-    _attr_name = "Antminer Heizung Status"
+    _attr_name = "Energiezentrale Status"
     _attr_unique_id = "s21_heizung_status"
     # große, sich ständig ändernde Daten nicht in die Datenbank schreiben
     _unrecorded_attributes = frozenset({"pv_prognose", "pv_check", "em", "netzladen", "labor", "fahrplan", "pool", "haus", "rentabel", "miner", "rangfolge", "jahresbericht"})
@@ -80,7 +80,7 @@ class StatusSensor(SensorEntity):
 class PvUeberschussSensor(SensorEntity):
     """Positiv = Überschuss (Einspeisung), negativ = Netzbezug."""
 
-    _attr_name = "Antminer Heizung PV-Überschuss"
+    _attr_name = "Energiezentrale PV-Überschuss"
     _attr_unique_id = "s21_heizung_pv_ueberschuss"
     _attr_icon = "mdi:solar-power"
     _attr_device_class = SensorDeviceClass.POWER
@@ -174,7 +174,7 @@ class _CtrlSensor(SensorEntity):
 class MinerLeistungSensor(_CtrlSensor):
     """Leistung aller Miner zusammen."""
 
-    _attr_name = "Antminer Heizung Miner-Leistung gesamt"
+    _attr_name = "Energiezentrale Miner-Leistung gesamt"
     _attr_unique_id = "s21_heizung_miner_leistung"
     _attr_icon = "mdi:flash"
     _attr_device_class = SensorDeviceClass.POWER
@@ -218,7 +218,7 @@ class WaermeSensor(RestoreSensor):
     """
 
     _attr_should_poll = False
-    _attr_name = "Antminer Heizung Wärme"
+    _attr_name = "Energiezentrale Wärme"
     _attr_unique_id = "s21_heizung_waerme"
     _attr_icon = "mdi:radiator"
     _attr_device_class = SensorDeviceClass.ENERGY
@@ -278,11 +278,11 @@ def _kw(ctrl, key: str) -> float:
 
 # entity_id-Endung, Name, Schlüssel, Einheit, Geräteklasse, Statusklasse, Symbol
 ZAEHLER = [
-    ("strom", "Antminer Heizung Miner-Strom", "strom", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:lightning-bolt"),
-    ("netzstrom", "Antminer Heizung Miner-Netzstrom", "netz", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:transmission-tower"),
-    ("pvstrom", "Antminer Heizung Miner-PV-Strom", "pv", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:solar-power"),
-    ("sats", "Antminer Heizung Bitcoin erheizt", "sats", "sats", None, SensorStateClass.TOTAL_INCREASING, "mdi:bitcoin"),
-    ("ertrag_gesamt", "Antminer Heizung Ertrag gesamt", "ertrag", "EUR", SensorDeviceClass.MONETARY, SensorStateClass.TOTAL, "mdi:cash"),
+    ("strom", "Energiezentrale Miner-Strom", "strom", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:lightning-bolt"),
+    ("netzstrom", "Energiezentrale Miner-Netzstrom", "netz", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:transmission-tower"),
+    ("pvstrom", "Energiezentrale Miner-PV-Strom", "pv", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, "mdi:solar-power"),
+    ("sats", "Energiezentrale Bitcoin erheizt", "sats", "sats", None, SensorStateClass.TOTAL_INCREASING, "mdi:bitcoin"),
+    ("ertrag_gesamt", "Energiezentrale Ertrag gesamt", "ertrag", "EUR", SensorDeviceClass.MONETARY, SensorStateClass.TOTAL, "mdi:cash"),
 ]
 
 
@@ -329,10 +329,10 @@ class ZaehlerSensor(RestoreSensor):
 
 
 PROGNOSE = [
-    ("heute", "Antminer Heizung PV-Prognose heute", "kWh"),
-    ("rest", "Antminer Heizung PV-Prognose heute noch", "kWh"),
-    ("morgen", "Antminer Heizung PV-Prognose morgen", "kWh"),
-    ("jetzt", "Antminer Heizung PV-Prognose jetzt", "W"),
+    ("heute", "Energiezentrale PV-Prognose heute", "kWh"),
+    ("rest", "Energiezentrale PV-Prognose heute noch", "kWh"),
+    ("morgen", "Energiezentrale PV-Prognose morgen", "kWh"),
+    ("jetzt", "Energiezentrale PV-Prognose jetzt", "W"),
 ]
 
 

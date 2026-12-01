@@ -1,4 +1,4 @@
-/* Demo-Modus der Antminer Heizung: Beispieldaten statt echter Sensoren. Nichts davon schaltet echte Geräte. */
+/* Demo-Modus der Energiezentrale: Beispieldaten statt echter Sensoren. Nichts davon schaltet echte Geräte. */
 function shiftFP(fp){
   const f=JSON.parse(JSON.stringify(fp));const st=f.stunden||[];if(!st.length)return f;
   const h0=new Date(st[0].t);const now=new Date();const off=Math.round((new Date(now.getFullYear(),now.getMonth(),now.getDate(),now.getHours())-new Date(h0.getFullYear(),h0.getMonth(),h0.getDate(),h0.getHours()))/3600e3)*3600e3;

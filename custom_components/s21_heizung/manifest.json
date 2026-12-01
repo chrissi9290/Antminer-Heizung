@@ -1,6 +1,6 @@
 {
   "domain": "s21_heizung",
-  "name": "Antminer Heizung",
+  "name": "Energiezentrale",
   "codeowners": [
     "@chrissi9290"
   ],
@@ -17,5 +17,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/chrissi9290/Antminer-Heizung/issues",
   "requirements": [],
-  "version": "2.11.0"
+  "version": "3.0.0"
 }

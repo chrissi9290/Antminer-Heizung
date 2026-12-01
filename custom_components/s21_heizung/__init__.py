@@ -1,4 +1,4 @@
-"""Antminer Heizung – eigene Seite in Home Assistant für die Miner-Heizung."""
+"""Energiezentrale – eigene Seite in Home Assistant für die Miner-Heizung."""
 
 from __future__ import annotations
 
@@ -186,6 +186,10 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .energiemanager import em_pruefen
 
             out[key] = em_pruefen(val)
+        elif key == "raeume":
+            from .raeume import raeume_pruefen
+
+            out[key] = raeume_pruefen(val)
         elif key == "km":
             from .kleinminer import km_pruefen
 
@@ -194,7 +198,9 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
             num = vol.Coerce(float)(val)
-            if "ausrichtung" in key:
+            if key in ("wetter_lat", "wetter_lon"):
+                pass
+            elif "ausrichtung" in key:
                 num = ((num + 180) % 360) - 180  # −180 … 180, 0 = Süd, −90 = Ost
             elif num < 0:
                 raise vol.Invalid(f"{key} darf nicht negativ sein")
@@ -364,7 +370,7 @@ def ws_get_config(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Zuordnung, Rollen und Einstellungen an die Seite liefern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     connection.send_result(
         msg["id"],
@@ -384,7 +390,7 @@ def ws_set_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Zuordnung von der Seite speichern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     unknown = set(msg["entities"]) - ROLE_KEYS
     if unknown:
@@ -407,7 +413,7 @@ def ws_set_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Preise, Grenzwerte und Push-Einstellungen speichern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
     options = {**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **msg["settings"]}}
@@ -426,11 +432,11 @@ def ws_test_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """Testnachricht an den eingestellten Dienst."""
     notifier: Notifier | None = hass.data.get(DOMAIN, {}).get("notifier")
     if notifier is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     ok = notifier._send(
         "test",
-        "✅ Antminer Heizung",
+        "✅ Energiezentrale",
         "Testnachricht – Push-Nachrichten funktionieren.",
         [{"action": "S21_PUMPE_AN", "title": "Pumpe einschalten"}],
         force=True,
@@ -452,7 +458,7 @@ def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     """Alle Einstellungen, Zuordnungen, Grenzwerte und die gelernte Abkühlkurve als Sicherung."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     connection.send_result(msg["id"], _export_daten(hass, entry))
 
@@ -514,9 +520,9 @@ async def _auto_backup(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     try:
         await hass.async_add_executor_job(schreiben)
-        _LOGGER.info("Antminer Heizung: Sicherung vor dem Update auf %s angelegt: %s", VERSION, name)
+        _LOGGER.info("Energiezentrale: Sicherung vor dem Update auf %s angelegt: %s", VERSION, name)
     except OSError:
-        _LOGGER.warning("Antminer Heizung: Sicherung vor dem Update fehlgeschlagen", exc_info=True)
+        _LOGGER.warning("Energiezentrale: Sicherung vor dem Update fehlgeschlagen", exc_info=True)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/spotpreise", vol.Required("start"): str, vol.Required("ende"): str})
@@ -577,11 +583,11 @@ async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Sicherung einspielen. Unbekannte Schlüssel werden übersprungen."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     data = msg["data"]
     if data.get("typ") != BACKUP_TYPE:
-        connection.send_error(msg["id"], "invalid_backup", "Das ist keine Sicherung der Antminer Heizung")
+        connection.send_error(msg["id"], "invalid_backup", "Das ist keine Sicherung der Energiezentrale")
         return
     try:
         roles: dict[str, str] = {}
@@ -625,7 +631,7 @@ async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Effizienztest starten oder abbrechen."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     if msg["aktion"] == "start":
         err = await ctrl.test_start()
@@ -644,7 +650,7 @@ async def ws_fahrplan(hass: HomeAssistant, connection: websocket_api.ActiveConne
     """Fahrplan heute/morgen (Stundenwerte) für die Seite."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     if msg.get("neu") or not ctrl.fahrplan:
         await ctrl.preise_laden(sofort=True)
@@ -665,7 +671,7 @@ async def ws_lotto(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """Solo-Lotto ein- oder ausschalten (alle verbundenen Miner oder einer)."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None or ctrl.lotto is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     nrs = [msg["nr"]] if msg.get("nr") else sorted(hass.data.get(DOMAIN, {}).get("braiins", {}).keys())
     if not nrs:
@@ -700,7 +706,7 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Handbetrieb: Gerät auf Auto/Hand stellen oder von Hand schalten."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     if msg["aktion"] == "zaehler_reset":
         err = ctrl.handb.zaehler_reset(msg.get("rolle") or "")
@@ -732,7 +738,7 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     entry = _entry(hass)
     if ctrl is None or entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     from .kleinminer import km_pruefen
 
@@ -808,6 +814,95 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], {"km": km, "settings": _settings(entry)})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/raeume",
+        vol.Required("aktion"): vol.In(["liste", "modus", "boost", "boost_aus", "alle_modus"]),
+        vol.Optional("id", default=""): str,
+        vol.Optional("modus", default=""): str,
+        vol.Optional("temp"): vol.Coerce(float),
+        vol.Optional("minuten"): vol.Coerce(float),
+        vol.Optional("liste"): list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Räume: Liste speichern, Modus setzen, Boost starten/beenden."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    entry = _entry(hass)
+    if ctrl is None or entry is None:
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        return
+    from .raeume import MODI, raeume_pruefen
+
+    cfg = _settings(entry)
+    r = raeume_pruefen(cfg.get("raeume") or {})
+    aktion = msg["aktion"]
+    speichern = False
+    if aktion == "liste":
+        try:
+            r = raeume_pruefen({"liste": msg.get("liste") or []})
+        except vol.Invalid as err:
+            connection.send_error(msg["id"], "invalid", str(err))
+            return
+        speichern = True
+    elif aktion in ("modus", "alle_modus"):
+        if msg["modus"] not in MODI:
+            connection.send_error(msg["id"], "invalid", "Modus auto, manuell oder aus")
+            return
+        for raum in r["liste"]:
+            if aktion == "alle_modus" or raum["id"] == msg["id"]:
+                raum["modus"] = msg["modus"]
+                if msg.get("temp") is not None:
+                    raum["manuell"] = round(min(30.0, max(5.0, float(msg["temp"]))) * 2) / 2
+        speichern = True
+    elif aktion == "boost":
+        ctrl.raeume.boost_setzen(msg["id"], float(msg.get("minuten") or cfg.get("r_boost_min") or 60), float(msg.get("temp") or cfg.get("r_boost_temp") or 24))
+    elif aktion == "boost_aus":
+        ctrl.raeume.boost_aus(msg["id"])
+    if speichern:
+        stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+        hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "raeume": r}})
+    ctrl.raeume.sofort()
+    await ctrl.raeume.tick()
+    ctrl.publish()
+    connection.send_result(msg["id"], {"raeume": r, "settings": _settings(entry)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/zuhause",
+        vol.Required("aktion"): vol.In(["wetter", "ort_suchen", "muell", "spardose"]),
+        vol.Optional("q", default=""): str,
+        vol.Optional("neu", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_zuhause(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Wetterbericht, Ortssuche, Müllkalender, Sats-Spardose (auch für die Dashboard-Karten)."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        return
+    aktion = msg["aktion"]
+    try:
+        if aktion == "wetter":
+            await ctrl.wetter.abrufen(sofort=msg["neu"] or not ctrl.wetter.daten)
+            lat, lon, name = ctrl.wetter.ort()
+            connection.send_result(msg["id"], {"daten": ctrl.wetter.daten, "warnungen": ctrl.wetter.warnungen, "fehler": ctrl.wetter.fehler, "ort": name, "lat": lat, "lon": lon})
+        elif aktion == "ort_suchen":
+            connection.send_result(msg["id"], {"orte": await ctrl.wetter.suchen(msg["q"])})
+        elif aktion == "muell":
+            await ctrl.muell.abrufen(sofort=msg["neu"] or not ctrl.muell.termine)
+            connection.send_result(msg["id"], {"termine": ctrl.muell.anzeige(), "quelle": ctrl.muell.quelle, "fehler": ctrl.muell.fehler, "kalender": ctrl.muell.kalender()})
+        else:
+            await ctrl.spardose.abrufen(sofort=msg["neu"])
+            connection.send_result(msg["id"], ctrl.spardose.anzeige())
+    except Exception as err:  # noqa: BLE001
+        connection.send_error(msg["id"], "failed", str(err) or "Abruf fehlgeschlagen")
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/braiins_info"})
 @callback
 def ws_braiins_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -825,7 +920,7 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     connection.send_result(msg["id"], sammeln(hass, entry))
 
@@ -836,7 +931,7 @@ async def ws_ertraege(hass: HomeAssistant, connection: websocket_api.ActiveConne
     """Tageswerte (geschätzt aus der Hashrate) und echte Braiins-Pool-Auszahlungen – für Steuer-Liste und Pool-Vergleich."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     if msg.get("pool_neu") and ctrl.pool:
         if await ctrl.pool.abrufen(str(ctrl.cfg("pool_token") or ""), sofort=True):
@@ -940,7 +1035,7 @@ async def _braiins_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 neu[k] = v
     if neu and stored:
         hass.config_entries.async_update_entry(entry, options={**entry.options, **neu})
-        _LOGGER.info("Antminer Heizung: %d Miner-Werte automatisch zugeordnet", len(neu))
+        _LOGGER.info("Energiezentrale: %d Miner-Werte automatisch zugeordnet", len(neu))
 
 
 def _reload_later(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -968,7 +1063,7 @@ async def ws_braiins_connect(hass: HomeAssistant, connection: websocket_api.Acti
 
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     nr = str(msg["nr"])
     old = _braiins_conns(entry).get(nr, {})
@@ -1005,7 +1100,7 @@ async def ws_braiins_connect(hass: HomeAssistant, connection: websocket_api.Acti
 def ws_braiins_disconnect(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
     nr = str(msg["nr"])
     conns = _braiins_conns(entry)
@@ -1090,7 +1185,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 
@@ -1122,7 +1217,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         state = hass.states.get(old)
         if state and state.state == "on":
             await hass.services.async_call("automation", "turn_off", {"entity_id": old, "stop_actions": True}, blocking=True)
-            _LOGGER.info("Antminer Heizung: alte Paket-Automation %s abgeschaltet", old)
+            _LOGGER.info("Energiezentrale: alte Paket-Automation %s abgeschaltet", old)
 
     controller.start()
 

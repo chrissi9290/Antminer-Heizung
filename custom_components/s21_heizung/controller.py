@@ -317,6 +317,15 @@ class Controller:
         from .kleinminer import Kleinminer
 
         self.km = Kleinminer(self)
+        from .raeume import Raeume
+        from .waermequellen import Waermequellen
+        from .zuhause import Muell, Spardose, Wetter
+
+        self.raeume = Raeume(self)
+        self.wetter = Wetter(self)
+        self.muell = Muell(self)
+        self.spardose = Spardose(self)
+        self.wq = Waermequellen(self)
         self.miner_will = True
         self.netzladen: dict[str, Any] = {}
         self._netzladen_an: bool | None = None
@@ -580,6 +589,12 @@ class Controller:
             await self.handb.tick()
             self.handb.zaehlen()
             await self.km.tick()
+            await self.raeume.tick()
+            await self.wq.wp_tick()
+            await self.wq.frost_tick()
+            for hol in (self.wetter.abrufen, self.muell.abrufen, self.spardose.abrufen):
+                self.hass.async_create_task(hol())
+            self.muell.tick_push()
             await self.netzladen_tick()
             self.pvcheck_tick()
             await self.prognose_tick()
@@ -611,7 +626,7 @@ class Controller:
                 self._labor_saved = time.monotonic()
                 self.save()
         except Exception:  # noqa: BLE001 – Regelung darf nie stehenbleiben
-            _LOGGER.exception("Antminer Heizung: Fehler in der Regelung")
+            _LOGGER.exception("Energiezentrale: Fehler in der Regelung")
         self.publish()
 
     def busy(self) -> bool:
@@ -624,7 +639,7 @@ class Controller:
         try:
             await self.hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=True)
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Antminer Heizung: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
+            _LOGGER.warning("Energiezentrale: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
 
     async def switch(self, role: str, on: bool, zwang: bool = False) -> None:
         """Rolle schalten. Geräte im Handbetrieb nur, wenn die Sicherheit es verlangt (zwang)."""
@@ -861,7 +876,7 @@ class Controller:
             self.notaus = reason
             self.notaus_at = time.monotonic()
             self.status = f"NOTAUS – {reason} ({dt_util.now().strftime('%H:%M')})"
-            _LOGGER.warning("Antminer Heizung: Notaus – %s", reason)
+            _LOGGER.warning("Energiezentrale: Notaus – %s", reason)
         self.publish()
 
     def _luft_heiss(self) -> float | None:
@@ -998,7 +1013,7 @@ class Controller:
             "miner_w": self.total_power(),
             "minw": self.nv("min_watt"),
             "maxw": self.profil_max() * len(self.miners()),
-            "aus": self.nv("puffer_aus"),
+            "aus": self.nv("puffer_aus") - self.wq.st_platz_k(),
             "ein": self.nv("puffer_ein"),
             "vor_unter": self.nv("vorrang_unter"),
             "vor_w": self.profil_vorrang(),
@@ -1156,7 +1171,7 @@ class Controller:
                 werte = aus_attributen({"prices": liste, "unit_of_measurement": st.attributes.get("unit_of_measurement", "")}, parse)
                 quelle = "Tibber"
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Antminer Heizung: tibber.get_prices fehlgeschlagen", exc_info=True)
+                _LOGGER.debug("Energiezentrale: tibber.get_prices fehlgeschlagen", exc_info=True)
         self.preise = je_stunde(werte, dt_util.as_local)
         cfg = self._settings()
         self.calc_rentabel()
@@ -1187,6 +1202,15 @@ class Controller:
                 return "billig" if ct < self.rent["grenze_kuehler_ct"] else "teuer" if ct >= self.rent["grenze_ct"] else ""
             return ""
         return self.preis_klasse.get(self._stunde(t), "")
+
+    def _fp_cfg(self) -> dict[str, Any]:
+        """Einstellungen für den Fahrplan – mit „Puffer-Soll nach Heizkurve“ die gelernte Vorlauftemperatur + 3 K."""
+        cfg = self._settings()
+        if cfg.get("hk_auto") and getattr(self, "raeume", None):
+            soll = self.raeume.puffer_soll()
+            if soll is not None:
+                cfg = {**cfg, "fp_soll_tag": soll, "fp_soll_nacht": max(30.0, soll - 3)}
+        return cfg
 
     def dyn_tarif(self) -> bool:
         """Dynamischer Tarif (Strombörse) gewählt? Bei Festpreis bleibt der Preis-Sensor unbeachtet."""
@@ -1247,7 +1271,7 @@ class Controller:
         from .fahrplan import simulieren
 
         await self._wetter_stunden()
-        cfg = self._settings()
+        cfg = self._fp_cfg()
         liter = float(cfg.get("puffer_liter") or 1000)
         from . import planer
 
@@ -1307,14 +1331,14 @@ class Controller:
             self.fahrplan["anwendung"] = "ueberschuss" if self.ueberschuss() else "heizung"
             self.fahrplan["einspeise_ct"] = float(cfg.get("einspeiseverguetung") or 0) * 100
         except Exception:  # noqa: BLE001
-            _LOGGER.exception("Antminer Heizung: Fahrplan konnte nicht gerechnet werden")
+            _LOGGER.exception("Energiezentrale: Fahrplan konnte nicht gerechnet werden")
             self.fahrplan = {"ok": False, "grund": "Fehler beim Rechnen"}
 
     def plan_um(self, t: Any) -> dict[str, Any] | None:
         """Vorgabe des Fahrplans für jetzt (None = normale Regelung)."""
         from . import planer
 
-        cfg = self._settings()
+        cfg = self._fp_cfg()
         strategie = str(cfg.get("fp_strategie") or "regelung")
         if self.ueberschuss():
             mct = float((self.rent or {}).get("mining_ct") or 0)
@@ -1436,9 +1460,9 @@ class Controller:
             else:
                 await self.hass.services.async_call(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
             self._netzladen_an = an
-            _LOGGER.info("Antminer Heizung: Netzladen %s", "an" if an else "aus")
+            _LOGGER.info("Energiezentrale: Netzladen %s", "an" if an else "aus")
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Antminer Heizung: Netzladen-Schalter %s nicht schaltbar", eid, exc_info=True)
+            _LOGGER.warning("Energiezentrale: Netzladen-Schalter %s nicht schaltbar", eid, exc_info=True)
 
     # ---------------------------------------------------------------- PV-Prognose (eigene oder Sensoren)
     def prog_eigen(self) -> bool:
@@ -1503,7 +1527,7 @@ class Controller:
                     await p.abrufen_openmeteo(self.hass, lat, lon, flaechen, verlust, wr)
             except Exception as err:  # noqa: BLE001
                 p.fehler = str(err) or err.__class__.__name__
-                _LOGGER.warning("Antminer Heizung: PV-Prognose nicht abrufbar: %s", p.fehler)
+                _LOGGER.warning("Energiezentrale: PV-Prognose nicht abrufbar: %s", p.fehler)
         if p.geaendert:
             p.geaendert = False
             self.save()
@@ -1570,7 +1594,7 @@ class Controller:
         if gedimmt != self._p14a_war:
             self._p14a_war = gedimmt
             self.next_auto = 0  # Signal geändert: sofort neu regeln
-            _LOGGER.info("Antminer Heizung: §14a-Signal %s", "gedimmt" if gedimmt else "frei")
+            _LOGGER.info("Energiezentrale: §14a-Signal %s", "gedimmt" if gedimmt else "frei")
         if not gedimmt or self.phase != "laeuft" or self.busy() or not self.running():
             return
         limit = float(self.cfg("p14a_limit_w") or 4200)
@@ -1806,10 +1830,11 @@ class Controller:
 
         self.handb = Handbetrieb(self, data.get("hand"))
         self.km.laden(data.get("km"))
+        self.raeume.laden(data.get("raeume"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten()}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1880,4 +1905,12 @@ class Controller:
             "pumpen_zaehler": self.handb.zaehler_anzeige(),
             "ventil_warnung": self.handb.ventil_warnung,
             "kleinminer": self.km.anzeige(),
+            "raeume": self.raeume.anzeige(),
+            "wetter": self.wetter.kurz(),
+            "muell": self.muell.anzeige()[:8],
+            "muell_info": {"quelle": self.muell.quelle, "fehler": self.muell.fehler},
+            "spardose": self.spardose.anzeige(),
+            "wp": {"sg": self.wq.sg, "grund": self.wq.sg_grund} if self.cfg("wp_sg_aktiv") else {},
+            "solarthermie": self.wq.st_anzeige(),
+            "frost": self.wq.frost,
         }

@@ -1,4 +1,4 @@
-# 🔥 Antminer Heating – heat your home with bitcoin miners in Home Assistant
+# ⚡ Energiezentrale – heating, power and home in Home Assistant
 
 A Home Assistant integration that turns **water-cooled Antminers** (e.g. S21 Hydro, S19 Hydro – Braiins OS, VNish or Bitmain firmware) into a **heating system** – one miner or up to four in the same cooling loop. It works with a buffer tank, PV surplus, wood stove, oil boiler and hot water, and comes with its own full-screen page in the sidebar. Everything is configured **on the page**, no YAML.
 
@@ -25,9 +25,9 @@ Try the page with sample data, no installation: `https://chrissi9290.github.io/A
 
 ## Installation
 1. HACS → Integrations → ⋮ → Custom repositories → `https://github.com/chrissi9290/Antminer-Heizung` (category Integration).
-2. Install “Antminer Heizung”, restart Home Assistant.
-3. Settings → Devices & services → Add integration → “Antminer Heizung”.
-4. Open “Antminer Heizung” in the sidebar – the setup wizard starts automatically.
+2. Install “Energiezentrale”, restart Home Assistant.
+3. Settings → Devices & services → Add integration → “Energiezentrale”.
+4. Open “Energiezentrale” in the sidebar – the setup wizard starts automatically.
 
 ## Dashboard card
 ```yaml
