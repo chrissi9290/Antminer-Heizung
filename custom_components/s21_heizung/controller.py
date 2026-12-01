@@ -109,14 +109,20 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     if i.get("kamin_stop") and i.get("kamin_an") and not kuehler:
         out["grund"] = "Kamin läuft – Miner pausiert"
         return out
+    if i.get("ohne_puffer") and not kuehler and i.get("hk_pumpe") is False:
+        out["grund"] = "Heizkreispumpe aus – keine Wärmeabnahme"
+        return out
 
+    out["bedarf"] = True
     cap = i["maxw"]
     if not kuehler and not ww and unten is not None and unten > aus - 5:
         cap = i["minw"] + (aus - unten) / 5 * (i["maxw"] - i["minw"])
     pv = i.get("pv")
     pvw = (max(0.0, i.get("miner_w") or 0) + pv - 100) if pv is not None else 0
     speicher_wartet = False
-    if i.get("speicher_aktiv"):
+    if i.get("pv_zuteilung") is not None and pv is not None:
+        pvw = i["pv_zuteilung"] - 100  # Energiemanager: Anteil des Miners nach der Rangfolge
+    elif i.get("speicher_aktiv"):
         akku = i.get("akku_w")
         if not i.get("speicher_ok"):
             pvw, speicher_wartet = 0, True
@@ -125,6 +131,16 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     netz_max = i.get("netz_max") or 0
     if netz_max > 0 and pv is not None:
         cap = min(cap, max(0.0, i.get("miner_w") or 0) + pv + netz_max)
+    gedrosselt = False
+    if i.get("drossel") and i.get("drossel_temp") is not None:
+        from .ersatz import drossel
+
+        d_cap = drossel(cap, i["minw"], i["drossel_temp"], i.get("drossel_ab", 60), i.get("drossel_bis", 66))
+        gedrosselt = d_cap < cap - 1
+        cap = d_cap
+    p14a = i.get("p14a_w")
+    if p14a is not None and p14a < cap:
+        cap = p14a
     vorrang = not kuehler and oben is not None and oben < i["vor_unter"]
     prog = i.get("prognose")
     sonne = i.get("schwelle", 0) > 0 and prog is not None and prog >= i["schwelle"]
@@ -173,6 +189,8 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         elif speicher_wartet:
             soc = i.get("soc")
             out["grund"] = "Hausspeicher lädt zuerst" + (f" ({soc:.0f} %)" if soc is not None else "")
+        elif p14a is not None and cap < i["minw"]:
+            out["grund"] = "§14a: Netzbetreiber dimmt"
         elif netz_max > 0 and cap < i["minw"]:
             out["grund"] = "Netzbezug-Grenze erreicht"
         elif pm == "teuer":
@@ -200,6 +218,10 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         extra.append("Akku lädt später")
     if netz_max > 0 and z >= cap - 1 and cap < i["maxw"]:
         extra.append("Netzgrenze")
+    if gedrosselt and z >= cap - 1:
+        extra.append(f"gedrosselt bei {i['drossel_temp']:.0f} °C")
+    if p14a is not None and z >= cap - 1:
+        extra.append("§14a gedimmt")
     out["grund"] = g + (f" ({', '.join(extra)})" if extra else "")
     return out
 
@@ -285,6 +307,16 @@ class Controller:
         self._rang_at = -1e9
         self.pool: Any = None
         self._jb_jahr = 0
+        self._kamin_tipp_tag = ""
+        from .energiemanager import Energiemanager
+
+        self.em = Energiemanager(self)
+        self.miner_will = True
+        self.netzladen: dict[str, Any] = {}
+        self._netzladen_an: bool | None = None
+        self.pvcheck = None
+        self._pvcheck_t = 0.0
+        self._p14a_war = False
         self._gestoppt_at = -1e9
         from .hauswaerme import Hauswaerme
 
@@ -299,7 +331,37 @@ class Controller:
 
     # ---------------------------------------------------------------- Lesen
     def ent(self, role: str) -> str | None:
-        return self._entities().get(role)
+        e = self._entities()
+        if role in ("puffer_oben", "puffer_unten") and not self.hat_puffer():
+            # Ohne Puffer: Vorlauf/Rücklauf des Heizkreises übernehmen die Rolle von Puffer oben/unten
+            ersatz = {"puffer_oben": ("hk_vorlauf", "oel_vorlauf"), "puffer_unten": ("hk_ruecklauf", "oel_ruecklauf")}[role]
+            return next((e.get(r) for r in ersatz if e.get(r)), None)
+        return e.get(role)
+
+    def hat_puffer(self) -> bool:
+        try:
+            return bool(float(self._settings().get("hat_puffer", 1)))
+        except (TypeError, ValueError):
+            return True
+
+    def p14a_gedimmt(self) -> bool:
+        cfg = self._settings()
+        if not cfg.get("p14a_aktiv") or not self._entities().get("p14a_signal"):
+            return False
+        st = self.s("p14a_signal")
+        if st in (None, "unavailable", "unknown"):
+            return False
+        an = self.on_or_pos("p14a_signal")
+        return (not an) if cfg.get("p14a_invert") else an
+
+    def hk_pumpe(self) -> bool | None:
+        """Heizkreispumpe läuft? None = nicht zugeordnet."""
+        if not self._entities().get("zirkpumpe"):
+            return None
+        st = self.s("zirkpumpe")
+        if st in (None, "unavailable", "unknown"):
+            return None
+        return self.on_or_pos("zirkpumpe")
 
     def s(self, role: str) -> str | None:
         eid = self.ent(role)
@@ -354,17 +416,39 @@ class Controller:
             return True
         return kh is not None and kk is not None and kh > kk + 3 and kh > 40
 
+    SPEICHER = (("speicher_soc", "speicher_leistung", "speicher_kwh"), ("speicher2_soc", "speicher2_leistung", "speicher2_kwh"), ("speicher3_soc", "speicher3_leistung", "speicher3_kwh"))
+
     def akku_w(self) -> float | None:
-        v = self.f("speicher_leistung")
-        if v is None:
-            return None
-        unit = (self.attr("speicher_leistung", "unit_of_measurement") or "W").lower()
-        if unit == "kw":
-            v *= 1000
-        return -v if self.cfg("speicher_vorzeichen") else v
+        """Summe der Ladeleistung aller Speicher (W, Laden positiv)."""
+        summe, da = 0.0, False
+        for _soc, rolle, _kwh in self.SPEICHER:
+            v = self.f(rolle)
+            if v is None:
+                continue
+            unit = (self.attr(rolle, "unit_of_measurement") or "W").lower()
+            if unit == "kw":
+                v *= 1000
+            summe += -v if self.cfg("speicher_vorzeichen") else v
+            da = True
+        return summe if da else None
+
+    def soc(self) -> float | None:
+        """Gemeinsamer Ladestand aller Speicher, gewichtet nach nutzbarer Kapazität."""
+        summe, kap = 0.0, 0.0
+        for rolle, _l, kwh_key in self.SPEICHER:
+            v = self.f(rolle)
+            if v is None:
+                continue
+            k = float(self.cfg(kwh_key) or 10)
+            summe += max(0.0, min(100.0, v)) * k
+            kap += k
+        return summe / kap if kap else None
+
+    def speicher_kwh(self) -> float:
+        return sum(float(self.cfg(kwh) or 10) for soc, _l, kwh in self.SPEICHER if self.ent(soc)) or float(self.cfg("speicher_kwh") or 10)
 
     def update_speicher(self) -> None:
-        soc = self.f("speicher_soc")
+        soc = self.soc()
         lo = float(self.cfg("speicher_min_soc") or 80)
         if soc is None:
             self.speicher_ok = True
@@ -483,6 +567,12 @@ class Controller:
             await self.safety()
             self._pv_merken()
             await self.netz_guard()
+            await self.p14a_guard()
+            await self.em.tick()
+            await self.netzladen_tick()
+            self.pvcheck_tick()
+            if not self.hat_puffer() and not self.kuehler() and self.hk_pumpe() is False and self.running() and self.mode() == "Automatik":
+                self.next_auto = 0  # ohne Puffer: Heizkreis steht – sofort abschalten, nicht erst beim nächsten Takt
             if self.mode() == "Automatik" and not self.busy() and time.monotonic() >= self.next_auto:
                 await self.auto()
             await self.weather()
@@ -502,6 +592,7 @@ class Controller:
             if self.pool and await self.pool.abrufen(str(self.cfg("pool_token") or "")):
                 self.save()
             self.jahresbericht()
+            self.kamin_tipp()
             await self.labor.tick()
             if self.labor.geaendert and time.monotonic() - self._labor_saved > 300:
                 self.labor.geaendert = False
@@ -846,10 +937,10 @@ class Controller:
         """Überschuss-Mining: Akku darf später laden, wenn die PV-Prognose ihn heute sicher noch füllt."""
         if not (self.ueberschuss() and self.cfg("ueb_akku_prognose") and self.cfg("speicher_prio")):
             return False
-        soc, rest = self.f("speicher_soc"), self.f("pv_prognose_rest")
+        soc, rest = self.soc(), self.f("pv_prognose_rest")
         if soc is None or rest is None or dt_util.now().hour >= 14:
             return False
-        brauch = max(0.0, 100 - soc) / 100 * float(self.cfg("speicher_kwh") or 10)
+        brauch = max(0.0, 100 - soc) / 100 * self.speicher_kwh()
         sonne_h = max(1.0, 17 - dt_util.now().hour)
         haus = float(self.cfg("grundlast_w") or 400) / 1000 * sonne_h
         return rest - haus >= brauch * 1.5 + 2
@@ -892,13 +983,13 @@ class Controller:
             "ww_hyst": float(cfg.get("ww_hyst") or 5),
             "vorheizen": self.vorheizen,
             "vorheiz_plus": float(cfg.get("vorheiz_plus") or 0),
-            "speicher_aktiv": bool(cfg.get("speicher_prio")) and bool(self.ent("speicher_soc")),
+            "speicher_aktiv": bool(cfg.get("speicher_prio")) and any(self.ent(r) for r, _l, _k in self.SPEICHER),
             "speicher_ok": self.speicher_ok or self.akku_spaeter(),
             "speicher_umleiten": bool(cfg.get("speicher_umleiten")) or self.akku_spaeter(),
             "akku_spaeter": self.akku_spaeter() and not self.speicher_ok,
             "wolken": self.wolken,
             "abregel": self.abregel,
-            "soc": self.f("speicher_soc"),
+            "soc": self.soc(),
             "akku_w": self.akku_w(),
             "netz_max": float(cfg.get("netz_max_w") or 0),
             "kamin_stop": bool(cfg.get("kamin_stoppt_miner")) and bool(cfg.get("kamin_aktiv")),
@@ -908,6 +999,18 @@ class Controller:
             "kamin_an": self.kamin_an(),
             "sweet_w": float(cfg.get("sweet_spot_w") or 0),
             "effizienz": bool(cfg.get("effizienz_aktiv")) and self.profil_aktiv() != "Turbo",
+            "ohne_puffer": not self.hat_puffer() and not self.ueberschuss(),
+            "pv_zuteilung": self.em.miner_w if self.cfg("em_aktiv") else None,
+            "hk_pumpe": self.hk_pumpe(),
+            "p14a_w": float(cfg.get("p14a_limit_w") or 4200) if self.p14a_gedimmt() else None,
+            "drossel": bool(cfg.get("drossel_aktiv")),
+            "drossel_temp": (
+                max([x for x in (self.f("wasser1"), self._w2()) if x is not None], default=None)
+                if str(cfg.get("drossel_quelle") or "wasser") == "wasser"
+                else self.f("puffer_unten")
+            ),
+            "drossel_ab": float(cfg.get("drossel_ab") or 60),
+            "drossel_bis": float(cfg.get("drossel_bis") or 66),
         }
 
     def _w2(self) -> float | None:
@@ -921,7 +1024,10 @@ class Controller:
         if self.notaus or self.test_laeuft():
             return
         self.update_speicher()
+        if self.cfg("em_aktiv"):
+            self.em.berechnen()
         d = decide(self.inputs(), self.heizbedarf, self.ww)
+        self.miner_will = bool(d.get("bedarf"))
         self.heizbedarf = d["heizbedarf"]
         if d["ww"] != self.ww or (self.ent("ww_ventil") and (self.s("ww_ventil") == "on") != d["ww"]):
             await self.switch("ww_ventil", d["ww"])
@@ -1251,6 +1357,120 @@ class Controller:
             force=True,
         )
 
+    # ---------------------------------------------------------------- Speicher aus dem Netz laden
+    async def netzladen_tick(self) -> None:
+        cfg = self._settings()
+        eid = self.ent("netzladen_schalter")
+        if not cfg.get("netzladen_aktiv") or not eid:
+            if self._netzladen_an and eid:
+                await self._netzladen_schalten(eid, False)
+            self.netzladen = {}
+            return
+        from .netzladen import planen
+
+        jetzt = dt_util.now()
+        if not self.netzladen or self.netzladen.get("_stunde") != jetzt.hour or self.netzladen.get("_soc") is None:
+            plan = planen(self.preise, jetzt, self.soc(), self.speicher_kwh(), cfg, self.f("pv_prognose_morgen"))
+            self.netzladen = {
+                "stunden": [t.isoformat() for t in plan["stunden"]],
+                "grund": plan["grund"], "brauch_kwh": plan["brauch_kwh"], "preis_ct": plan["preis_ct"], "vergleich_ct": plan["vergleich_ct"],
+                "_stunde": jetzt.hour, "_soc": self.soc(),
+            }
+        stunde = self._stunde(jetzt).isoformat()
+        soc = self.soc()
+        laden = stunde in self.netzladen["stunden"] and soc is not None and soc < float(cfg.get("netzladen_ziel_soc") or 80)
+        self.netzladen["laedt"] = laden
+        if laden != self._netzladen_an:
+            await self._netzladen_schalten(eid, laden)
+
+    async def _netzladen_schalten(self, eid: str, an: bool) -> None:
+        dom = eid.split(".", 1)[0]
+        try:
+            if dom == "script":
+                if an:
+                    await self.hass.services.async_call("script", "turn_on", {"entity_id": eid}, blocking=False)
+            else:
+                await self.hass.services.async_call(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
+            self._netzladen_an = an
+            _LOGGER.info("Antminer Heizung: Netzladen %s", "an" if an else "aus")
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Antminer Heizung: Netzladen-Schalter %s nicht schaltbar", eid, exc_info=True)
+
+    # ---------------------------------------------------------------- PV-Fehlererkennung
+    def pvcheck_tick(self) -> None:
+        if self.pvcheck is None or not self.ent("pv_erzeugung"):
+            return
+        jetzt_m = time.monotonic()
+        sek = min(120.0, jetzt_m - self._pvcheck_t) if self._pvcheck_t else 15.0
+        self._pvcheck_t = jetzt_m
+
+        def w(rolle: str) -> float | None:
+            v = self.f(rolle)
+            if v is None:
+                return None
+            return v * 1000 if str(self.attr(rolle, "unit_of_measurement") or "").lower() == "kw" else v
+
+        n = dt_util.now()
+        sonne = (self.hass.states.get("sun.sun").state == "above_horizon") if self.hass.states.get("sun.sun") else 9 <= n.hour <= 16
+        meld = self.pvcheck.tick(
+            n.date().isoformat(), n.hour, sek, w("pv_erzeugung"), w("pv2_erzeugung") if self.ent("pv2_erzeugung") else None,
+            self.f("pv_prognose_heute"), w("pv_prognose_jetzt"), sonne, jetzt_m, float(self.cfg("pv_check_grenze") or 65),
+        )
+        if meld and self.cfg("pv_check") and self.notifier:
+            for art, text in meld:
+                self.notifier._send(art, "☀️ PV-Anlage prüfen", text, [], force=True)
+        if self.pvcheck.geaendert:
+            self.pvcheck.geaendert = False
+            self.save()
+
+    # ---------------------------------------------------------------- Kamin-Tipp
+    def kamin_tipp(self) -> None:
+        cfg = self._settings()
+        n = dt_util.now()
+        tag = n.date().isoformat()
+        if (
+            not cfg.get("kamin_tipp") or not cfg.get("kamin_aktiv") or not self.notifier
+            or self.ueberschuss() or self._kamin_tipp_tag == tag or n.hour < int(float(cfg.get("kamin_tipp_uhr") or 15))
+        ):
+            return
+        self._kamin_tipp_tag = tag
+        ab = dt_util.parse_datetime(str((self.fahrplan or {}).get("kamin_ab") or ""))
+        if not ab:
+            return
+        ab = dt_util.as_local(ab)
+        bis = int(float(cfg.get("kamin_tipp_bis") or 22))
+        if ab.date() != n.date() or ab.hour >= bis or self.kamin_an():
+            return
+        teile = [f"Der Puffer reicht laut Fahrplan nur bis etwa {ab.strftime('%H:%M')} Uhr"]
+        aussen = self.aussen()
+        if aussen is not None:
+            teile.append(f"draußen {aussen:.0f} °C".replace(".", ","))
+        morgen = self.f("pv_prognose_morgen")
+        if morgen is not None:
+            teile.append(f"PV morgen {morgen:.0f} kWh")
+        self.notifier._send("kamin_tipp", "🔥 Heute Abend Kamin anmachen?", " · ".join(teile) + ". Ein Feuer heute Abend hält den Puffer warm.", [], force=True)
+
+    # ---------------------------------------------------------------- §14a: Dimmsignal sofort befolgen
+    async def p14a_guard(self) -> None:
+        gedimmt = self.p14a_gedimmt()
+        if gedimmt != self._p14a_war:
+            self._p14a_war = gedimmt
+            self.next_auto = 0  # Signal geändert: sofort neu regeln
+            _LOGGER.info("Antminer Heizung: §14a-Signal %s", "gedimmt" if gedimmt else "frei")
+        if not gedimmt or self.phase != "laeuft" or self.busy() or not self.running():
+            return
+        limit = float(self.cfg("p14a_limit_w") or 4200)
+        if self.total_power() <= limit + 150:
+            return
+        zeit = dt_util.now().strftime("%H:%M")
+        if limit < self.nv("min_watt"):
+            self.status = f"§14a: Netzbetreiber dimmt – Miner gestoppt ({zeit})"
+            self.run(self.sequence_stop())
+        else:
+            self.status = f"{int(limit)} W – §14a gedimmt ({zeit})"
+            await self.set_power(int(limit // 100 * 100))
+        self.publish()
+
     # ---------------------------------------------------------------- Netzbezug-Grenze (sofort)
     async def netz_guard(self) -> None:
         grenze = float(self.cfg("netz_max_w") or 0)
@@ -1363,10 +1583,9 @@ class Controller:
         miner_kw = 0.0 if self.kuehler() else self.total_power() / 1000 * float(cfg.get("wasseranteil") or 90) / 100
         oel_kw = 0.0
         if cfg.get("oel_aktiv") and self.labor._oel_an():
-            if cfg.get("kessel") == "gas":
-                oel_kw = float(cfg.get("gas_leistung_kw") or 15)
-            else:
-                oel_kw = float(cfg.get("oel_duese_lh") or 0) * float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100
+            from .ersatz import kessel_kw
+
+            oel_kw = kessel_kw(cfg)
         kamin = self.f("kamin_waerme") if self.ent("kamin_waerme") else None
         if self.haus.messen(
             dt_util.now().date().isoformat(),
@@ -1425,15 +1644,9 @@ class Controller:
             effs = [self.f(m["efficiency"]) for m in self.miners() if m.get("efficiency")]
             effs = [e for e in effs if e and 5 < e < 60]
             jth = sum(effs) / len(effs) if effs else 16.0
-        if cfg.get("kessel") == "gas":
-            w = float(cfg.get("gaspreis") or 0) / max(0.1, float(cfg.get("gas_wirkungsgrad") or 95) / 100)
-            ersatz = "Gas"
-        elif cfg.get("oel_aktiv"):
-            w = float(cfg.get("oelpreis") or 0) / max(0.1, float(cfg.get("oel_kwh_liter") or 10) * float(cfg.get("kesselwirkungsgrad") or 85) / 100)
-            ersatz = "Öl"
-        else:
-            w = float(cfg.get("holzpreis_rm") or 0) / max(1.0, float(cfg.get("holz_kwh_rm") or 2100) * float(cfg.get("kamin_wirkungsgrad") or 75) / 100)
-            ersatz = "Holz"
+        from .ersatz import waerme_preis
+
+        w, ersatz = waerme_preis(cfg)
         r = rentabel(self.netzwerk.daten, self.f("btc_kurs"), float(cfg.get("pool_gebuehr") or 0), jth, w, float(cfg.get("wasseranteil") or 90) / 100)
         if r:
             jetzt = self.aktueller_preis() * 100
@@ -1469,10 +1682,13 @@ class Controller:
         from .lotto import Lotto
 
         self.lotto = Lotto(self, data.get("lotto"))
+        from .pvcheck import PvCheck
+
+        self.pvcheck = PvCheck(data.get("pvcheck"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1526,6 +1742,12 @@ class Controller:
             "abregel": self.abregel,
             "akku_spaeter": self.akku_spaeter(),
             "rangfolge": self._rang,
+            "p14a_gedimmt": self.p14a_gedimmt(),
+            "em": self.em.daten(),
+            "netzladen": self.netzladen,
+            "pv_check": self.pvcheck.anzeige(float(self.cfg("pv_check_grenze") or 65)) if self.pvcheck else {},
+            "hat_puffer": self.hat_puffer(),
+            "hk_pumpe": self.hk_pumpe(),
             "pool": {"fehler": self.pool.fehler, "stand": self.pool.stand, "tage": len(self.pool.tage)} if self.pool else {},
             "rentabel": self.rent,
             "haus": {"heute_kwh": self.haus.kwh_tag(self.aussen()), "heizgrenze": (self.haus.modell or {}).get("heizgrenze"), "tage": len(self.haus.punkte)},

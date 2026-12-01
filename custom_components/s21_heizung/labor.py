@@ -153,6 +153,7 @@ class Labor:
             netz_w = float(e.get("netzanteil_w") or 0)
             pv_w = float(e.get("pv_anteil_w") if e.get("pv_anteil_w") is not None else max(0.0, p - netz_w))
             self._add("pv_kwh", pv_w / 1000 * h)
+            self.tag["pv"] = self.tag.get("pv", 0.0) + pv_w / 1000 * h
             self._add("netz_kwh", netz_w / 1000 * h)
             if getattr(c, "ueberschuss", lambda: False)():
                 self._add("ueb_stunden", h)
@@ -360,7 +361,7 @@ class Labor:
             "rekorde": self.rekorde,
             "erfolge": self.erfolge_liste(),
             "monate": {k: {a: round(b, 3) for a, b in v.items()} for k, v in sorted(self.monate.items())[-13:]},
-            "heute": {"eur": round(self.tag.get("eur", 0.0), 3), "kwh": round(self.tag.get("kwh", 0.0), 2)},
+            "heute": {"eur": round(self.tag.get("eur", 0.0), 3), "kwh": round(self.tag.get("kwh", 0.0), 2), "strom_kwh": round(self.tag.get("strom", 0.0), 2), "pv_kwh": round(self.tag.get("pv", 0.0), 2)},
             "wache": {"zustand": self.wache["zustand"], "neustarts": self.wache["neustarts"][-5:]},
             "board": self.board,
         }

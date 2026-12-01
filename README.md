@@ -9,6 +9,38 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.6
+- **Energiemanager** (Solar-Seite): Rangfolge für den Sonnenstrom per Ziehen oder ▲▼, z. B. Speicher → E-Auto → Miner → Heizstab. Bis zu 8 Verbraucher:
+  - **Wallbox / E-Auto** (Ladestrom in A über eine Zahl-Entität, z. B. von go-e, Easee, openWB, Wallbox; Schalter „Laden erlauben“; Phasen; Mindest-/Höchststrom). Modi: Aus, Nur Sonne, Sonne + Minimum, Sofort, **Ziel** (z. B. 80 % bis 7 Uhr – lädt mit Sonne und schaltet auf volle Leistung, wenn es sonst nicht mehr reicht).
+  - **Regelbar** (Heizstab o. Ä. mit Leistung in W oder %), **Schalter** (fester Verbrauch). Mit Mindestlaufzeit, Ein- und Ausschaltverzögerung.
+  - Der Hausspeicher wird nicht gesteuert, bekommt aber seinen Platz in der Reihenfolge; der Miner erhält seinen Anteil als PV-Zuteilung für die normale Regelung.
+- **PV-Überwachung:** vergleicht jeden Tag den Ertrag mit der Prognose (Push, wenn 3 Tage am Stück deutlich unter dem Üblichen), meldet einen Wechselrichter, der am Tag 30 min nichts liefert, und – bei zwei Wechselrichtern – wenn sich ihr Verhältnis stark ändert.
+- **Speicher aus dem Netz laden:** mit dynamischem Tarif in den günstigsten Stunden bis zur eingestellten Uhrzeit, wenn morgen wenig PV erwartet wird und der Preis deutlich unter den teuren Stunden danach liegt. Gesteuert über einen Schalter (z. B. ein input_boolean mit Automation für deinen Wechselrichter).
+- **Tarif-Rechner:** „Lohnt ein dynamischer Stromtarif?“ – rechnet den echten Netzbezug der letzten 12 Monate Stunde für Stunde mit den Börsenpreisen (energy-charts.info, Fraunhofer ISE, Daten Bundesnetzagentur | SMARD.de, CC BY 4.0) nach, auch mit Miner in den billigsten Stunden.
+
+### Neu in 2.5
+- **Solar-Seite (☀️):** einschaltbar unter ⚙ Einstellungen › Anwendung („PV-Anlage – Solar-Seite anzeigen“). Zeigt:
+  - Energiefluss live (PV, Netz, Haus, Speicher, Miner) mit Eigenverbrauch, Autarkie, Auslastung der Anlage und Prognose jetzt
+  - Heute: erzeugt, verbraucht, eingespeist, bezogen, Ersparnis, CO₂ und „Wohin ging der Sonnenstrom?“, dazu die Tageskurve mit Prognose
+  - Prognose heute/noch/morgen mit Stundenbalken und den besten 3-Stunden-Fenstern für große Verbraucher
+  - Speicher einzeln und gesamt mit „voll um“ / „leer um“
+  - Verlauf 7 Tage, 30 Tage und 12 Monate mit Tabelle
+  - Bilanz seit Inbetriebnahme mit Amortisation und CO₂
+  - Hinweis „Jetzt Großverbraucher einschalten“ bei Überschuss und vollem Speicher
+- Energiewerte kommen automatisch aus dem **Energie-Dashboard** von Home Assistant (sonst als Näherung aus den Leistungs-Sensoren); die Stundenprognose aus Forecast.Solar/Solcast im Energie-Dashboard oder aus Solcast-Attributen.
+- **Bis zu 3 Hausspeicher** mit eigener Kapazität. Regelung (Speicher zuerst, Akku später laden) und Anzeige rechnen mit dem gemeinsamen, nach Kapazität gewichteten Ladestand.
+- Neue Sensoren: PV-Erzeugung 2 (zweiter Wechselrichter), Hausverbrauch, PV-Prognose heute gesamt und jetzt.
+
+### Neu in 2.4
+- **Anlagen-Check** (⚙ Einstellungen): findet fehlende oder offline Sensoren, falsche Einheiten (°F, kW, GH/s), vertauschte Fühler (Puffer oben/unten, Wasser 1/2), ein falsches Vorzeichen am Netzsensor, eine stehende Pumpe bei laufendem Miner, unpassende Grenzwerte und Lücken in der Ausstattung.
+- **Weitere Zusatzheizungen:** Wärmepumpe (WP-Tarif und Jahresarbeitszahl), Pellets und Fernwärme. Alle Vergleiche, der Wärmepreis, die Rentabilität und der Jahresbericht rechnen damit.
+- **Heizung ohne Puffer:** Der Miner speist direkt in den Heizkreis. Geregelt wird über Heizkreis-Vorlauf und -Rücklauf („Aus bei Puffer unten“ gilt dann für den Rücklauf); steht die Heizkreispumpe, stoppt der Miner sofort.
+- **§14a EnWG:** Steuersignal des Netzbetreibers zuordnen – solange gedimmt, begrenzt die Integration die Leistung aller Miner sofort auf den eingestellten Wert (Standard 4,2 kW). Den Netzentgelt-Rabatt (Modul 1 Pauschale, Modul 2 je kWh) zeigen Jahresbericht und Miner-Vergleich.
+- **Kamin-Tipp per Push:** Ab einer einstellbaren Uhrzeit prüft die Integration den Fahrplan; wird der Puffer vor der eingestellten Abendstunde leer, kommt ein Hinweis mit Außentemperatur und PV-Prognose für morgen.
+- **Leistung nach Temperatur:** Zwischen „Drosseln ab“ und „Nur noch Mindestleistung bei“ wird die Leistung stufenlos zurückgenommen – wahlweise nach Miner-Wasser oder Puffer unten. Weniger Takten, weniger Notaus.
+- **Automatische Sicherung vor jedem Update** (Ordner `s21_heizung_sicherungen`, die letzten 10; Einspielen direkt auf der Seite) und ein Fenster **„Was ist neu“** nach dem Update.
+- **Eigenes Logo** im Ordner `brand/` (ab Home Assistant 2026.3) und Vorbereitung für die HACS-Standardliste (siehe `docs/VEROEFFENTLICHEN.md`).
+
 ### Neu in 2.3
 - **Ausstattung wählen:** Unter ⚙ Einstellungen › Anwendung stellst du ein, ob du einen Kamin hast, welche Zusatzheizung (keine, Öl oder Gas), ob Warmwasser über den Puffer läuft und ob ein Hausspeicher da ist. Sensoren, Einstellungen und Auswertungen zeigen nur noch, was dazu passt – bei reinem Überschuss-Mining verschwinden Puffer, Kamin, Kessel und Pumpen komplett.
 - **Gasheizung:** Gaspreis, Wirkungsgrad, Brennwert und Kesselleistung; alle Vergleiche („Vorteil gegenüber Gas“, „Gas gespart“, Wärmepreis, Jahresbericht, Rentabilität) rechnen mit Gas statt Öl.

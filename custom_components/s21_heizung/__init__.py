@@ -82,15 +82,29 @@ def _settings(entry: ConfigEntry) -> dict[str, Any]:
     return ausstattung({**SETTINGS, **entry.options.get(SETTINGS_KEY, {})}, entry.options.get(SETTINGS_KEY, {}), entry.options)
 
 
+KESSEL_ARTEN = ("keiner", "oel", "gas", "wp", "pellets", "fernwaerme")
+
+
 def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> dict[str, Any]:
     """Ausstattung aus älteren Versionen ableiten (Kessel, Hausspeicher, Warmwasser) und oel_aktiv daraus setzen."""
     kessel = str(s.get("kessel") or "")
-    if kessel not in ("keiner", "oel", "gas"):
+    if kessel not in KESSEL_ARTEN:
         kessel = "oel" if float(s.get("oel_aktiv") or 0) else "keiner"
     s["kessel"] = kessel
-    s["oel_aktiv"] = 1.0 if kessel in ("oel", "gas") else 0.0  # „Kessel vorhanden“ – gilt für Öl und Gas
+    if isinstance(s.get("pv_seit"), str):
+        try:
+            from datetime import datetime as _dt
+
+            s["pv_seit"] = _dt.fromisoformat(s["pv_seit"]).timestamp() if s["pv_seit"] else 0.0
+        except ValueError:
+            s["pv_seit"] = 0.0
+    s["oel_aktiv"] = 1.0 if kessel != "keiner" else 0.0  # „Zusatzheizung vorhanden“ – gilt für alle Arten
+    if str(s.get("drossel_quelle") or "") not in ("wasser", "puffer"):
+        s["drossel_quelle"] = "wasser"
     if "hat_speicher" not in gespeichert:
-        s["hat_speicher"] = 1.0 if (rollen or {}).get("speicher_soc") or (rollen or {}).get("speicher_leistung") else 0.0
+        s["hat_speicher"] = 1.0 if any((rollen or {}).get(r) for r in ("speicher_soc", "speicher_leistung", "speicher2_soc", "speicher3_soc")) else 0.0
+    if "solar_seite" not in gespeichert:
+        s["solar_seite"] = 1.0 if (rollen or {}).get("pv_erzeugung") else 0.0
     if "ww_vorhanden" not in gespeichert:
         s["ww_vorhanden"] = 1.0 if (rollen or {}).get("ww_temp") or float(s.get("ww_aktiv") or 0) else 0.0
     if not float(s.get("ww_vorhanden") or 0):
@@ -138,6 +152,10 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             if v not in (("regelung", "pv", "boerse", "waerme", "manuell") if key == "fp_strategie" else ("regelung", "aus", "pv")):
                 raise vol.Invalid(f"{key}: ungültiger Wert {v}")
             out[key] = v
+        elif key == "em":
+            from .energiemanager import em_pruefen
+
+            out[key] = em_pruefen(val)
         elif key in SETTINGS_TEXT:
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
@@ -400,6 +418,10 @@ def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     if entry is None:
         connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
+    connection.send_result(msg["id"], _export_daten(hass, entry))
+
+
+def _export_daten(hass: HomeAssistant, entry: ConfigEntry, version: str = VERSION) -> dict[str, Any]:
     numbers = {}
     for key in NUMBERS:
         st = hass.states.get(NUMBER_ENTITY.format(key))
@@ -413,19 +435,103 @@ def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
             st = hass.states.get(default)
             selects[key] = st.state if st and st.state not in OFF_STATES else None
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
-    connection.send_result(
-        msg["id"],
-        {
-            "typ": BACKUP_TYPE,
-            "version": VERSION,
-            "erstellt": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "zuordnung": {k: v for k, v in _stored_roles(entry).items() if k in ROLE_KEYS},
-            "einstellungen": _settings(entry),
-            "grenzwerte": {k: v for k, v in numbers.items() if v is not None},
-            "auswahl": {k: v for k, v in selects.items() if v},
-            "abkuehlung": ctrl.lern.daten() if ctrl else {},
-        },
-    )
+    return {
+        "typ": BACKUP_TYPE,
+        "version": version,
+        "erstellt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "zuordnung": {k: v for k, v in _stored_roles(entry).items() if k in ROLE_KEYS},
+        "einstellungen": _settings(entry),
+        "grenzwerte": {k: v for k, v in numbers.items() if v is not None},
+        "auswahl": {k: v for k, v in selects.items() if v},
+        "abkuehlung": ctrl.lern.daten() if ctrl else {},
+    }
+
+
+# ---------------------------------------------------------------- Automatische Sicherung bei Updates
+BACKUP_DIR = "s21_heizung_sicherungen"
+
+
+async def _auto_backup(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Beim ersten Start einer neuen Version: Stand von vorher als Datei sichern (die letzten 10 bleiben)."""
+    import asyncio
+    import json
+
+    from homeassistant.helpers.storage import Store
+
+    store = Store(hass, 1, f"{DOMAIN}.version")
+    alt = (await store.async_load() or {}).get("version")
+    if alt == VERSION:
+        return
+    await store.async_save({"version": VERSION})
+    if not alt or not float(_settings(entry).get("backup_auto", 1) or 0):
+        return
+    await asyncio.sleep(45)  # Zahlen- und Auswahl-Entitäten erst anlegen lassen
+    daten = _export_daten(hass, entry, version=alt)
+    ordner = Path(hass.config.path(BACKUP_DIR))
+    name = f"sicherung_{alt}_vor_{VERSION}_{time.strftime('%Y-%m-%d_%H-%M')}.json"
+
+    def schreiben() -> None:
+        ordner.mkdir(exist_ok=True)
+        (ordner / name).write_text(json.dumps(daten, ensure_ascii=False, indent=1), encoding="utf-8")
+        for alt_datei in sorted(ordner.glob("sicherung_*.json"))[:-10]:
+            alt_datei.unlink(missing_ok=True)
+
+    try:
+        await hass.async_add_executor_job(schreiben)
+        _LOGGER.info("Antminer Heizung: Sicherung vor dem Update auf %s angelegt: %s", VERSION, name)
+    except OSError:
+        _LOGGER.warning("Antminer Heizung: Sicherung vor dem Update fehlgeschlagen", exc_info=True)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/spotpreise", vol.Required("start"): str, vol.Required("ende"): str})
+@websocket_api.async_response
+async def ws_spotpreise(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Börsenpreise je Stunde für den Tarif-Rechner (höchstens 13 Monate)."""
+    from datetime import date
+
+    from .spotpreis import Spotpreise
+
+    entry = _entry(hass)
+    try:
+        start, ende = date.fromisoformat(msg["start"]), date.fromisoformat(msg["ende"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid", "Datum im Format JJJJ-MM-TT")
+        return
+    if (ende - start).days > 400 or ende < start:
+        connection.send_error(msg["id"], "invalid", "Zeitraum höchstens 13 Monate")
+        return
+    sp = hass.data.setdefault(DOMAIN, {}).get("spotpreise")
+    if sp is None:
+        sp = hass.data[DOMAIN]["spotpreise"] = Spotpreise(hass)
+    zone = str((_settings(entry) if entry else {}).get("tarif_zone") or "DE-LU")
+    connection.send_result(msg["id"], await sp.laden(zone, start, ende))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/sicherungen", vol.Optional("laden"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_sicherungen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Automatische Sicherungen auflisten oder eine davon laden (zum Einspielen über import)."""
+    import json
+
+    ordner = Path(hass.config.path(BACKUP_DIR))
+    name = msg.get("laden")
+
+    def lesen() -> Any:
+        if name:
+            if "/" in name or "\\" in name or not name.startswith("sicherung_"):
+                raise ValueError("ungültiger Name")
+            return json.loads((ordner / name).read_text(encoding="utf-8"))
+        if not ordner.exists():
+            return []
+        return [{"name": f.name, "groesse": f.stat().st_size} for f in sorted(ordner.glob("sicherung_*.json"), reverse=True)]
+
+    try:
+        res = await hass.async_add_executor_job(lesen)
+    except (OSError, ValueError) as err:
+        connection.send_error(msg["id"], "not_found", f"Sicherung nicht lesbar: {err}")
+        return
+    connection.send_result(msg["id"], {"daten": res} if name else {"liste": res})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/import", vol.Required("data"): dict})
@@ -827,7 +933,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 
@@ -889,6 +995,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             sensor.refresh()
 
     entry.async_on_unload(entry.add_update_listener(_options_updated))
+    entry.async_create_background_task(hass, _auto_backup(hass, entry), f"{DOMAIN}_sicherung")
     return True
 
 

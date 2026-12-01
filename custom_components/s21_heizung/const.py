@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.3.0"
+VERSION = "2.6.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -42,14 +42,27 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("ventil", "cover.ventil_heizung", ["cover", "switch", "binary_sensor", "input_boolean"], "Dreiwegeventil Puffer/Regulär", "3-way valve"),
         ("zirkpumpe", "switch.shellyplugmg3_70af09e48ebc", ["switch", "binary_sensor"], "Zirkulationspumpe Heizkreis", "Heating circulation pump"),
         ("aussentemp", "", ["sensor", "weather"], "Außentemperatur (optional)", "Outdoor temperature (optional)"),
+        ("hk_vorlauf", "", ["sensor"], "Heizkreis Vorlauf (ohne Puffer: Miner → Heizkörper)", "Heating flow (no buffer)"),
+        ("hk_ruecklauf", "", ["sensor"], "Heizkreis Rücklauf (ohne Puffer: Heizkörper → Miner)", "Heating return (no buffer)"),
     ],
     "prognose": [
         ("pv_prognose_rest", "sensor.energy_production_today_remaining", ["sensor"], "PV-Prognose heute noch (kWh)", "PV forecast remaining today (kWh)"),
         ("pv_prognose_morgen", "sensor.energy_production_tomorrow", ["sensor"], "PV-Prognose morgen (kWh)", "PV forecast tomorrow (kWh)"),
         ("strompreis_dyn", "", ["sensor"], "Dynamischer Strompreis (optional – Tibber, Nord Pool, EPEX Spot, aWATTar …)", "Dynamic electricity price (optional)"),
+    ],
+    "solar": [
         ("pv_erzeugung", "", ["sensor"], "PV-Erzeugung (W, optional – für das Energiefluss-Bild)", "PV production (W, optional)"),
-        ("speicher_soc", "", ["sensor"], "Hausspeicher Ladestand (%, optional)", "Home battery SOC (%, optional)"),
-        ("speicher_leistung", "", ["sensor"], "Hausspeicher Leistung (W, optional – Laden positiv)", "Home battery power (W, charge positive)"),
+        ("pv2_erzeugung", "", ["sensor"], "PV-Erzeugung 2 (W, optional – zweiter Wechselrichter/String)", "PV production 2 (W, optional)"),
+        ("haus_verbrauch", "", ["sensor"], "Hausverbrauch gesamt (W, optional – sonst berechnet)", "House consumption (W, optional)"),
+        ("pv_prognose_heute", "sensor.energy_production_today", ["sensor"], "PV-Prognose heute gesamt (kWh, optional)", "PV forecast today total (kWh)"),
+        ("pv_prognose_jetzt", "sensor.power_production_now", ["sensor"], "PV-Prognose Leistung jetzt (W, optional)", "PV forecast power now (W)"),
+        ("speicher_soc", "", ["sensor"], "Speicher 1 Ladestand (%)", "Battery 1 SOC (%)"),
+        ("speicher_leistung", "", ["sensor"], "Speicher 1 Leistung (W – Laden positiv)", "Battery 1 power (W, charge positive)"),
+        ("speicher2_soc", "", ["sensor"], "Speicher 2 Ladestand (%, optional)", "Battery 2 SOC (%)"),
+        ("speicher2_leistung", "", ["sensor"], "Speicher 2 Leistung (W – Laden positiv)", "Battery 2 power (W)"),
+        ("speicher3_soc", "", ["sensor"], "Speicher 3 Ladestand (%, optional)", "Battery 3 SOC (%)"),
+        ("speicher3_leistung", "", ["sensor"], "Speicher 3 Leistung (W – Laden positiv)", "Battery 3 power (W)"),
+        ("netzladen_schalter", "", ["switch", "input_boolean", "script"], "Speicher aus dem Netz laden (Schalter, optional)", "Charge battery from grid (switch)"),
     ],
     "miner": [
         ("miner_switch", "switch.s21_active", ["switch"], "Miner 1 an/aus", "Miner on/off"),
@@ -109,6 +122,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("profil", "select.s21_heizung_profil", ["select"], "Profil Eco/Normal/Turbo/Auto (von der Integration)", "Profile"),
         ("status", "sensor.s21_heizung_status", ["sensor", "input_text"], "Status (von der Integration)", "Status"),
         ("heizbedarf", "binary_sensor.s21_heizung_heizbedarf", ["binary_sensor"], "Heizbedarf (von der Integration)", "Heat demand"),
+        ("p14a_signal", "", ANY_ONOFF, "§14a-Steuersignal des Netzbetreibers (an = gedimmt, optional)", "§14a grid operator signal (on = dimmed)"),
     ],
 }
 
@@ -117,7 +131,8 @@ STEP_TITLES = {
     "pumpen": ("Pumpen & Wetter", "Pumps & weather"),
     "anlage": ("Miner-Kreis & Puffer 2", "Miner loop & buffer 2"),
     "heizung": ("Heizsystem (Kamin, Kessel, Heizkreis)", "Heating system"),
-    "prognose": ("PV-Prognose & Speicher", "PV forecast & battery"),
+    "prognose": ("PV-Prognose & Strompreis", "PV forecast & price"),
+    "solar": ("Solar & Speicher", "Solar & batteries"),
     "miner": ("Miner 1", "Miner 1"),
     "miner2": ("Miner 2", "Miner 2"),
     "miner3": ("Miner 3", "Miner 3"),
@@ -141,6 +156,37 @@ SETTINGS: dict[str, Any] = {
     "puffer_liter": 1000.0,
     "wasseranteil": 90.0,
     "speicher_kwh": 16.0,
+    "speicher2_kwh": 10.0,
+    "speicher3_kwh": 10.0,
+    # 2.5: Solar-Seite
+    "solar_seite": 0.0,  # Solar-Seite anzeigen
+    "pv_kwp": 10.0,  # installierte Leistung
+    "pv_kosten": 0.0,  # € Anschaffung PV (+ Speicher) für die Amortisation
+    "pv_seit": 0.0,  # Inbetriebnahme der PV (Unix-Sekunden, wie „inbetriebnahme“)
+    "co2_g_kwh": 380.0,  # g CO2 je kWh Netzstrom (Strommix)
+    "solar_tipp": 1.0,  # Hinweis „Jetzt Großverbraucher einschalten“
+    "solar_tipp_w": 1500.0,  # ab so viel Einspeisung
+    # 2.6: Energiemanager (Rangfolge für den Überschuss, Wallbox, Heizstab …)
+    "em_aktiv": 0.0,
+    "em": {"liste": [], "rang": ["speicher", "miner"]},
+    "speicher_max_w": 5000.0,  # größte Ladeleistung aller Speicher zusammen
+    # 2.6: PV-Fehlererkennung
+    "pv_check": 1.0,
+    "pv_check_grenze": 65.0,  # % vom Üblichen – darunter an 3 Tagen am Stück: Hinweis
+    # 2.6: Speicher günstig aus dem Netz laden (dynamischer Tarif)
+    "netzladen_aktiv": 0.0,
+    "netzladen_ziel_soc": 80.0,
+    "netzladen_leistung_w": 3000.0,
+    "netzladen_max_ct": 25.0,
+    "netzladen_spread_ct": 6.0,  # mindestens so viel billiger als die teuren Stunden danach
+    "netzladen_wirkungsgrad": 85.0,
+    "netzladen_pv_grenze": 12.0,  # kWh PV morgen – darüber kein Netzladen
+    "netzladen_bis_uhr": 7.0,
+    # 2.6: Tarif-Rechner
+    "tarif_zone": "DE-LU",
+    "tarif_aufschlag_ct": 19.0,  # brutto je kWh zusätzlich zum Börsenpreis (Netzentgelt, Abgaben, Marge)
+    "tarif_grund_dyn": 12.0,  # €/Monat
+    "tarif_grund_fest": 12.0,  # €/Monat
     "grundlast_w": 400.0,
     "ventil_invert": 0.0,  # 1 = Ventil "auf/an" bedeutet Puffer im System
     "netz_negativ": 1.0,  # 1 = Netzsensor meldet Überschuss/Einspeisung negativ
@@ -200,7 +246,31 @@ SETTINGS: dict[str, Any] = {
     "gaspreis": 0.12,  # €/kWh Gas
     "gas_wirkungsgrad": 95.0,  # %
     "gas_kwh_m3": 10.5,  # Brennwert kWh je m³
-    "gas_leistung_kw": 15.0,  # Wärmeleistung des Gaskessels, wenn der Brenner läuft
+    "gas_leistung_kw": 15.0,  # Wärmeleistung des Kessels/der Wärmepumpe, wenn er läuft (alles außer Öl)
+    # 2.4: weitere Zusatzheizungen
+    "wp_strompreis": 0.28,  # €/kWh Wärmepumpen-Tarif
+    "wp_jaz": 3.5,  # Jahresarbeitszahl
+    "pelletpreis": 0.35,  # €/kg
+    "pellet_kwh_kg": 4.8,  # kWh/kg
+    "pellet_wirkungsgrad": 90.0,  # %
+    "fw_preis": 0.14,  # €/kWh Fernwärme (Arbeitspreis)
+    # 2.4: Heizung ohne Puffer
+    "hat_puffer": 1.0,  # 0 = Miner speist direkt in den Heizkreis
+    # 2.4: §14a EnWG
+    "p14a_aktiv": 0.0,
+    "p14a_limit_w": 4200.0,  # W gesamt, solange gedimmt
+    "p14a_invert": 0.0,  # 1 = Signal „aus“ bedeutet gedimmt
+    "p14a_pauschale": 0.0,  # € je Jahr (Modul 1)
+    "p14a_rabatt_ct": 0.0,  # ct je kWh Netzstrom (Modul 2)
+    # 2.4: Kamin-Tipp, Leistung nach Temperatur, Backup
+    "kamin_tipp": 1.0,  # Push, wenn der Puffer heute Abend leer wird und Kamin lohnt
+    "kamin_tipp_uhr": 15.0,  # Uhrzeit der Prüfung
+    "kamin_tipp_bis": 22.0,  # Puffer leer vor dieser Uhrzeit -> Tipp
+    "drossel_aktiv": 0.0,  # Leistung vor der Abschaltgrenze stufenlos zurücknehmen
+    "drossel_quelle": "wasser",  # wasser (Miner-Wasser) oder puffer (Puffer unten)
+    "drossel_ab": 60.0,  # °C – ab hier wird gedrosselt
+    "drossel_bis": 66.0,  # °C – hier nur noch Mindestleistung
+    "backup_auto": 1.0,  # vor jedem Update automatisch sichern
     # Fahrplan-Steuerung
     "fp_strategie": "regelung",  # regelung, pv, boerse, waerme, manuell
     "fp_ausserhalb": "regelung",  # manuell außerhalb der Zeitfenster: regelung, aus, pv
@@ -271,7 +341,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"kessel", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"kessel", "drossel_quelle", "tarif_zone", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
