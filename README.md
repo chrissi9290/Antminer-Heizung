@@ -9,6 +9,21 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.8.1
+- **Einstellungen übersichtlich in Fenstern:** Reiter „Anlage & Regelung“, „Sensoren & Miner“, „Einstellungen“ und „Check, Sicherung & Hilfe“. Die Einstellungen sind nach Solar & Prognose, Strom & Speicher, Heizung, Miner sowie Push & Kosten sortiert, jede Gruppe (z. B. jede Dachfläche) in einem eigenen Kasten. Der zuletzt gewählte Reiter bleibt gemerkt.
+
+### Neu in 2.8
+- **Bis zu 4 Dachflächen** in der eigenen PV-Prognose (z. B. Anlage 1 mit Ost + West und Anlage 2 mit Süd). Jede Fläche hat Leistung, Neigung und Ausrichtung und gehört zu einer von bis zu 4 Anlagen/Wechselrichtern; jede Anlage kann eine eigene Leistungsgrenze haben (die Flächen eines Wechselrichters werden erst zusammengezählt und dann begrenzt).
+- **PV-Erzeugung 3 und 4** als Sensoren; Solar-Seite, Lernen der Prognose und PV-Überwachung zählen alle Wechselrichter zusammen.
+
+### Neu in 2.7
+- **Eigene PV-Prognose – ohne andere Integration.** Unter ⚙ Einstellungen › PV-Prognose Leistung (kWp), Neigung und Ausrichtung eintragen (bis zu zwei Dachflächen, z. B. Ost/West). Wetterdaten wahlweise:
+  - **Open-Meteo:** Einstrahlung auf die geneigte Modulfläche je Stunde, direkt abgerufen (kostenlos, ohne Konto, Daten CC BY 4.0), oder
+  - **nur deine Wetter-Entität:** Bewölkung je Stunde + eigenes Sonnenstands- und Klarhimmelmodell.
+- **Selbstlernend:** Die Prognose wird jede Stunde mit der echten Erzeugung verglichen und je Tagesstunde nachkalibriert (letzte 30 Tage) – so lernt sie Verschattung am Morgen/Abend, Schnee oder falsche Angaben.
+- Neue Sensoren `sensor.s21_heizung_pv_prognose_heute`, `_rest`, `_morgen`, `_jetzt`. Die Prognose kann im **Energie-Dashboard** als Solarprognose gewählt werden.
+- Regelung, Fahrplan, Netzladen, PV-Überwachung und Solar-Seite nutzen automatisch die eigene Prognose. Wer Forecast.Solar/Solcast behalten will, stellt „Prognose kommt von“ auf „Andere Integration“.
+
 ### Neu in 2.6
 - **Energiemanager** (Solar-Seite): Rangfolge für den Sonnenstrom per Ziehen oder ▲▼, z. B. Speicher → E-Auto → Miner → Heizstab. Bis zu 8 Verbraucher:
   - **Wallbox / E-Auto** (Ladestrom in A über eine Zahl-Entität, z. B. von go-e, Easee, openWB, Wallbox; Schalter „Laden erlauben“; Phasen; Mindest-/Höchststrom). Modi: Aus, Nur Sonne, Sonne + Minimum, Sofort, **Ziel** (z. B. 80 % bis 7 Uhr – lädt mit Sonne und schaltet auf volle Leistung, wenn es sonst nicht mehr reicht).

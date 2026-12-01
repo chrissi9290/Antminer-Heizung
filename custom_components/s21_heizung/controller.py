@@ -316,6 +316,8 @@ class Controller:
         self._netzladen_an: bool | None = None
         self.pvcheck = None
         self._pvcheck_t = 0.0
+        self.prognose = None
+        self._prog_abruf = 0.0
         self._p14a_war = False
         self._gestoppt_at = -1e9
         from .hauswaerme import Hauswaerme
@@ -571,6 +573,7 @@ class Controller:
             await self.em.tick()
             await self.netzladen_tick()
             self.pvcheck_tick()
+            await self.prognose_tick()
             if not self.hat_puffer() and not self.kuehler() and self.hk_pumpe() is False and self.running() and self.mode() == "Automatik":
                 self.next_auto = 0  # ohne Puffer: Heizkreis steht – sofort abschalten, nicht erst beim nächsten Takt
             if self.mode() == "Automatik" and not self.busy() and time.monotonic() >= self.next_auto:
@@ -937,7 +940,7 @@ class Controller:
         """Überschuss-Mining: Akku darf später laden, wenn die PV-Prognose ihn heute sicher noch füllt."""
         if not (self.ueberschuss() and self.cfg("ueb_akku_prognose") and self.cfg("speicher_prio")):
             return False
-        soc, rest = self.soc(), self.f("pv_prognose_rest")
+        soc, rest = self.soc(), self.prog("rest")
         if soc is None or rest is None or dt_util.now().hour >= 14:
             return False
         brauch = max(0.0, 100 - soc) / 100 * self.speicher_kwh()
@@ -973,7 +976,7 @@ class Controller:
             "vor_w": self.profil_vorrang(),
             "wmax": self.nv("wasser_max"),
             "schwelle": self.nv("prognose_schwelle"),
-            "prognose": self.f("pv_prognose_rest"),
+            "prognose": self.prog("rest"),
             "modus": self.s("modus"),
             "kuehler": self.kuehler(),
             "ww_aktiv": bool(cfg.get("ww_aktiv")),
@@ -1082,7 +1085,7 @@ class Controller:
                     break
             if temps and min(temps) <= float(cfg.get("vorheiz_temp") or 0):
                 reasons.append(f"kalte Nacht ({min(temps):.0f} °C)")
-        morgen = self.f("pv_prognose_morgen")
+        morgen = self.prog("morgen")
         if morgen is not None and morgen < float(cfg.get("vorheiz_pv") or 0):
             reasons.append(f"wenig Sonne morgen ({morgen:.0f} kWh)")
         hour = dt_util.now().hour
@@ -1219,8 +1222,8 @@ class Controller:
                 decide,
                 basis,
                 self.heizbedarf,
-                self.f("pv_prognose_rest"),
-                self.f("pv_prognose_morgen"),
+                self.prog("rest"),
+                self.prog("morgen"),
                 self._temp_um,
                 self.rate_k_h,
                 liter * 1.163,
@@ -1290,7 +1293,7 @@ class Controller:
         if not self.cfg("push_haehne") or not self.notifier or self.ueberschuss():
             return
         pv = self.f("pv") or 0
-        prog = self.f("pv_prognose_rest")
+        prog = self.prog("rest")
         if not self.kuehler():
             full = not self.heizbedarf and not self.ww and (self.f("puffer_unten") or 0) >= self.nv("puffer_aus") - 1
             if full and pv > 1500:
@@ -1370,7 +1373,7 @@ class Controller:
 
         jetzt = dt_util.now()
         if not self.netzladen or self.netzladen.get("_stunde") != jetzt.hour or self.netzladen.get("_soc") is None:
-            plan = planen(self.preise, jetzt, self.soc(), self.speicher_kwh(), cfg, self.f("pv_prognose_morgen"))
+            plan = planen(self.preise, jetzt, self.soc(), self.speicher_kwh(), cfg, self.prog("morgen"))
             self.netzladen = {
                 "stunden": [t.isoformat() for t in plan["stunden"]],
                 "grund": plan["grund"], "brauch_kwh": plan["brauch_kwh"], "preis_ct": plan["preis_ct"], "vergleich_ct": plan["vergleich_ct"],
@@ -1396,6 +1399,65 @@ class Controller:
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Antminer Heizung: Netzladen-Schalter %s nicht schaltbar", eid, exc_info=True)
 
+    # ---------------------------------------------------------------- PV-Prognose (eigene oder Sensoren)
+    def prog_eigen(self) -> bool:
+        return str(self.cfg("prog_quelle") or "eigen") != "extern"
+
+    def prog(self, art: str, roh: bool = False) -> float | None:
+        """PV-Prognose: heute, rest, morgen (kWh) oder jetzt (W)."""
+        if not self.prog_eigen():
+            rolle = f"pv_prognose_{art}"
+            v = self.f(rolle)
+            if v is not None and art == "jetzt" and str(self.attr(rolle, "unit_of_measurement") or "").lower() == "kw":
+                v *= 1000
+            if v is not None or not self.prognose or not self.prognose.roh:
+                return v
+        if not self.prognose:
+            return None
+        return self.prognose.werte(dt_util.now(), korrigiert=not roh).get(art)
+
+    async def prognose_tick(self) -> None:
+        p = self.prognose
+        if p is None:
+            return
+        pv = None
+        for rolle in ("pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung"):
+            v = self.f(rolle)
+            if v is not None:
+                if str(self.attr(rolle, "unit_of_measurement") or "").lower() == "kw":
+                    v *= 1000
+                pv = (pv or 0.0) + v
+        p.messen(pv, time.monotonic(), bool(self.cfg("prog_lernen")) and self.ent("pv_erzeugung") is not None)
+        jetzt = time.monotonic()
+        alter = time.time() - (p.stand or 0)
+        if not self.prog_eigen() and (self.f("pv_prognose_rest") is not None or self.f("pv_prognose_morgen") is not None):
+            pass
+        elif jetzt >= self._prog_abruf and (alter > 3600 or not p.roh):
+            self._prog_abruf = jetzt + 900  # bei Fehler frühestens in 15 min wieder
+            cfg = self._settings()
+            flaechen = []
+            for n, pre in ((1, "pv_"), (2, "pv2_"), (3, "pv3_"), (4, "pv4_")):
+                kwp = float(cfg.get(f"{pre}kwp") or (10 if n == 1 else 0))
+                if kwp > 0:
+                    flaechen.append({"kwp": kwp, "neigung": float(cfg.get(f"{pre}neigung") or 0), "ausrichtung": float(cfg.get(f"{pre}ausrichtung") or 0), "wr": int(float(cfg.get(f"pv{n}_wr") or 1))})
+            lat, lon = self.hass.config.latitude, self.hass.config.longitude
+            verlust = float(cfg.get("pv_verlust") or 14)
+            wr = {1: float(cfg.get("pv_wr_max_kw") or 0) * 1000, **{n: float(cfg.get(f"wr{n}_max_kw") or 0) * 1000 for n in (2, 3, 4)}}
+            try:
+                if str(cfg.get("prog_modell") or "openmeteo") == "wetter":
+                    wetter = self.ent("wetter")
+                    if not wetter or not wetter.startswith("weather."):
+                        raise RuntimeError("Für „Wetter-Entität“ unter Sensoren eine weather.…-Entität zuordnen")
+                    await p.abrufen_wetter(self.hass, wetter, lat, lon, flaechen, verlust, wr)
+                else:
+                    await p.abrufen_openmeteo(self.hass, lat, lon, flaechen, verlust, wr)
+            except Exception as err:  # noqa: BLE001
+                p.fehler = str(err) or err.__class__.__name__
+                _LOGGER.warning("Antminer Heizung: PV-Prognose nicht abrufbar: %s", p.fehler)
+        if p.geaendert:
+            p.geaendert = False
+            self.save()
+
     # ---------------------------------------------------------------- PV-Fehlererkennung
     def pvcheck_tick(self) -> None:
         if self.pvcheck is None or not self.ent("pv_erzeugung"):
@@ -1410,11 +1472,13 @@ class Controller:
                 return None
             return v * 1000 if str(self.attr(rolle, "unit_of_measurement") or "").lower() == "kw" else v
 
+        andere = [w(r) for r in ("pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung") if self.ent(r)]
+        weitere = sum(x for x in andere if x is not None) if andere and any(x is not None for x in andere) else None
         n = dt_util.now()
         sonne = (self.hass.states.get("sun.sun").state == "above_horizon") if self.hass.states.get("sun.sun") else 9 <= n.hour <= 16
         meld = self.pvcheck.tick(
-            n.date().isoformat(), n.hour, sek, w("pv_erzeugung"), w("pv2_erzeugung") if self.ent("pv2_erzeugung") else None,
-            self.f("pv_prognose_heute"), w("pv_prognose_jetzt"), sonne, jetzt_m, float(self.cfg("pv_check_grenze") or 65),
+            n.date().isoformat(), n.hour, sek, w("pv_erzeugung"), weitere,
+            self.prog("heute", roh=True), self.prog("jetzt", roh=True), sonne, jetzt_m, float(self.cfg("pv_check_grenze") or 65),
         )
         if meld and self.cfg("pv_check") and self.notifier:
             for art, text in meld:
@@ -1445,7 +1509,7 @@ class Controller:
         aussen = self.aussen()
         if aussen is not None:
             teile.append(f"draußen {aussen:.0f} °C".replace(".", ","))
-        morgen = self.f("pv_prognose_morgen")
+        morgen = self.prog("morgen")
         if morgen is not None:
             teile.append(f"PV morgen {morgen:.0f} kWh")
         self.notifier._send("kamin_tipp", "🔥 Heute Abend Kamin anmachen?", " · ".join(teile) + ". Ein Feuer heute Abend hält den Puffer warm.", [], force=True)
@@ -1685,10 +1749,13 @@ class Controller:
         from .pvcheck import PvCheck
 
         self.pvcheck = PvCheck(data.get("pvcheck"))
+        from .prognose import Prognose
+
+        self.prognose = Prognose(data.get("prognose"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1746,6 +1813,7 @@ class Controller:
             "em": self.em.daten(),
             "netzladen": self.netzladen,
             "pv_check": self.pvcheck.anzeige(float(self.cfg("pv_check_grenze") or 65)) if self.pvcheck else {},
+            "pv_prognose": {**self.prognose.anzeige(dt_util.now()), "eigen": self.prog_eigen()} if self.prognose and self.prognose.roh else {"eigen": self.prog_eigen(), "fehler": self.prognose.fehler if self.prognose else None},
             "hat_puffer": self.hat_puffer(),
             "hk_pumpe": self.hk_pumpe(),
             "pool": {"fehler": self.pool.fehler, "stand": self.pool.stand, "tage": len(self.pool.tage)} if self.pool else {},

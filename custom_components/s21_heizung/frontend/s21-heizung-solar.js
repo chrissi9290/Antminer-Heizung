@@ -191,11 +191,16 @@ export function installSolar(cls, h) {
     return v;
   };
 
+  const PV_ROLLEN = ["pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung"];
+
+  P._kwpGesamt = function () {
+    const st = this._settings || {};
+    return ["pv_kwp", "pv2_kwp", "pv3_kwp", "pv4_kwp"].reduce((x, k) => x + (Number(st[k]) > 0 ? Number(st[k]) : 0), 0);
+  };
+
   P._pvW = function () {
-    const a = this._sW("pv_erzeugung");
-    const b = this._sW("pv2_erzeugung");
-    if (!Number.isFinite(a) && !Number.isFinite(b)) return NaN;
-    return Math.max(0, (Number.isFinite(a) ? a : 0) + (Number.isFinite(b) ? b : 0));
+    const w = PV_ROLLEN.map((r) => this._sW(r)).filter(Number.isFinite);
+    return w.length ? Math.max(0, w.reduce((a, x) => a + x, 0)) : NaN;
   };
 
   /* Alle eingerichteten Speicher: Ladestand, Leistung (Laden positiv), nutzbare kWh */
@@ -261,9 +266,8 @@ export function installSolar(cls, h) {
     line("miner", j.miner > 30, true, j.miner);
     line("akku", Math.abs(j.akku) > 30, j.akku > 30, j.akku);
     this._set("sl-v-pv", kw(j.pv));
-    const pv1 = this._sW("pv_erzeugung");
-    const pv2 = this._sW("pv2_erzeugung");
-    this._set("sl-v-pv-sub", Number.isFinite(pv2) ? `${kw(pv1)} + ${kw(pv2)}` : Number(s.pv_kwp) > 0 && Number.isFinite(j.pv) ? `${fmt(Number(s.pv_kwp), 1)} kWp` : "");
+    const einzeln = PV_ROLLEN.map((r) => this._sW(r)).filter(Number.isFinite);
+    this._set("sl-v-pv-sub", einzeln.length > 1 ? einzeln.map(kw).join(" + ") : this._kwpGesamt() > 0 && Number.isFinite(j.pv) ? `${fmt(this._kwpGesamt(), 1)} kWp` : "");
     this._set("sl-v-netz", exp > 30 ? kw(exp) : kw(imp));
     this._set("sl-v-netz-l", !Number.isFinite(j.netz) ? "Netz" : exp > 30 ? "Einspeisung" : "Netzbezug");
     this._set("sl-v-haus", kw(hausOhne));
@@ -282,9 +286,9 @@ export function installSolar(cls, h) {
     this._set("sl-k-ev", pct(ev));
     this._set("sl-k-aut", pct(aut));
     this._set("sl-k-haus", kw(hausOhne));
-    const kwp = Number(s.pv_kwp) || 0;
+    const kwp = this._kwpGesamt();
     this._set("sl-k-last", kwp > 0 && Number.isFinite(j.pv) ? `${fmt((j.pv / (kwp * 1000)) * 100)} % von ${fmt(kwp, 1)} kWp` : "–");
-    const pj = this._sW("pv_prognose_jetzt");
+    const pj = this._progWert("jetzt");
     const fc = Number.isFinite(pj) ? pj : this._solarFcJetzt();
     this._set("sl-k-prog", Number.isFinite(fc) ? `${kw(fc)}${Number.isFinite(j.pv) && fc > 200 ? ` · ${fmt((j.pv / fc) * 100)} % erreicht` : ""}` : "–");
     const sun = this._hass.states["sun.sun"];
@@ -384,7 +388,7 @@ export function installSolar(cls, h) {
     }
     /* Ohne Energie-Dashboard: aus den Leistungs-Sensoren (Mittelwerte) */
     const cfg = this._cfg || {};
-    const ids = ["pv_erzeugung", "pv2_erzeugung", "netz", ...SPEICHER.map((x) => x[1])].map((r) => cfg[r]).filter(Boolean);
+    const ids = [...PV_ROLLEN, "netz", ...SPEICHER.map((x) => x[1])].map((r) => cfg[r]).filter(Boolean);
     const p2 = period === "day" || period === "month" ? "hour" : period;
     const res = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), statistic_ids: ids, period: p2, types: ["mean"] });
     const h = p2 === "5minute" ? 1 / 12 : 1;
@@ -406,7 +410,7 @@ export function installSolar(cls, h) {
       arr.forEach((p) => {
         const t = bucket(this._ts(p.start));
         const e = p.mean * faktor(id) * h;
-        if (id === cfg.pv_erzeugung || id === cfg.pv2_erzeugung) add(t, "pv", Math.max(0, e));
+        if (PV_ROLLEN.some((r) => cfg[r] === id)) add(t, "pv", Math.max(0, e));
         else if (id === cfg.netz) {
           const imp = Number(s.netz_negativ) ? e : -e;
           add(t, imp >= 0 ? "bezug" : "einsp", Math.abs(imp));
@@ -434,6 +438,12 @@ export function installSolar(cls, h) {
   /* Stundenprognose (W je Stundenbeginn) aus Forecast.Solar/Solcast über das Energie-Dashboard oder Solcast-Attribute */
   P._solarPrognose = async function () {
     const fc = {};
+    const eigen = this._progAttr();
+    if (eigen.stunden && (eigen.eigen !== false || !Number.isFinite(this.num("pv_prognose_rest")))) {
+      Object.entries(eigen.stunden).forEach(([t, wh]) => (fc[Number(t)] = Number(wh)));
+      this._slFc = fc;
+      return fc;
+    }
     const q = await this._energyQuellen();
     if (q && q.fc) {
       try {
@@ -494,7 +504,7 @@ export function installSolar(cls, h) {
     const eins = Number(s.einspeiseverguetung) || 0;
     this._set("sl-quelle", `Quelle: ${e.quelle}`);
     this._set("sl-t-pv", kwh(z.pv));
-    const kwp = Number(s.pv_kwp) || 0;
+    const kwp = this._kwpGesamt();
     this._set("sl-t-pv-s", kwp > 0 ? `${fmt(z.pv / kwp, 2)} kWh je kWp` : "");
     this._set("sl-t-verb", kwh(z.verb));
     const lab = (((this.st("status") || {}).attributes || {}).labor || {}).heute || {};
@@ -526,7 +536,7 @@ export function installSolar(cls, h) {
     const jetzt = Date.now();
     const summe = (von, bis) => Object.entries(fc).reduce((x, [t, w]) => (t >= von && t < bis ? x + w / 1000 : x), 0);
     const hatFc = Object.keys(fc).length > 0;
-    const sensor = (r) => this.num(r);
+    const sensor = (r) => this._kwh(r);
     const heute = Number.isFinite(sensor("pv_prognose_heute")) ? sensor("pv_prognose_heute") : hatFc ? summe(n0, n1) : NaN;
     const stunde = new Date();
     stunde.setMinutes(0, 0, 0);
@@ -539,7 +549,7 @@ export function installSolar(cls, h) {
     this._set("sl-p-rest", kwh(rest));
     this._set("sl-p-rest-s", Number.isFinite(heute) && Number.isFinite(rest) ? `Erwartet gesamt ${kwh(ist + rest)}` : "");
     this._set("sl-p-morgen", kwh(morgen));
-    const kwp = Number(s.pv_kwp) || 0;
+    const kwp = this._kwpGesamt();
     this._set("sl-p-morgen-s", Number.isFinite(morgen) && Number.isFinite(heute) && heute > 0 ? `${morgen >= heute ? "▲" : "▼"} ${fmt(Math.abs(morgen / heute - 1) * 100)} % ggü. heute` : kwp > 0 && Number.isFinite(morgen) ? `${fmt(morgen / kwp, 1)} kWh je kWp` : "");
     /* beste 3-Stunden-Fenster */
     const fenster = (von, bis) => {
@@ -565,17 +575,24 @@ export function installSolar(cls, h) {
           return `<div class="h ${t >= n1 ? "m" : ""} ${t === stunde.getTime() ? "jetzt" : ""}" title="${d.toLocaleDateString(loc(), { weekday: "short" })} ${d.getHours()}:00 · ${kw(fc[t])}"><i style="height:${(fc[t] / max) * 100}%"></i>${d.getHours() % 3 === 0 ? d.getHours() : ""}</div>`;
         })
         .join("");
-      this._set("sl-p-hinweis", "Stundenprognose: heute orange, morgen gelb. Quelle: Prognose aus dem Energie-Dashboard (Forecast.Solar/Solcast).");
+      const pa = this._progAttr();
+      this._set(
+        "sl-p-hinweis",
+        pa.stunden && pa.eigen !== false
+          ? `Stundenprognose: heute orange, morgen gelb. Eigene Berechnung · ${pa.quelle || ""}${pa.lern_tage ? ` · gelernt aus ${pa.lern_tage} Tagen (Faktor ${fmt(pa.faktor, 2)})` : " · lernt noch"}${pa.fehler ? ` · ⚠ ${pa.fehler}` : ""}`
+          : "Stundenprognose: heute orange, morgen gelb. Quelle: Prognose aus dem Energie-Dashboard (Forecast.Solar/Solcast)."
+      );
     } else {
       this.$("sl-pbars").innerHTML = "";
-      this._set("sl-p-hinweis", Number.isFinite(heute) || Number.isFinite(morgen) ? "Für die Stundenkurve die PV-Prognose (z. B. Forecast.Solar) im Energie-Dashboard von Home Assistant eintragen." : "Keine PV-Prognose gefunden. Forecast.Solar oder Solcast installieren und im Energie-Dashboard bzw. unter „Sensoren zuordnen“ eintragen.");
+      const pa = this._progAttr();
+      this._set("sl-p-hinweis", pa.fehler ? `⚠ Eigene Prognose: ${pa.fehler}` : pa.eigen !== false ? "Die eigene Prognose wird gerade berechnet – Leistung, Neigung und Ausrichtung stellst du unter ⚙ Einstellungen › PV-Prognose ein." : "Für die Stundenkurve die PV-Prognose (z. B. Forecast.Solar) im Energie-Dashboard eintragen – oder unter ⚙ Einstellungen › PV-Prognose auf „Eigene Berechnung“ stellen.");
     }
     void jetzt;
   };
 
   P._renderSolarChart = async function (fc) {
     const cfg = this._cfg || {};
-    const rollen = ["pv_erzeugung", "pv2_erzeugung", "netz", "haus_verbrauch", ...SPEICHER.map((x) => x[1]), ...SPEICHER.map((x) => x[0])];
+    const rollen = [...PV_ROLLEN, "netz", "haus_verbrauch", ...SPEICHER.map((x) => x[1]), ...SPEICHER.map((x) => x[0])];
     const ids = rollen.map((r) => cfg[r]).filter(Boolean);
     const miner = this._hass.states["sensor.s21_heizung_miner_leistung"] ? "sensor.s21_heizung_miner_leistung" : cfg.leistung;
     if (miner) ids.push(miner);
@@ -592,8 +609,8 @@ export function installSolar(cls, h) {
     };
     const map = (arr) => new Map(arr.map(([t, v]) => [t, v]));
     const pv1 = ser("pv_erzeugung");
-    const pv2 = map(ser("pv2_erzeugung"));
-    const pv = pv1.map(([t, v]) => [t, Math.max(0, v + (pv2.get(t) || 0))]);
+    const weitere = PV_ROLLEN.slice(1).map((r) => map(ser(r)));
+    const pv = pv1.map(([t, v]) => [t, Math.max(0, v + weitere.reduce((a, m) => a + (m.get(t) || 0), 0))]);
     const netzRaw = ser("netz").map(([t, v]) => [t, Number(s.netz_negativ) ? v : -v]);
     const akkuM = new Map();
     SPEICHER.forEach(([, wR]) => ser(wR).forEach(([t, v]) => akkuM.set(t, (akkuM.get(t) || 0) + (Number(s.speicher_vorzeichen) ? -v : v))));

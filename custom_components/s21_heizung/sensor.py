@@ -37,6 +37,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             EuroSensor(ERTRAG_ENTITY_ID, "ertrag", "Antminer Heizung Ertrag pro Stunde", "mdi:bitcoin"),
             EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Antminer Heizung Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
             *[ZaehlerSensor(*z) for z in ZAEHLER],
+            *[PrognoseSensor(*p) for p in PROGNOSE],
         ]
     )
     from .braiins_entities import miners, sensoren
@@ -54,6 +55,8 @@ class StatusSensor(SensorEntity):
     _attr_should_poll = False
     _attr_name = "Antminer Heizung Status"
     _attr_unique_id = "s21_heizung_status"
+    # große, sich ständig ändernde Daten nicht in die Datenbank schreiben
+    _unrecorded_attributes = frozenset({"pv_prognose", "pv_check", "em", "netzladen", "labor", "fahrplan", "pool", "haus", "rentabel", "miner", "rangfolge", "jahresbericht"})
     _attr_icon = "mdi:information-outline"
 
     def __init__(self) -> None:
@@ -323,3 +326,47 @@ class ZaehlerSensor(RestoreSensor):
         self._attr_native_value = round(self._wert, 0 if self._key == "sats" else 4)
         if self.hass and self.platform:
             self.async_write_ha_state()
+
+
+PROGNOSE = [
+    ("heute", "Antminer Heizung PV-Prognose heute", "kWh"),
+    ("rest", "Antminer Heizung PV-Prognose heute noch", "kWh"),
+    ("morgen", "Antminer Heizung PV-Prognose morgen", "kWh"),
+    ("jetzt", "Antminer Heizung PV-Prognose jetzt", "W"),
+]
+
+
+class PrognoseSensor(_CtrlSensor):
+    """Eigene PV-Prognose der Integration (Open-Meteo oder Wetter-Entität, selbstlernend)."""
+
+    _attr_icon = "mdi:solar-power-variant"
+    _unrecorded_attributes = frozenset({"stunden"})
+
+    def __init__(self, art: str, name: str, einheit: str) -> None:
+        self._art = art
+        self.entity_id = f"sensor.s21_heizung_pv_prognose_{art}"
+        self._attr_unique_id = f"s21_heizung_pv_prognose_{art}"
+        self._attr_name = name
+        self._attr_native_unit_of_measurement = einheit
+        self._attr_device_class = SensorDeviceClass.POWER if einheit == "W" else SensorDeviceClass.ENERGY
+        if einheit == "W":
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_suggested_display_precision = 0 if einheit == "W" else 1
+        self._last = 0.0
+
+    def _read(self, ctrl) -> None:
+        p = getattr(ctrl, "prognose", None)
+        if not p or not p.roh:
+            self._attr_available = False
+            return
+        from homeassistant.util import dt as dt_util
+
+        v = p.werte(dt_util.now()).get(self._art)
+        self._attr_available = v is not None
+        self._attr_native_value = v
+        if self._art == "heute" and time.monotonic() - self._last > 300:
+            self._last = time.monotonic()
+            self._attr_extra_state_attributes = {
+                "quelle": p.quelle,
+                "stunden": {dt_util.as_local(dt_util.utc_from_timestamp(k)).isoformat(): v for k, v in sorted(p.stunden().items())},
+            }

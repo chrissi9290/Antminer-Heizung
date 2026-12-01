@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.6.0"
+VERSION = "2.8.1"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -53,6 +53,8 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
     "solar": [
         ("pv_erzeugung", "", ["sensor"], "PV-Erzeugung (W, optional – für das Energiefluss-Bild)", "PV production (W, optional)"),
         ("pv2_erzeugung", "", ["sensor"], "PV-Erzeugung 2 (W, optional – zweiter Wechselrichter/String)", "PV production 2 (W, optional)"),
+        ("pv3_erzeugung", "", ["sensor"], "PV-Erzeugung 3 (W, optional – dritter Wechselrichter)", "PV production 3 (W, optional)"),
+        ("pv4_erzeugung", "", ["sensor"], "PV-Erzeugung 4 (W, optional – vierter Wechselrichter)", "PV production 4 (W, optional)"),
         ("haus_verbrauch", "", ["sensor"], "Hausverbrauch gesamt (W, optional – sonst berechnet)", "House consumption (W, optional)"),
         ("pv_prognose_heute", "sensor.energy_production_today", ["sensor"], "PV-Prognose heute gesamt (kWh, optional)", "PV forecast today total (kWh)"),
         ("pv_prognose_jetzt", "sensor.power_production_now", ["sensor"], "PV-Prognose Leistung jetzt (W, optional)", "PV forecast power now (W)"),
@@ -170,6 +172,31 @@ SETTINGS: dict[str, Any] = {
     "em_aktiv": 0.0,
     "em": {"liste": [], "rang": ["speicher", "miner"]},
     "speicher_max_w": 5000.0,  # größte Ladeleistung aller Speicher zusammen
+    # 2.7: eigene PV-Prognose
+    "prog_quelle": "eigen",  # eigen = Integration rechnet selbst, extern = Sensoren (Forecast.Solar, Solcast …)
+    "prog_modell": "openmeteo",  # openmeteo (Einstrahlung von Open-Meteo) oder wetter (Wetter-Entität + Sonnenmodell)
+    "pv_neigung": 30.0,  # ° Dachneigung Fläche 1
+    "pv_ausrichtung": 0.0,  # ° 0 = Süd, −90 = Ost, +90 = West
+    "pv2_kwp": 0.0,  # zweite Dachfläche (z. B. Ost/West), 0 = keine
+    "pv2_neigung": 30.0,
+    "pv2_ausrichtung": 0.0,
+    "pv3_kwp": 0.0,
+    "pv3_neigung": 30.0,
+    "pv3_ausrichtung": 0.0,
+    "pv4_kwp": 0.0,
+    "pv4_neigung": 30.0,
+    "pv4_ausrichtung": 0.0,
+    # zu welchem Wechselrichter/welcher Anlage gehört die Dachfläche (1–4) – für die Leistungsgrenze je Wechselrichter
+    "pv1_wr": 1.0,
+    "pv2_wr": 1.0,
+    "pv3_wr": 2.0,
+    "pv4_wr": 2.0,
+    "wr2_max_kw": 0.0,
+    "wr3_max_kw": 0.0,
+    "wr4_max_kw": 0.0,
+    "pv_verlust": 14.0,  # % Systemverluste (Kabel, Wechselrichter, Verschmutzung)
+    "pv_wr_max_kw": 0.0,  # Grenze Wechselrichter 1, 0 = keine
+    "prog_lernen": 1.0,  # mit echter Erzeugung nachkalibrieren
     # 2.6: PV-Fehlererkennung
     "pv_check": 1.0,
     "pv_check_grenze": 65.0,  # % vom Üblichen – darunter an 3 Tagen am Stück: Hinweis
@@ -341,7 +368,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"kessel", "drossel_quelle", "tarif_zone", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

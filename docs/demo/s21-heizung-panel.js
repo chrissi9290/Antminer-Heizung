@@ -2,13 +2,24 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.6.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.6.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.8.1";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.8.1";
 
-const PANEL_VERSION = "2.6.0";
+const PANEL_VERSION = "2.8.1";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["2.8.1", [
+    ["<b>Einstellungen in Fenstern:</b> oben Reiter für Anlage, Sensoren, Einstellungen und Check/Sicherung; die Einstellungen selbst sortiert nach Solar, Strom, Heizung, Miner und Push – jede Gruppe in einem eigenen Kasten.", "<b>Settings in windows:</b> tabs for system, sensors, settings and check/backup; the settings themselves sorted by solar, power, heating, miner and push – each group in its own box."],
+  ]],
+  ["2.8.0", [
+    ["<b>Bis zu 4 Dachflächen</b> in der eigenen PV-Prognose, jede mit Leistung, Neigung und Ausrichtung – und zugeordnet zu bis zu 4 Anlagen/Wechselrichtern mit eigener Leistungsgrenze.", "<b>Up to 4 roof areas</b> in the own PV forecast, each with capacity, tilt and orientation – assigned to up to 4 systems/inverters with their own power limit."],
+    ["PV-Erzeugung 3 und 4 zuordenbar; Solar-Seite, Lernen und Überwachung zählen alle Wechselrichter zusammen.", "PV production 3 and 4 can be assigned; solar page, learning and monitoring add up all inverters."],
+  ]],
+  ["2.7.0", [
+    ["<b>Eigene PV-Prognose</b> – keine andere Integration mehr nötig: Einstrahlung von Open-Meteo (oder nur deine Wetter-Entität) für bis zu zwei Dachflächen, lernt mit der echten Erzeugung nach (Verschattung, Ausrichtung).", "<b>Own PV forecast</b> – no other integration needed: irradiance from Open-Meteo (or just your weather entity) for up to two roof areas, recalibrated with real production (shading, orientation)."],
+    ["Neue Sensoren „PV-Prognose heute / heute noch / morgen / jetzt“; die Prognose steht auch im Energie-Dashboard zur Auswahl.", "New sensors “PV forecast today / remaining / tomorrow / now”; the forecast can also be selected in the energy dashboard."],
+  ]],
   ["2.6.0", [
     ["<b>Energiemanager</b> auf der Solar-Seite: Rangfolge für den Sonnenstrom (z. B. Speicher → E-Auto → Miner → Heizstab) per Ziehen festlegen. Steuert Wallboxen, regelbare Verbraucher und Schalter.", "<b>Energy manager</b> on the solar page: set the order for solar power by drag and drop (e.g. battery → EV → miner → immersion heater). Controls wallboxes, adjustable loads and switches."],
     ["<b>Wallbox / E-Auto:</b> Aus, Nur Sonne, Sonne + Minimum, Sofort und Ziel (z. B. 80 % bis 7 Uhr).", "<b>Wallbox / EV:</b> off, solar only, solar + minimum, now and target (e.g. 80 % by 7 am)."],
@@ -40,6 +51,29 @@ const CHANGELOG = [
 const SETTINGS_DEFAULT = {
   kessel: "oel",
   solar_seite: 0,
+  prog_quelle: "eigen",
+  prog_modell: "openmeteo",
+  pv_neigung: 30,
+  pv_ausrichtung: 0,
+  pv2_kwp: 0,
+  pv2_neigung: 30,
+  pv2_ausrichtung: 0,
+  pv3_kwp: 0,
+  pv3_neigung: 30,
+  pv3_ausrichtung: 0,
+  pv4_kwp: 0,
+  pv4_neigung: 30,
+  pv4_ausrichtung: 0,
+  pv1_wr: 1,
+  pv2_wr: 1,
+  pv3_wr: 2,
+  pv4_wr: 2,
+  wr2_max_kw: 0,
+  wr3_max_kw: 0,
+  wr4_max_kw: 0,
+  pv_verlust: 14,
+  pv_wr_max_kw: 0,
+  prog_lernen: 1,
   em_aktiv: 0,
   em: { liste: [], rang: ["speicher", "miner"] },
   speicher_max_w: 5000,
@@ -219,7 +253,7 @@ const AUTO_RULES = {
   pv_prognose_morgen: { must: [["tomorrow", "morgen"], ["production", "prognose", "forecast", "solar", "pv", "energy"]], units: ["kWh", "Wh"] },
   strompreis_dyn: { must: [["price", "preis", "tibber", "nordpool", "nord_pool", "epex", "awattar", "energi_data", "spot", "tarif"]], plus: ["electricity", "strom", "current", "aktuell", "kwh", "spot", "market"], units: ["EUR/kWh", "€/kWh", "ct/kWh", "Cent/kWh", "EUR/MWh", "€/MWh"], not: ["gas", "fuel", "benzin", "diesel", "btc", "bitcoin", "kurs"] },
   speicher_soc: { must: [["soc", "state_of_charge", "ladestand", "ladezustand", "batterie", "battery", "akku", "speicher"]], plus: ["soc", "state_of_charge", "ladestand", "speicher", "wechselrichter", "inverter"], units: ["%"], not: ["phone", "handy", "iphone", "pixel", "galaxy", "tablet", "ipad", "watch", "uhr", "sensor_battery", "_battery_level", "fernbedienung", "remote", "tuer", "fenster", "thermostat", "rauch"] },
-  speicher_leistung: { must: [["batterie", "battery", "akku", "speicher"], ["leistung", "power", "laden", "charge"]], units: ["W", "kW"], not: ["phone", "handy"] },
+  speicher_leistung: { must: [["batterie", "battery", "akku", "speicher"], ["leistung", "power", "laden", "charge"]], units: ["W", "kW"], not: ["phone", "handy", "pv_zu_batterie", "pv_to_battery", "solar_to_battery", "pv_batterie"] },
   ww_temp: { must: [["warmwasser", "dhw", "hot_water", "trinkwasser", "brauchwasser", "boiler", "ww"]], units: T_C, not: ["kamin", "miner"] },
   ww_ventil: { must: [["warmwasser", "dhw", "ww", "boiler"], ["ventil", "pumpe", "lade", "valve", "pump"]], domains: ["switch", "input_boolean"] },
   wetter: { domains: ["weather"], must: [] },
@@ -235,8 +269,41 @@ const HASSMINER = {
   fan1: "sensor.{p}_fan_0_rpm", fan2: "sensor.{p}_fan_1_rpm", fan3: "sensor.{p}_fan_2_rpm", fan4: "sensor.{p}_fan_3_rpm",
 };
 
+/* Fenster der Einstellungen: [id, Reiter, Abschnitte] */
+const BZ_KATEGORIEN = [
+  ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
+  ["strom", "⚡ Strom & Speicher", ["Preise", "Netzbezug", "Hausspeicher", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
+  ["heizung", "🔥 Heizung", ["Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
+  ["miner", "⛏️ Miner", ["Miner", "Miner-Labor", "Leise-Modus", "Gesundheit", "Pool"]],
+  ["push", "🔔 Push & Kosten", ["Push-Nachrichten", "Investition"]],
+  ["sonst", "… Sonstiges", []],
+];
+
 const SETTINGS_FIELDS = [
-  ["Solar & Speicher", "pv_kwp", "Installierte PV-Leistung", "kWp", 0.1],
+  ["PV-Prognose", "prog_quelle", "Prognose kommt von", "", 0, "sel", [["eigen", "Eigene Berechnung (ohne andere Integration)"], ["extern", "Andere Integration (Forecast.Solar, Solcast …)"]]],
+  ["PV-Prognose", "prog_modell", "Wetterdaten", "", 0, "sel", [["openmeteo", "Open-Meteo – Einstrahlung je Stunde (genauer)"], ["wetter", "Nur meine Wetter-Entität (Bewölkung)"]]],
+  ["PV-Prognose – Dachfläche 1", "pv_kwp", "Leistung", "kWp", 0.1],
+  ["PV-Prognose – Dachfläche 1", "pv_neigung", "Neigung", "°", 1],
+  ["PV-Prognose – Dachfläche 1", "pv_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Dachfläche 1", "pv1_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
+  ["PV-Prognose – Dachfläche 2", "pv2_kwp", "Leistung (0 = keine)", "kWp", 0.1],
+  ["PV-Prognose – Dachfläche 2", "pv2_neigung", "Neigung", "°", 1],
+  ["PV-Prognose – Dachfläche 2", "pv2_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Dachfläche 2", "pv2_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
+  ["PV-Prognose – Dachfläche 3", "pv3_kwp", "Leistung (0 = keine)", "kWp", 0.1],
+  ["PV-Prognose – Dachfläche 3", "pv3_neigung", "Neigung", "°", 1],
+  ["PV-Prognose – Dachfläche 3", "pv3_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Dachfläche 3", "pv3_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
+  ["PV-Prognose – Dachfläche 4", "pv4_kwp", "Leistung (0 = keine)", "kWp", 0.1],
+  ["PV-Prognose – Dachfläche 4", "pv4_neigung", "Neigung", "°", 1],
+  ["PV-Prognose – Dachfläche 4", "pv4_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Dachfläche 4", "pv4_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
+  ["PV-Prognose", "pv_verlust", "Verluste (Kabel, Wechselrichter, Schmutz)", "%", 1],
+  ["PV-Prognose – Wechselrichter", "pv_wr_max_kw", "Wechselrichter 1 höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Wechselrichter", "wr2_max_kw", "Wechselrichter 2 höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Wechselrichter", "wr3_max_kw", "Wechselrichter 3 höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Wechselrichter", "wr4_max_kw", "Wechselrichter 4 höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose", "prog_lernen", "Mit der echten Erzeugung nachlernen", "", 1, "bool"],
   ["Solar & Speicher", "pv_kosten", "Anschaffung PV + Speicher (für die Amortisation)", "€", 100],
   ["Solar & Speicher", "pv_seit", "Inbetriebnahme der PV", "", 0, "date"],
   ["Solar & Speicher", "co2_g_kwh", "CO₂ je kWh Netzstrom (Strommix)", "g", 10],
@@ -819,6 +886,7 @@ class S21HeizungPanel extends HTMLElement {
       if (!id) [cls, txt] = ["none", "–"];
       else if (!/^[a-z0-9_]+\.[a-z0-9_]+$/.test(id)) [cls, txt] = ["bad", "ungültig"];
       else if (!r.domains.includes(id.split(".")[0])) [cls, txt] = ["bad", `muss ${r.domains.join("/")} sein`];
+      else if (!s && r.default && id === r.default) [cls, txt] = ["none", "nicht vorhanden"];
       else if (!s) [cls, txt] = ["bad", "nicht gefunden"];
       else {
         txt = `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""}`;
@@ -827,6 +895,7 @@ class S21HeizungPanel extends HTMLElement {
       if (cls === "bad" && txt !== "nicht gefunden") invalid++;
       if (cls === "bad" || cls === "warn") problems++;
       out.className = `eval ${cls}`;
+      inp.classList.toggle("vorgabe-fehlt", !s && !!r.default && id === r.default);
       if (out.textContent !== txt) out.textContent = txt;
       inp.classList.toggle("bad", cls === "bad");
     });
@@ -997,8 +1066,9 @@ class S21HeizungPanel extends HTMLElement {
     );
     this.$("bz-gear").addEventListener("click", () => this._setView("settings"));
     this.$("bz-save").addEventListener("click", async () => {
-      const vorher = JSON.stringify([this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite]);
-      if ((await this._saveSettings()) && vorher !== JSON.stringify([this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite])) {
+      const sig = () => JSON.stringify([this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite, this._settings.prog_quelle, ["pv_kwp", "pv2_kwp", "pv3_kwp", "pv4_kwp", "pv1_wr", "pv2_wr", "pv3_wr", "pv4_wr"].map((k) => Number(this._settings[k]) > 0 ? this._settings[k] : 0)]);
+      const vorher = sig();
+      if ((await this._saveSettings()) && vorher !== sig()) {
         this._buildSettingsForm();
         this._buildEditor();
       }
@@ -1046,6 +1116,7 @@ class S21HeizungPanel extends HTMLElement {
     this.$("ed-details").addEventListener("toggle", () => this._fillDatalists());
     this.$("edit-btn").addEventListener("click", () => {
       this._setView("settings");
+      this._stab("sensoren");
       const d = this.$("ed-details");
       d.open = true;
       setTimeout(() => d.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
@@ -1099,10 +1170,17 @@ class S21HeizungPanel extends HTMLElement {
     this.$("rep-btn").addEventListener("click", () => this._report());
     this.$("bk-export").addEventListener("click", () => this._backupExport());
     this.$("ck-run").addEventListener("click", () => this._renderCheck());
+    try {
+      this._stabAkt = localStorage.getItem("s21_stab") || "anlage";
+      this._bzKat = localStorage.getItem("s21_bzkat") || "";
+    } catch (e) {}
+    this.$("st-tabs").querySelectorAll("[data-stab-btn]").forEach((b) => b.addEventListener("click", () => this._stab(b.dataset.stabBtn)));
+    this._stab();
     ["neu-close", "neu-ok"].forEach((k) => this.$(k).addEventListener("click", () => (this.$("neu-modal").hidden = true)));
     this.$("neu-check").addEventListener("click", () => {
       this.$("neu-modal").hidden = true;
       this._setView("settings");
+      this._stab("check");
       this._renderCheck();
       setTimeout(() => this.$("ck-body").scrollIntoView({ behavior: "smooth", block: "center" }), 200);
     });
@@ -1141,7 +1219,10 @@ class S21HeizungPanel extends HTMLElement {
     this.$("an-seg").querySelectorAll("[data-an]").forEach((b) => b.addEventListener("click", () => this._setAnwendung(b.dataset.an)));
     this.$("kue-seg").querySelectorAll("[data-kue]").forEach((b) => b.addEventListener("click", () => this._setKuehlung(b.dataset.kue)));
     this.$("aus").querySelectorAll("[data-aus]").forEach((b) => b.addEventListener("click", () => this._setAus(b.dataset.aus, b.dataset.val)));
-    this.$("a-aus-go").addEventListener("click", () => this._setView("settings"));
+    this.$("a-aus-go").addEventListener("click", () => {
+      this._setView("settings");
+      this._stab("anlage");
+    });
     this.$("lang-sel").value = this._lang || "de";
     if (this._lang === "en") this._applyLang();
     this.$("lang-sel").addEventListener("change", (ev) => this._setLang(ev.target.value));
@@ -1954,7 +2035,26 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   /* ----- Prognose ----- */
+  /* eigene PV-Prognose der Integration (Status-Attribut pv_prognose) */
+  _progAttr() {
+    return (((this.st("status") || {}).attributes || {}).pv_prognose) || {};
+  }
+
+  _progWert(art) {
+    const p = this._progAttr();
+    const eigen = p.eigen !== false;
+    if (!eigen) {
+      const v = this.num(`pv_prognose_${art}`);
+      if (Number.isFinite(v)) return art === "jetzt" && this.unit(`pv_prognose_${art}`, "W").toLowerCase() === "kw" ? v * 1000 : v;
+    }
+    return Number.isFinite(p[art]) ? p[art] : NaN;
+  }
+
   _kwh(role) {
+    if (role.startsWith("pv_prognose_")) {
+      const own = this._progWert(role.slice(12));
+      if (Number.isFinite(own)) return own;
+    }
     const v = this.num(role);
     if (!Number.isFinite(v)) return NaN;
     const u = this.unit(role, "kWh").toLowerCase();
@@ -1969,7 +2069,7 @@ class S21HeizungPanel extends HTMLElement {
     const morgen = this._kwh("pv_prognose_morgen");
     let html;
     if (!Number.isFinite(rest)) {
-      html = `<p class="dim">Keine PV-Prognose zugeordnet. Richte z. B. die Integration <b>Forecast.Solar</b> ein und ordne unter ✎ „PV-Prognose heute noch“ zu.</p>`;
+      html = `<p class="dim">Noch keine PV-Prognose. Die Integration rechnet sie selbst – trage unter ⚙ Einstellungen › PV-Prognose Leistung, Neigung und Ausrichtung deiner Module ein.${this._progAttr().fehler ? ` <span class="bad-line">⚠ ${escapeHtml(this._progAttr().fehler)}</span>` : ""}</p>`;
     } else {
       const sun = this._hass.states["sun.sun"];
       let hSun = 0;
@@ -2140,7 +2240,8 @@ class S21HeizungPanel extends HTMLElement {
     if (key.startsWith("kamin_")) return c.kamin;
     if (key.startsWith("ww_")) return c.ww;
     if (key.startsWith("speicher")) return c.speicher;
-    if (["pv2_erzeugung", "haus_verbrauch", "pv_prognose_heute", "pv_prognose_jetzt"].includes(key)) return c.solar;
+    if (key.startsWith("pv_prognose_")) return (this._settings || {}).prog_quelle === "extern";
+    if (["pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "haus_verbrauch"].includes(key)) return c.solar;
     if (key === "netzladen_schalter") return c.speicher && !!Number((this._settings || {}).netzladen_aktiv);
     const brenner = ["oel", "gas", "wp", "pellets"].includes(c.kessel);
     const R = {
@@ -2173,7 +2274,26 @@ class S21HeizungPanel extends HTMLElement {
     if (key === "speicher2_kwh") return c.speicher && !!(this._cfg || {}).speicher2_soc;
     if (key === "speicher3_kwh") return c.speicher && !!(this._cfg || {}).speicher3_soc;
     if (key.startsWith("speicher_")) return c.speicher;
-    if (["pv_kwp", "pv_kosten", "pv_seit", "co2_g_kwh", "solar_tipp", "solar_tipp_w", "pv_check", "pv_check_grenze"].includes(key)) return c.solar;
+    if (key === "prog_quelle") return true;
+    {
+      const st = this._settings || {};
+      const eigen = st.prog_quelle !== "extern";
+      const kwp = [Number(st.pv_kwp) || 0, Number(st.pv2_kwp) || 0, Number(st.pv3_kwp) || 0, Number(st.pv4_kwp) || 0];
+      const aktiv = (n) => n === 1 || kwp[n - 1] > 0;
+      const m = key.match(/^pv([234])?_(kwp|neigung|ausrichtung)$/) || key.match(/^pv([1234])_(wr)$/);
+      if (m) {
+        const n = Number(m[1] || 1);
+        if (!eigen) return false;
+        if (m[2] === "kwp") return n === 1 || aktiv(n - 1) || kwp[n - 1] > 0; /* nächste leere Fläche zum Hinzufügen zeigen */
+        if (m[2] === "wr") return aktiv(n) && kwp.filter((x, i) => i === 0 || x > 0).length > 1;
+        return aktiv(n);
+      }
+      const w = key.match(/^wr([234])_max_kw$/);
+      if (w) return eigen && [1, 2, 3, 4].some((n) => aktiv(n) && Number(st[`pv${n}_wr`] ?? (n > 2 ? 2 : 1)) === Number(w[1]));
+      if (key === "pv_wr_max_kw") return eigen;
+      if (["prog_modell", "pv_verlust", "prog_lernen"].includes(key)) return eigen;
+    }
+    if (["pv_kosten", "pv_seit", "co2_g_kwh", "solar_tipp", "solar_tipp_w", "pv_check", "pv_check_grenze"].includes(key)) return c.solar;
     if (key === "speicher_max_w") return c.speicher && c.solar;
     if (key === "netzladen_aktiv") return c.speicher && c.solar;
     if (key.startsWith("netzladen_")) return c.speicher && c.solar && !!Number((this._settings || {}).netzladen_aktiv);
@@ -2187,16 +2307,41 @@ class S21HeizungPanel extends HTMLElement {
     return true;
   }
 
+  _stab(t) {
+    const v = this.shadowRoot.querySelector('.view[data-view="settings"]');
+    if (!v) return;
+    this._stabAkt = t || this._stabAkt || "anlage";
+    try {
+      localStorage.setItem("s21_stab", this._stabAkt);
+    } catch (e) {}
+    v.querySelectorAll("section[data-stab]").forEach((sec) => (sec.hidden = sec.dataset.stab !== this._stabAkt));
+    v.querySelectorAll("[data-stab-btn]").forEach((b) => b.classList.toggle("sel", b.dataset.stabBtn === this._stabAkt));
+  }
+
   _buildSettingsForm() {
     const form = this.$ && this.$("bz-fields");
     if (!form) return;
     let html = "";
     let sec = "";
     const notifyServices = this._hass && this._hass.services && this._hass.services.notify ? Object.keys(this._hass.services.notify).sort() : [];
-    SETTINGS_FIELDS.forEach(([section, k, label, unit, step, type, selOpts]) => {
+    const reihe = [...new Set(SETTINGS_FIELDS.map((f) => f[0]))];
+    const katVon = (sec) => (BZ_KATEGORIEN.find(([, , teile]) => teile.some((t) => sec === t || sec.startsWith(t + " – "))) || BZ_KATEGORIEN[BZ_KATEGORIEN.length - 1])[0];
+    const katReihe = BZ_KATEGORIEN.map((k) => k[0]);
+    const felder = [...SETTINGS_FIELDS].sort((a, b) => katReihe.indexOf(katVon(a[0])) - katReihe.indexOf(katVon(b[0])) || reihe.indexOf(a[0]) - reihe.indexOf(b[0]));
+    let kat = "";
+    const katDa = new Set();
+    felder.forEach(([section, k, label, unit, step, type, selOpts]) => {
       if (!this._fieldVisible(k)) return;
+      const kk = katVon(section);
+      if (kk !== kat) {
+        html += `${sec ? "</div></div>" : ""}${kat ? "</div>" : ""}<div class="bz-kat" data-kat="${kk}">`;
+        kat = kk;
+        sec = "";
+        katDa.add(kk);
+      }
       if (section !== sec) {
-        html += `${sec ? "</div>" : ""}<div class="bz-group"><div class="bz-sec">${section}</div>`;
+        const titel = section.replace(/^PV-Prognose – /, "");
+        html += `${sec ? "</div></div>" : ""}<div class="bz-group bz-win"><div class="bz-sec">${titel}</div><div class="bz-win-body">`;
         sec = section;
       }
       const v = this._settings[k];
@@ -2214,13 +2359,29 @@ class S21HeizungPanel extends HTMLElement {
         html += `<label class="wide">${label}<span><select data-set="${k}" data-type="text"><option value="">– aus –</option>${extra}${opts}</select></span></label>`;
       } else if (type === "sel") {
         const opts = (selOpts || []).map(([ov, ot]) => `<option value="${ov}" ${String(v) === ov ? "selected" : ""}>${ot}</option>`).join("");
-        html += `<label>${label}<span><select data-set="${k}" data-type="text">${opts}</select></span></label>`;
+        const breit = (selOpts || []).some(([, ot]) => ot.length > 26);
+        html += `<label class="${breit ? "wide" : ""}">${label}<span><select data-set="${k}" data-type="text">${opts}</select></span></label>`;
       } else if (type === "text")
         html += `<label class="wide">${label}<span><input type="text" data-set="${k}" data-type="text" value="${escapeHtml(v || "")}" spellcheck="false"></span></label>`;
       else
         html += `<label>${label}<span><input type="number" min="0" step="${step}" data-set="${k}" value="${v}"> ${unit}</span></label>`;
     });
-    form.innerHTML = html + (sec ? "</div>" : "");
+    html += (sec ? "</div></div>" : "") + (kat ? "</div>" : "");
+    const aktiv = katDa.has(this._bzKat) ? this._bzKat : [...katDa][0];
+    this._bzKat = aktiv;
+    const tabs = `<div class="bz-tabs">${BZ_KATEGORIEN.filter(([k]) => katDa.has(k)).map(([k, t]) => `<button data-bzkat="${k}" class="${k === aktiv ? "sel" : ""}">${t}</button>`).join("")}</div>`;
+    form.innerHTML = tabs + html;
+    form.querySelectorAll(".bz-kat").forEach((d) => (d.hidden = d.dataset.kat !== aktiv));
+    form.querySelectorAll("[data-bzkat]").forEach((b) =>
+      b.addEventListener("click", () => {
+        this._bzKat = b.dataset.bzkat;
+        try {
+          localStorage.setItem("s21_bzkat", this._bzKat);
+        } catch (e) {}
+        form.querySelectorAll("[data-bzkat]").forEach((x) => x.classList.toggle("sel", x === b));
+        form.querySelectorAll(".bz-kat").forEach((d) => (d.hidden = d.dataset.kat !== this._bzKat));
+      })
+    );
   }
 
   async _putSettings(settings) {
@@ -3071,7 +3232,7 @@ class S21HeizungPanel extends HTMLElement {
       const steps = [
         { id: "start", t: "Willkommen" },
         { id: "miner", t: "Miner" },
-        { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["pv_erzeugung", 0], ["speicher_soc", 0], ["speicher_leistung", 0], ["pv_prognose_rest", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["speicher_prio", "bool", "Hausspeicher zuerst laden"], ["einspeiseverguetung", "num", "Einspeisevergütung", "€/kWh", 0.001], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01], ["miner_anzahl", "num", "Anzahl Miner", "", 1]], txt: "Der Netz-Sensor ist Pflicht – daraus berechnet die Integration den Überschuss. Mit Hausspeicher-Sensoren lädt der Akku zuerst. PV-Erzeugung ist optional und zeigt den Energiefluss und die Eigenverbrauchsquote." },
+        { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["pv_erzeugung", 0], ["speicher_soc", 0], ["speicher_leistung", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["speicher_prio", "bool", "Hausspeicher zuerst laden"], ["einspeiseverguetung", "num", "Einspeisevergütung", "€/kWh", 0.001], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01], ["miner_anzahl", "num", "Anzahl Miner", "", 1]], txt: "Der Netz-Sensor ist Pflicht – daraus berechnet die Integration den Überschuss. Mit Hausspeicher-Sensoren lädt der Akku zuerst. PV-Erzeugung ist optional und zeigt den Energiefluss und die Eigenverbrauchsquote." },
       ];
       if (w.kue !== "luft") steps.push({ id: "pumpen", t: "Wasser & Pumpen", roles: [["wasser1", 1], ["wasser2", 1], ["pumpe_kuehler", 0], ["kuehlpumpe", 0]], txt: "Hydro-Miner brauchen Wasserfühler (Vorlauf/Rücklauf) und eine Pumpe zum Kühler – ohne laufende Pumpe startet der Miner nie. Die Notkühler-Pumpe hat Vorrang, sonst wird die Miner-Pumpe genutzt." });
       steps.push({ id: "fertig", t: "Fertig" });
@@ -3085,7 +3246,7 @@ class S21HeizungPanel extends HTMLElement {
       ohne
         ? { id: "puffer", t: "Heizkreis & Wasser", roles: [["hk_vorlauf", 1], ["hk_ruecklauf", 1], ["zirkpumpe", 0], ["wasser1", 1], ["wasser2", 0]], txt: "Ohne Puffer regelt die Heizung über den Heizkreis: abgeschaltet wird, wenn der Rücklauf die Grenze „Aus bei Puffer unten“ erreicht. Die Heizkreispumpe sollte zugeordnet sein – steht sie, stoppt der Miner sofort." }
         : { id: "puffer", t: "Puffer & Wasser", roles: [["puffer_oben", 1], ["puffer_unten", 1], ["wasser1", 1], ["wasser2", 0]], set: [["puffer_liter", "num", "Puffer gesamt", "l", 50], ["puffer_min_nutz", "num", "Puffer oben mindestens", "°C", 1], ["puffer_min_unten", "num", "Puffer unten mindestens", "°C", 1]], txt: "Temperaturfühler im Pufferspeicher (oben und unten) und im Wasserkreis des Miners (Vorlauf/Rücklauf). Damit regelt die Heizung und schaltet bei zu heißem Wasser sofort ab." },
-      { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["pv_prognose_rest", 0], ["pv_prognose_morgen", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. Alles andere ist optional." },
+      { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. Alles andere ist optional." },
       { id: "pumpen", t: "Pumpen & Ventil", roles: [["kuehlpumpe", 1], ...(ohne ? [] : [["pumpe2", 0]]), ["pumpe_kuehler", 0], ...(ohne ? [] : [["ventil", 0]])], txt: "Ohne laufende Miner-Pumpe startet der Miner nie – fällt sie aus, schaltet die Heizung sofort ab (Notaus)." },
       { id: "heizung", t: "Heizung & Wetter", roles: [["aussentemp", 0], ["wetter", 0], ["kamin_temp", 0], ["oel_leistung", 0], ["oel_brenner", 0], ["ww_temp", 0]], txt: "Optional – damit werden Vorheizen, Fahrplan, Wärmebedarf und die Kosten-Vergleiche genauer." },
       { id: "fertig", t: "Fertig" },
@@ -6187,7 +6348,8 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
   </div>
 
   <div class="view" data-view="settings">
-  <section class="card an-card">
+  <div class="st-tabs" data-k="st-tabs"><button data-stab-btn="anlage">🏠 Anlage & Regelung</button><button data-stab-btn="sensoren">🔌 Sensoren & Miner</button><button data-stab-btn="werte">⚙️ Einstellungen</button><button data-stab-btn="check">🩺 Check, Sicherung & Hilfe</button></div>
+  <section data-stab="anlage" class="card an-card">
     <div class="card-head"><h3>Anwendung</h3></div>
     <div class="seg-group two" data-k="an-seg">
       <button class="seg" data-an="heizung"><span>🔥</span>Heizung</button>
@@ -6210,14 +6372,14 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
     <p class="dim small nur-ueb">Überschuss-Mining: Die Miner nutzen nur, was deine PV sonst einspeisen würde – kein Puffer nötig. Hausspeicher zuerst, mehrere Miner werden gestuft, und auf Wunsch wird nur gemint, wenn Bitcoin je kWh mehr bringt als die Einspeisevergütung. Umschalten jederzeit möglich (z. B. Winter Heizung, Sommer Überschuss) – auch per Automation über <code>select.s21_heizung_anwendung</code>.</p>
   </section>
 
-  <section class="card" data-k="settings-card">
+  <section data-stab="anlage" class="card" data-k="settings-card">
     <h3>Einstellungen · Regelung</h3>
     <div class="settings" data-k="settings"></div>
     <button class="ghost" data-k="defaults">Standardwerte setzen</button>
   </section>
 
-  <section class="card">
-    <h3>Preise, Anlage, Gesundheit, Investition &amp; Push</h3>
+  <section data-stab="werte" class="card">
+    <h3>Einstellungen</h3>
     <div class="bz-fields" data-k="bz-fields"></div>
     <div class="ed-actions static">
       <button class="primary" data-k="bz-save">Speichern</button>
@@ -6226,7 +6388,7 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
     </div>
   </section>
 
-  <section class="card">
+  <section data-stab="sensoren" class="card">
     <div class="card-head"><h3>Miner verbinden</h3><span class="badge" data-k="dk-badge">–</span></div>
     <p class="dim">Die Seite verbindet sich direkt mit deinem Miner – dieselbe Technik wie hass-miner (pyasic), für Braiins OS, VNish und Bitmain-Firmware. Nach dem Verbinden werden Schalter, Leistungsziel, Hashrate, Temperaturen und Hashboards automatisch zugeordnet. hass-miner brauchst du danach nicht mehr.</p>
     <div data-k="dk-list"></div>
@@ -6246,7 +6408,7 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
     <p class="dim small">Benutzer und Passwort nur ausfüllen, wenn du sie in der Weboberfläche des Miners geändert hast. Beim ersten Verbinden lädt Home Assistant die Bibliothek pyasic nach – das kann eine Minute dauern.</p>
   </section>
 
-  <section class="card">
+  <section data-stab="check" class="card">
     <h3>Hilfe &amp; Diagnose</h3>
     <div class="ed-actions static">
       <button class="primary" data-k="wz-open">🧭 Einrichtungs-Assistent</button>
@@ -6257,7 +6419,7 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
     <p class="dim small">Bei Problemen die Diagnose-Datei an den Fehlerbericht hängen (GitHub → Issues). Passwörter, Bitcoin-Adresse und Benutzernamen sind darin geschwärzt.</p>
   </section>
 
-  <section class="card">
+  <section data-stab="check" class="card">
     <h3>Sicherung</h3>
     <p class="dim">Alle Einstellungen, Sensor-Zuordnungen, Grenzwerte und die gelernte Abkühlung als Datei speichern – und nach einer Neuinstallation oder auf einem zweiten System wieder einspielen.</p>
     <div class="ed-actions static">
@@ -6269,13 +6431,13 @@ ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
     <div data-k="bk-auto"></div>
   </section>
 
-  <section class="card">
+  <section data-stab="check" class="card">
     <div class="card-head"><h3>Anlagen-Check</h3><button class="primary small" data-k="ck-run">🩺 Jetzt prüfen</button></div>
     <p class="dim">Prüft typische Einrichtungsfehler: fehlende oder offline Sensoren, falsche Einheiten, vertauschte Fühler, Vorzeichen am Netzsensor, Pumpe, Grenzwerte und Ausstattung.</p>
     <div data-k="ck-body"></div>
   </section>
 
-  <section class="card">
+  <section data-stab="sensoren" class="card">
     <details data-k="ed-details" open>
       <summary data-k="ed-sum"><span>Sensoren zuordnen</span><span class="dim"> · </span><span data-k="ed-count">–</span></summary>
       <p class="dim">Entity-ID eintippen oder aus der Liste wählen. Rechts siehst du sofort den aktuellen Wert. Danach „Speichern“.</p>
@@ -6376,7 +6538,18 @@ const STYLE = `
 ${SOLAR_CSS}
 ${ENERGIE_CSS}
 :host(.luft) .nur-wasser { display: none !important; }
-.bz-group { display: contents; }
+.bz-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.bz-tabs button, .st-tabs button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 14px; cursor: pointer; }
+.bz-tabs button.sel, .st-tabs button.sel { background: var(--s21-orange); border-color: var(--s21-orange); color: #fff; font-weight: 600; }
+.bz-kat { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; align-items: start; }
+.bz-kat[hidden] { display: none; }
+section[data-stab][hidden] { display: none !important; }
+.bz-win { display: block; border: 1px solid var(--divider-color, rgba(127,127,127,.25)); border-radius: 14px; padding: 12px 14px; background: var(--secondary-background-color, rgba(127,127,127,.05)); }
+.bz-win .bz-sec { margin: 0 0 10px; }
+.bz-win-body { display: grid; gap: 10px; }
+.bz-fields label > span { white-space: nowrap; flex-shrink: 0; display: flex; align-items: center; gap: 4px; }
+.st-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+@media (max-width: 500px) { .bz-kat { grid-template-columns: 1fr; } }
 .heat-stat b.verlust { color: #d84336; }
 .flow-card { display: flex; align-items: center; justify-content: center; }
 svg.flow { width: 100%; height: auto; max-height: 420px; }
@@ -6412,11 +6585,12 @@ b.pos, td.pos { color: #2e7d32; } b.neg, td.neg { color: #d84336; }
   position: sticky; top: 0; z-index: 3; min-height: 56px;
   display: flex; align-items: center; gap: 12px;
   padding: 10px 20px;
-  background: linear-gradient(120deg, rgba(240,138,36,.95), rgba(229,83,75,.92));
+  background: linear-gradient(120deg, #f08a24, #e5534b);
   color: #fff;
   box-shadow: 0 4px 20px rgba(0,0,0,.15);
 }
 .title { flex: 1; min-width: 0; }
+input.vorgabe-fehlt { color: var(--secondary-text-color) !important; opacity: .55; border-color: var(--divider-color, #ccc) !important; }
 .h1 { font-size: 22px; font-weight: 700; letter-spacing: .2px; }
 .sub { font-size: 13px; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pill { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.18); font-weight: 600; font-size: 14px; backdrop-filter: blur(6px); }
@@ -6792,7 +6966,7 @@ label.chk { display: inline-flex; align-items: center; gap: 8px; font-weight: 60
 .bz-form { display: none; background: var(--secondary-background-color, #f6f6f6); border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; }
 .bz-form.open { display: block; }
 .bz-form .ed-actions { position: static; background: transparent; padding: 0; }
-.bz-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 18px; }
+.bz-fields { display: block; }
 .bz-fields label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 .bz-fields input { width: 80px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; text-align: right; }
 .bz-hero { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -7003,9 +7177,9 @@ svg.no-ww .ww-part { display: none; }
 .aus .chips button.on { background: var(--s21-orange); border-color: var(--s21-orange); color: #fff; font-weight: 600; }
 .bz-fields label.chk { justify-content: flex-start; gap: 10px; cursor: pointer; }
 .bz-fields label.chk input { width: 18px; height: 18px; accent-color: var(--s21-orange); }
-.bz-fields label.wide { grid-column: 1 / -1; }
+.bz-fields label.wide { flex-wrap: wrap; }
 .bz-fields input[type=date] { width: 150px; text-align: left; }
-.bz-fields select { min-width: 220px; }
+.bz-fields select { min-width: 0; max-width: 230px; }
 
 /* Wandansicht */
 .kiosk { display: none; position: fixed; inset: 0; z-index: 10; background: radial-gradient(circle at 30% 20%, #2a1d14, #0d0f13 70%); color: #fff; padding: 3vh 4vw; flex-direction: column; cursor: pointer; }

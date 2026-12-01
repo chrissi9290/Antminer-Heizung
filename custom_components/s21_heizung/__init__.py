@@ -99,6 +99,10 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
         except ValueError:
             s["pv_seit"] = 0.0
     s["oel_aktiv"] = 1.0 if kessel != "keiner" else 0.0  # „Zusatzheizung vorhanden“ – gilt für alle Arten
+    if str(s.get("prog_quelle") or "") not in ("eigen", "extern"):
+        s["prog_quelle"] = "eigen"
+    if str(s.get("prog_modell") or "") not in ("openmeteo", "wetter"):
+        s["prog_modell"] = "openmeteo"
     if str(s.get("drossel_quelle") or "") not in ("wasser", "puffer"):
         s["drossel_quelle"] = "wasser"
     if "hat_speicher" not in gespeichert:
@@ -125,9 +129,9 @@ def _miner_nr(group: str) -> int:
 
 def _roles_meta() -> list[dict[str, Any]]:
     return [
-        {"group": STEP_TITLES[group][0], "key": key, "label": label, "domains": domains, "miner": _miner_nr(group)}
+        {"group": STEP_TITLES[group][0], "key": key, "label": label, "domains": domains, "miner": _miner_nr(group), "default": default}
         for group, roles in GROUPS.items()
-        for key, _default, domains, label, _en in roles
+        for key, default, domains, label, _en in roles
     ]
 
 
