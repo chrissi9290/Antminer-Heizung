@@ -533,9 +533,9 @@ export function installHand(cls, h) {
       const b = ev.target.closest("button");
       if (!b) return;
       if (b.dataset.kmAlle) return this._kmWs({ aktion: "alle", modus: b.dataset.kmAlle });
-      if (b.dataset.kmModus) return this._kmWs({ aktion: "modus", id: b.closest("[data-kmid]").dataset.kmid, modus: b.dataset.kmModus });
+      if (b.dataset.kmModus) return this._kmWs({ aktion: "modus", ziel: b.closest("[data-kmid]").dataset.kmid, modus: b.dataset.kmModus });
       if (b.dataset.kmNeu) {
-        if (confirm("Diesen Miner neu starten?")) this._kmWs({ aktion: "neustart", id: b.closest("[data-kmid]").dataset.kmid });
+        if (confirm("Diesen Miner neu starten?")) this._kmWs({ aktion: "neustart", ziel: b.closest("[data-kmid]").dataset.kmid });
         return;
       }
       if (b.dataset.k === "km-edit" || b.dataset.kmLeer) this._kmEdit();

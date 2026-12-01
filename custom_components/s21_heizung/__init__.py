@@ -723,7 +723,7 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     {
         vol.Required("type"): f"{DOMAIN}/kleinminer",
         vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste", "suchen", "pool_alle"]),
-        vol.Optional("id", default=""): str,
+        vol.Optional("ziel", default=""): str,
         vol.Optional("modus", default=""): str,
         vol.Optional("liste"): list,
         vol.Optional("subnetz", default=""): str,
@@ -781,7 +781,7 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
         hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "solo_pool": url, "solo_adresse": adr}})
         ergebnis = []
         for m in km["liste"]:
-            if not m.get("ip") or (msg.get("id") and m["id"] != msg["id"]):
+            if not m.get("ip") or (msg.get("ziel") and m["id"] != msg["ziel"]):
                 continue
             fehler = await ctrl.km.pool_setzen(m, ziel[0], ziel[1], f"{adr}.{worker_name(m['name'])}")
             ergebnis.append({"name": m["name"], "fehler": fehler})
@@ -798,10 +798,10 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
             connection.send_error(msg["id"], "invalid", "Modus aus, sonne oder immer")
             return
         for m in km["liste"]:
-            if aktion == "alle" or m["id"] == msg["id"]:
+            if aktion == "alle" or m["id"] == msg["ziel"]:
                 m["modus"] = msg["modus"]
     elif aktion == "neustart":
-        err = await ctrl.km.neustart(msg["id"])
+        err = await ctrl.km.neustart(msg["ziel"])
     if aktion != "neustart":
         stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
         hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "km": km}})
@@ -818,7 +818,7 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     {
         vol.Required("type"): f"{DOMAIN}/raeume",
         vol.Required("aktion"): vol.In(["liste", "modus", "boost", "boost_aus", "alle_modus"]),
-        vol.Optional("id", default=""): str,
+        vol.Optional("ziel", default=""): str,
         vol.Optional("modus", default=""): str,
         vol.Optional("temp"): vol.Coerce(float),
         vol.Optional("minuten"): vol.Coerce(float),
@@ -852,15 +852,15 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             connection.send_error(msg["id"], "invalid", "Modus auto, manuell oder aus")
             return
         for raum in r["liste"]:
-            if aktion == "alle_modus" or raum["id"] == msg["id"]:
+            if aktion == "alle_modus" or raum["id"] == msg["ziel"]:
                 raum["modus"] = msg["modus"]
                 if msg.get("temp") is not None:
                     raum["manuell"] = round(min(30.0, max(5.0, float(msg["temp"]))) * 2) / 2
         speichern = True
     elif aktion == "boost":
-        ctrl.raeume.boost_setzen(msg["id"], float(msg.get("minuten") or cfg.get("r_boost_min") or 60), float(msg.get("temp") or cfg.get("r_boost_temp") or 24))
+        ctrl.raeume.boost_setzen(msg["ziel"], float(msg.get("minuten") or cfg.get("r_boost_min") or 60), float(msg.get("temp") or cfg.get("r_boost_temp") or 24))
     elif aktion == "boost_aus":
-        ctrl.raeume.boost_aus(msg["id"])
+        ctrl.raeume.boost_aus(msg["ziel"])
     if speichern:
         stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
         hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "raeume": r}})

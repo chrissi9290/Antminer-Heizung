@@ -2,15 +2,18 @@
  * Energiezentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.0.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.0.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.0.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.0.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.0.1";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.0.1";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.0.1";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.0.1";
 
-const PANEL_VERSION = "3.0.0";
+const PANEL_VERSION = "3.0.1";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["3.0.1", [
+    ["Fehler „expected str at 'id'“ beim Speichern der Räume und bei Kleinminer-Aktionen behoben.", "Fixed error “expected str at 'id'” when saving rooms and in small-miner actions."],
+  ]],
   ["3.0.0", [
     ["<b>Neuer Name: Energiezentrale</b> – Heizen, Strom und Haus an einem Ort. Einstellungen und Sensoren bleiben, wie sie sind.", "<b>New name: Energiezentrale</b> – heating, power and home in one place. Settings and sensors stay as they are."],
     ["<b>🌡️ Räume:</b> Heizkörperthermostate mit Zeitplänen, Boost mit Dauer, Fensterkontakt, Raumsensor-Korrektur, Puffer-Sparbetrieb (alle Räume absenken, bis der Puffer wieder warm ist), lernt die Aufheizzeit je Raum und die Heizkurve – auf Wunsch stellt sie den Puffer-Sollwert ein.", "<b>🌡️ Rooms:</b> radiator thermostats with schedules, timed boost, window contact, room sensor correction, buffer saving mode, learns warm-up time per room and the heating curve – optionally sets the buffer target."],

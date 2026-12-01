@@ -324,15 +324,15 @@ export function installHaus(cls, h) {
       const t = b.closest("[data-rid]");
       const rid = t && t.dataset.rid;
       if (b.dataset.rAlle) return this._raeumeWs({ aktion: "alle_modus", modus: b.dataset.rAlle });
-      if (b.dataset.rModus) return this._raeumeWs({ aktion: "modus", id: rid, modus: b.dataset.rModus });
+      if (b.dataset.rModus) return this._raeumeWs({ aktion: "modus", ziel: rid, modus: b.dataset.rModus });
       if (b.dataset.rPm) {
         const raum = ((this._settings.raeume || {}).liste || []).find((x) => x.id === rid) || {};
-        return this._raeumeWs({ aktion: "modus", id: rid, modus: "manuell", temp: (Number(raum.manuell) || 21) + Number(b.dataset.rPm) });
+        return this._raeumeWs({ aktion: "modus", ziel: rid, modus: "manuell", temp: (Number(raum.manuell) || 21) + Number(b.dataset.rPm) });
       }
       if (b.dataset.rBoost) {
-        if (b.dataset.rBoost === "aus") return this._raeumeWs({ aktion: "boost_aus", id: rid });
+        if (b.dataset.rBoost === "aus") return this._raeumeWs({ aktion: "boost_aus", ziel: rid });
         const sel = t.querySelector("[data-r-bmin]");
-        return this._raeumeWs({ aktion: "boost", id: rid, minuten: Number(sel ? sel.value : 60), temp: Number((this._settings || {}).r_boost_temp) || 24 });
+        return this._raeumeWs({ aktion: "boost", ziel: rid, minuten: Number(sel ? sel.value : 60), temp: Number((this._settings || {}).r_boost_temp) || 24 });
       }
       if (b.dataset.k === "r-edit") return this._raeumeEdit();
       if (b.dataset.rDel) return b.closest(".r-ed").remove();
