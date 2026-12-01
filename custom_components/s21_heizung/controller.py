@@ -1416,12 +1416,25 @@ class Controller:
             return None
         return self.prognose.werte(dt_util.now(), korrigiert=not roh).get(art)
 
+    def pv_flaechen(self) -> list[dict[str, float]]:
+        """Alle Dachflächen: bis zu 5 Solaranlagen mit je 1–2 Richtungen."""
+        cfg = self._settings()
+        out = []
+        anz = max(1, min(5, int(float(cfg.get("pv_anlagen") or 1))))
+        for n in range(1, anz + 1):
+            richt = 2 if float(cfg.get(f"a{n}_richtungen") or 1) >= 2 else 1
+            for j in range(1, richt + 1):
+                kwp = float(cfg.get(f"a{n}_kwp{j}") or 0)
+                if kwp > 0:
+                    out.append({"kwp": kwp, "neigung": float(cfg.get(f"a{n}_neigung{j}") or 0), "ausrichtung": float(cfg.get(f"a{n}_ausrichtung{j}") or 0), "wr": n})
+        return out
+
     async def prognose_tick(self) -> None:
         p = self.prognose
         if p is None:
             return
         pv = None
-        for rolle in ("pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung"):
+        for rolle in ("pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "pv5_erzeugung"):
             v = self.f(rolle)
             if v is not None:
                 if str(self.attr(rolle, "unit_of_measurement") or "").lower() == "kw":
@@ -1435,14 +1448,10 @@ class Controller:
         elif jetzt >= self._prog_abruf and (alter > 3600 or not p.roh):
             self._prog_abruf = jetzt + 900  # bei Fehler frühestens in 15 min wieder
             cfg = self._settings()
-            flaechen = []
-            for n, pre in ((1, "pv_"), (2, "pv2_"), (3, "pv3_"), (4, "pv4_")):
-                kwp = float(cfg.get(f"{pre}kwp") or (10 if n == 1 else 0))
-                if kwp > 0:
-                    flaechen.append({"kwp": kwp, "neigung": float(cfg.get(f"{pre}neigung") or 0), "ausrichtung": float(cfg.get(f"{pre}ausrichtung") or 0), "wr": int(float(cfg.get(f"pv{n}_wr") or 1))})
+            flaechen = self.pv_flaechen()
             lat, lon = self.hass.config.latitude, self.hass.config.longitude
             verlust = float(cfg.get("pv_verlust") or 14)
-            wr = {1: float(cfg.get("pv_wr_max_kw") or 0) * 1000, **{n: float(cfg.get(f"wr{n}_max_kw") or 0) * 1000 for n in (2, 3, 4)}}
+            wr = {n: float(cfg.get(f"a{n}_wr_max_kw") or 0) * 1000 for n in range(1, 6)}
             try:
                 if str(cfg.get("prog_modell") or "openmeteo") == "wetter":
                     wetter = self.ent("wetter")
@@ -1472,7 +1481,7 @@ class Controller:
                 return None
             return v * 1000 if str(self.attr(rolle, "unit_of_measurement") or "").lower() == "kw" else v
 
-        andere = [w(r) for r in ("pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung") if self.ent(r)]
+        andere = [w(r) for r in ("pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "pv5_erzeugung") if self.ent(r)]
         weitere = sum(x for x in andere if x is not None) if andere and any(x is not None for x in andere) else None
         n = dt_util.now()
         sonne = (self.hass.states.get("sun.sun").state == "above_horizon") if self.hass.states.get("sun.sun") else 9 <= n.hour <= 16

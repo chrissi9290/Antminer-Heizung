@@ -99,6 +99,24 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
         except ValueError:
             s["pv_seit"] = 0.0
     s["oel_aktiv"] = 1.0 if kessel != "keiner" else 0.0  # „Zusatzheizung vorhanden“ – gilt für alle Arten
+    if "pv_anlagen" not in gespeichert and any(k in gespeichert for k in ("pv_kwp", "pv2_kwp", "pv3_kwp", "pv4_kwp")):
+        # bis 2.8: einzelne Dachflächen mit Wechselrichter-Nummer → Solaranlagen mit je 2 Richtungen
+        alt = []
+        for i, pre in enumerate(("pv_", "pv2_", "pv3_", "pv4_"), start=1):
+            try:
+                kwp = float(s.get(f"{pre}kwp") or 0)
+            except (TypeError, ValueError):
+                kwp = 0.0
+            if kwp > 0 or i == 1:
+                alt.append((int(float(s.get(f"pv{i}_wr") or (1 if i <= 2 else 2))), kwp or 10.0, s.get(f"{pre}neigung", 30), s.get(f"{pre}ausrichtung", 0)))
+        wrs = sorted({a[0] for a in alt})[:5]
+        for n, w in enumerate(wrs, start=1):
+            fl = [a for a in alt if a[0] == w][:2]
+            s[f"a{n}_richtungen"] = float(len(fl))
+            for j, (_w, kwp, neig, aus) in enumerate(fl, start=1):
+                s[f"a{n}_kwp{j}"], s[f"a{n}_neigung{j}"], s[f"a{n}_ausrichtung{j}"] = kwp, neig, aus
+            s[f"a{n}_wr_max_kw"] = s.get("pv_wr_max_kw" if w == 1 else f"wr{w}_max_kw", 0)
+        s["pv_anlagen"] = float(max(1, len(wrs)))
     if str(s.get("prog_quelle") or "") not in ("eigen", "extern"):
         s["prog_quelle"] = "eigen"
     if str(s.get("prog_modell") or "") not in ("openmeteo", "wetter"):
@@ -164,7 +182,9 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
             num = vol.Coerce(float)(val)
-            if num < 0:
+            if "ausrichtung" in key:
+                num = ((num + 180) % 360) - 180  # −180 … 180, 0 = Süd, −90 = Ost
+            elif num < 0:
                 raise vol.Invalid(f"{key} darf nicht negativ sein")
             if key == "miner_anzahl":
                 num = float(max(1, min(MAX_MINER, round(num))))

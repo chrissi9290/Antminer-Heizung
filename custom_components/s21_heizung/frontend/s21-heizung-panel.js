@@ -2,13 +2,17 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.8.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.8.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.9.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.9.0";
 
-const PANEL_VERSION = "2.8.1";
+const PANEL_VERSION = "2.9.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["2.9.0", [
+    ["<b>Bis zu 5 Solaranlagen</b> wählbar, jede mit einer oder zwei Dachrichtungen (z. B. Ost/West) – Leistung, Ausrichtung und Neigung je Richtung, dazu eine Leistungsgrenze je Wechselrichter. Die Felder erscheinen sofort beim Umstellen.", "<b>Up to 5 PV systems</b>, each with one or two roof orientations (e.g. east/west) – capacity, azimuth and tilt per orientation, plus a power limit per inverter. The fields appear immediately when switching."],
+    ["Ausrichtung Ost/Südost/Nordost ließ sich nicht speichern („darf nicht negativ sein“) – behoben. Bisherige Dachflächen werden automatisch übernommen; PV-Erzeugung jetzt für Solaranlage 1–5.", "East/south-east/north-east orientation could not be saved (“must not be negative”) – fixed. Existing roof areas are migrated automatically; PV production now for system 1–5."],
+  ]],
   ["2.8.1", [
     ["<b>Einstellungen in Fenstern:</b> oben Reiter für Anlage, Sensoren, Einstellungen und Check/Sicherung; die Einstellungen selbst sortiert nach Solar, Strom, Heizung, Miner und Push – jede Gruppe in einem eigenen Kasten.", "<b>Settings in windows:</b> tabs for system, sensors, settings and check/backup; the settings themselves sorted by solar, power, heating, miner and push – each group in its own box."],
   ]],
@@ -52,6 +56,12 @@ const SETTINGS_DEFAULT = {
   kessel: "oel",
   solar_seite: 0,
   prog_quelle: "eigen",
+  pv_anlagen: 1,
+  a1_richtungen: 1, a1_kwp1: 10, a1_neigung1: 30, a1_ausrichtung1: 0, a1_kwp2: 5, a1_neigung2: 30, a1_ausrichtung2: 90, a1_wr_max_kw: 0,
+  a2_richtungen: 1, a2_kwp1: 5, a2_neigung1: 30, a2_ausrichtung1: 0, a2_kwp2: 5, a2_neigung2: 30, a2_ausrichtung2: 90, a2_wr_max_kw: 0,
+  a3_richtungen: 1, a3_kwp1: 5, a3_neigung1: 30, a3_ausrichtung1: 0, a3_kwp2: 5, a3_neigung2: 30, a3_ausrichtung2: 90, a3_wr_max_kw: 0,
+  a4_richtungen: 1, a4_kwp1: 5, a4_neigung1: 30, a4_ausrichtung1: 0, a4_kwp2: 5, a4_neigung2: 30, a4_ausrichtung2: 90, a4_wr_max_kw: 0,
+  a5_richtungen: 1, a5_kwp1: 5, a5_neigung1: 30, a5_ausrichtung1: 0, a5_kwp2: 5, a5_neigung2: 30, a5_ausrichtung2: 90, a5_wr_max_kw: 0,
   prog_modell: "openmeteo",
   pv_neigung: 30,
   pv_ausrichtung: 0,
@@ -282,27 +292,48 @@ const BZ_KATEGORIEN = [
 const SETTINGS_FIELDS = [
   ["PV-Prognose", "prog_quelle", "Prognose kommt von", "", 0, "sel", [["eigen", "Eigene Berechnung (ohne andere Integration)"], ["extern", "Andere Integration (Forecast.Solar, Solcast …)"]]],
   ["PV-Prognose", "prog_modell", "Wetterdaten", "", 0, "sel", [["openmeteo", "Open-Meteo – Einstrahlung je Stunde (genauer)"], ["wetter", "Nur meine Wetter-Entität (Bewölkung)"]]],
-  ["PV-Prognose – Dachfläche 1", "pv_kwp", "Leistung", "kWp", 0.1],
-  ["PV-Prognose – Dachfläche 1", "pv_neigung", "Neigung", "°", 1],
-  ["PV-Prognose – Dachfläche 1", "pv_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
-  ["PV-Prognose – Dachfläche 1", "pv1_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
-  ["PV-Prognose – Dachfläche 2", "pv2_kwp", "Leistung (0 = keine)", "kWp", 0.1],
-  ["PV-Prognose – Dachfläche 2", "pv2_neigung", "Neigung", "°", 1],
-  ["PV-Prognose – Dachfläche 2", "pv2_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
-  ["PV-Prognose – Dachfläche 2", "pv2_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
-  ["PV-Prognose – Dachfläche 3", "pv3_kwp", "Leistung (0 = keine)", "kWp", 0.1],
-  ["PV-Prognose – Dachfläche 3", "pv3_neigung", "Neigung", "°", 1],
-  ["PV-Prognose – Dachfläche 3", "pv3_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
-  ["PV-Prognose – Dachfläche 3", "pv3_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
-  ["PV-Prognose – Dachfläche 4", "pv4_kwp", "Leistung (0 = keine)", "kWp", 0.1],
-  ["PV-Prognose – Dachfläche 4", "pv4_neigung", "Neigung", "°", 1],
-  ["PV-Prognose – Dachfläche 4", "pv4_ausrichtung", "Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
-  ["PV-Prognose – Dachfläche 4", "pv4_wr", "gehört zu", "", 0, "sel", [["1", "Anlage / Wechselrichter 1"], ["2", "Anlage / Wechselrichter 2"], ["3", "Anlage / Wechselrichter 3"], ["4", "Anlage / Wechselrichter 4"]]],
+  ["PV-Prognose", "pv_anlagen", "Anzahl Solaranlagen (Wechselrichter)", "", 0, "sel", [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]],
+  ["PV-Prognose – Solaranlage 1", "a1_richtungen", "Dachrichtungen", "", 0, "sel", [["1", "Eine Richtung"], ["2", "Zwei Richtungen (z. B. Ost/West)"]]],
+  ["PV-Prognose – Solaranlage 1", "a1_kwp1", "Richtung 1: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 1", "a1_ausrichtung1", "Richtung 1: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 1", "a1_neigung1", "Richtung 1: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 1", "a1_kwp2", "Richtung 2: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 1", "a1_ausrichtung2", "Richtung 2: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 1", "a1_neigung2", "Richtung 2: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 1", "a1_wr_max_kw", "Wechselrichter höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Solaranlage 2", "a2_richtungen", "Dachrichtungen", "", 0, "sel", [["1", "Eine Richtung"], ["2", "Zwei Richtungen (z. B. Ost/West)"]]],
+  ["PV-Prognose – Solaranlage 2", "a2_kwp1", "Richtung 1: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 2", "a2_ausrichtung1", "Richtung 1: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 2", "a2_neigung1", "Richtung 1: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 2", "a2_kwp2", "Richtung 2: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 2", "a2_ausrichtung2", "Richtung 2: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 2", "a2_neigung2", "Richtung 2: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 2", "a2_wr_max_kw", "Wechselrichter höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Solaranlage 3", "a3_richtungen", "Dachrichtungen", "", 0, "sel", [["1", "Eine Richtung"], ["2", "Zwei Richtungen (z. B. Ost/West)"]]],
+  ["PV-Prognose – Solaranlage 3", "a3_kwp1", "Richtung 1: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 3", "a3_ausrichtung1", "Richtung 1: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 3", "a3_neigung1", "Richtung 1: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 3", "a3_kwp2", "Richtung 2: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 3", "a3_ausrichtung2", "Richtung 2: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 3", "a3_neigung2", "Richtung 2: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 3", "a3_wr_max_kw", "Wechselrichter höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Solaranlage 4", "a4_richtungen", "Dachrichtungen", "", 0, "sel", [["1", "Eine Richtung"], ["2", "Zwei Richtungen (z. B. Ost/West)"]]],
+  ["PV-Prognose – Solaranlage 4", "a4_kwp1", "Richtung 1: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 4", "a4_ausrichtung1", "Richtung 1: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 4", "a4_neigung1", "Richtung 1: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 4", "a4_kwp2", "Richtung 2: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 4", "a4_ausrichtung2", "Richtung 2: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 4", "a4_neigung2", "Richtung 2: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 4", "a4_wr_max_kw", "Wechselrichter höchstens (0 = ohne Grenze)", "kW", 0.1],
+  ["PV-Prognose – Solaranlage 5", "a5_richtungen", "Dachrichtungen", "", 0, "sel", [["1", "Eine Richtung"], ["2", "Zwei Richtungen (z. B. Ost/West)"]]],
+  ["PV-Prognose – Solaranlage 5", "a5_kwp1", "Richtung 1: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 5", "a5_ausrichtung1", "Richtung 1: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 5", "a5_neigung1", "Richtung 1: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 5", "a5_kwp2", "Richtung 2: Leistung", "kWp", 0.1],
+  ["PV-Prognose – Solaranlage 5", "a5_ausrichtung2", "Richtung 2: Ausrichtung", "", 0, "sel", [["-180", "Nord"], ["-135", "Nordost"], ["-90", "Ost"], ["-45", "Südost"], ["0", "Süd"], ["45", "Südwest"], ["90", "West"], ["135", "Nordwest"]]],
+  ["PV-Prognose – Solaranlage 5", "a5_neigung2", "Richtung 2: Neigung", "°", 1],
+  ["PV-Prognose – Solaranlage 5", "a5_wr_max_kw", "Wechselrichter höchstens (0 = ohne Grenze)", "kW", 0.1],
   ["PV-Prognose", "pv_verlust", "Verluste (Kabel, Wechselrichter, Schmutz)", "%", 1],
-  ["PV-Prognose – Wechselrichter", "pv_wr_max_kw", "Wechselrichter 1 höchstens (0 = ohne Grenze)", "kW", 0.1],
-  ["PV-Prognose – Wechselrichter", "wr2_max_kw", "Wechselrichter 2 höchstens (0 = ohne Grenze)", "kW", 0.1],
-  ["PV-Prognose – Wechselrichter", "wr3_max_kw", "Wechselrichter 3 höchstens (0 = ohne Grenze)", "kW", 0.1],
-  ["PV-Prognose – Wechselrichter", "wr4_max_kw", "Wechselrichter 4 höchstens (0 = ohne Grenze)", "kW", 0.1],
   ["PV-Prognose", "prog_lernen", "Mit der echten Erzeugung nachlernen", "", 1, "bool"],
   ["Solar & Speicher", "pv_kosten", "Anschaffung PV + Speicher (für die Amortisation)", "€", 100],
   ["Solar & Speicher", "pv_seit", "Inbetriebnahme der PV", "", 0, "date"],
@@ -1066,7 +1097,7 @@ class S21HeizungPanel extends HTMLElement {
     );
     this.$("bz-gear").addEventListener("click", () => this._setView("settings"));
     this.$("bz-save").addEventListener("click", async () => {
-      const sig = () => JSON.stringify([this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite, this._settings.prog_quelle, ["pv_kwp", "pv2_kwp", "pv3_kwp", "pv4_kwp", "pv1_wr", "pv2_wr", "pv3_wr", "pv4_wr"].map((k) => Number(this._settings[k]) > 0 ? this._settings[k] : 0)]);
+      const sig = () => JSON.stringify([this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite, this._settings.prog_quelle, Number(this._settings.pv_anlagen), [1, 2, 3, 4, 5].map((n) => Number(this._settings[`a${n}_richtungen`]))]);
       const vorher = sig();
       if ((await this._saveSettings()) && vorher !== sig()) {
         this._buildSettingsForm();
@@ -2241,7 +2272,11 @@ class S21HeizungPanel extends HTMLElement {
     if (key.startsWith("ww_")) return c.ww;
     if (key.startsWith("speicher")) return c.speicher;
     if (key.startsWith("pv_prognose_")) return (this._settings || {}).prog_quelle === "extern";
-    if (["pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "haus_verbrauch"].includes(key)) return c.solar;
+    {
+      const pvn = key.match(/^pv([2-5])_erzeugung$/);
+      if (pvn) return Number((this._settings || {}).pv_anlagen || 1) >= Number(pvn[1]) || !!(this._cfg || {})[key];
+    }
+    if (key === "haus_verbrauch") return c.solar;
     if (key === "netzladen_schalter") return c.speicher && !!Number((this._settings || {}).netzladen_aktiv);
     const brenner = ["oel", "gas", "wp", "pellets"].includes(c.kessel);
     const R = {
@@ -2278,19 +2313,14 @@ class S21HeizungPanel extends HTMLElement {
     {
       const st = this._settings || {};
       const eigen = st.prog_quelle !== "extern";
-      const kwp = [Number(st.pv_kwp) || 0, Number(st.pv2_kwp) || 0, Number(st.pv3_kwp) || 0, Number(st.pv4_kwp) || 0];
-      const aktiv = (n) => n === 1 || kwp[n - 1] > 0;
-      const m = key.match(/^pv([234])?_(kwp|neigung|ausrichtung)$/) || key.match(/^pv([1234])_(wr)$/);
+      if (key === "pv_anlagen") return eigen;
+      const m = key.match(/^a([1-5])_(richtungen|kwp|neigung|ausrichtung|wr_max_kw)([12])?$/);
       if (m) {
-        const n = Number(m[1] || 1);
-        if (!eigen) return false;
-        if (m[2] === "kwp") return n === 1 || aktiv(n - 1) || kwp[n - 1] > 0; /* nächste leere Fläche zum Hinzufügen zeigen */
-        if (m[2] === "wr") return aktiv(n) && kwp.filter((x, i) => i === 0 || x > 0).length > 1;
-        return aktiv(n);
+        const n = Number(m[1]);
+        if (!eigen || n > Number(st.pv_anlagen || 1)) return false;
+        if (m[3] === "2") return Number(st[`a${n}_richtungen`] || 1) >= 2;
+        return true;
       }
-      const w = key.match(/^wr([234])_max_kw$/);
-      if (w) return eigen && [1, 2, 3, 4].some((n) => aktiv(n) && Number(st[`pv${n}_wr`] ?? (n > 2 ? 2 : 1)) === Number(w[1]));
-      if (key === "pv_wr_max_kw") return eigen;
       if (["prog_modell", "pv_verlust", "prog_lernen"].includes(key)) return eigen;
     }
     if (["pv_kosten", "pv_seit", "co2_g_kwh", "solar_tipp", "solar_tipp_w", "pv_check", "pv_check_grenze"].includes(key)) return c.solar;
@@ -2372,6 +2402,12 @@ class S21HeizungPanel extends HTMLElement {
     const tabs = `<div class="bz-tabs">${BZ_KATEGORIEN.filter(([k]) => katDa.has(k)).map(([k, t]) => `<button data-bzkat="${k}" class="${k === aktiv ? "sel" : ""}">${t}</button>`).join("")}</div>`;
     form.innerHTML = tabs + html;
     form.querySelectorAll(".bz-kat").forEach((d) => (d.hidden = d.dataset.kat !== aktiv));
+    form.querySelectorAll('[data-set="pv_anlagen"], [data-set$="_richtungen"], [data-set="prog_quelle"]').forEach((sel) =>
+      sel.addEventListener("change", () => {
+        this._settings = { ...this._settings, ...this._settingsEntwurf() };
+        this._buildSettingsForm();
+      })
+    );
     form.querySelectorAll("[data-bzkat]").forEach((b) =>
       b.addEventListener("click", () => {
         this._bzKat = b.dataset.bzkat;
@@ -2416,6 +2452,22 @@ class S21HeizungPanel extends HTMLElement {
       alert(msg.textContent);
       return false;
     }
+  }
+
+  _settingsEntwurf() {
+    const settings = {};
+    this.shadowRoot.querySelectorAll("[data-set]").forEach((inp) => {
+      const k = inp.dataset.set;
+      const type = inp.dataset.type;
+      if (type === "bool") settings[k] = inp.checked ? 1 : 0;
+      else if (type === "date") settings[k] = inp.value ? Math.round(new Date(inp.value + "T00:00:00").getTime() / 1000) : 0;
+      else if (type === "text") settings[k] = inp.value;
+      else {
+        const v = parseFloat(String(inp.value).replace(",", "."));
+        if (Number.isFinite(v)) settings[k] = v;
+      }
+    });
+    return settings;
   }
 
   _saveSettings() {

@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.8.1"
+VERSION = "2.9.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -51,10 +51,11 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("strompreis_dyn", "", ["sensor"], "Dynamischer Strompreis (optional – Tibber, Nord Pool, EPEX Spot, aWATTar …)", "Dynamic electricity price (optional)"),
     ],
     "solar": [
-        ("pv_erzeugung", "", ["sensor"], "PV-Erzeugung (W, optional – für das Energiefluss-Bild)", "PV production (W, optional)"),
-        ("pv2_erzeugung", "", ["sensor"], "PV-Erzeugung 2 (W, optional – zweiter Wechselrichter/String)", "PV production 2 (W, optional)"),
-        ("pv3_erzeugung", "", ["sensor"], "PV-Erzeugung 3 (W, optional – dritter Wechselrichter)", "PV production 3 (W, optional)"),
-        ("pv4_erzeugung", "", ["sensor"], "PV-Erzeugung 4 (W, optional – vierter Wechselrichter)", "PV production 4 (W, optional)"),
+        ("pv_erzeugung", "", ["sensor"], "PV-Erzeugung Solaranlage 1 (W)", "PV production (W, optional)"),
+        ("pv2_erzeugung", "", ["sensor"], "PV-Erzeugung Solaranlage 2 (W)", "PV production 2 (W, optional)"),
+        ("pv3_erzeugung", "", ["sensor"], "PV-Erzeugung Solaranlage 3 (W)", "PV production 3 (W, optional)"),
+        ("pv4_erzeugung", "", ["sensor"], "PV-Erzeugung Solaranlage 4 (W)", "PV production 4 (W, optional)"),
+        ("pv5_erzeugung", "", ["sensor"], "PV-Erzeugung Solaranlage 5 (W)", "PV production 5 (W, optional)"),
         ("haus_verbrauch", "", ["sensor"], "Hausverbrauch gesamt (W, optional – sonst berechnet)", "House consumption (W, optional)"),
         ("pv_prognose_heute", "sensor.energy_production_today", ["sensor"], "PV-Prognose heute gesamt (kWh, optional)", "PV forecast today total (kWh)"),
         ("pv_prognose_jetzt", "sensor.power_production_now", ["sensor"], "PV-Prognose Leistung jetzt (W, optional)", "PV forecast power now (W)"),
@@ -162,7 +163,23 @@ SETTINGS: dict[str, Any] = {
     "speicher3_kwh": 10.0,
     # 2.5: Solar-Seite
     "solar_seite": 0.0,  # Solar-Seite anzeigen
-    "pv_kwp": 10.0,  # installierte Leistung
+    "pv_kwp": 10.0,  # alt (bis 2.8) – wird in Solaranlagen übernommen
+    # 2.9: bis zu 5 Solaranlagen mit je bis zu 2 Dachrichtungen
+    "pv_anlagen": 1.0,
+    **{
+        k: v
+        for n in range(1, 6)
+        for k, v in {
+            f"a{n}_richtungen": 1.0,
+            f"a{n}_kwp1": 10.0 if n == 1 else 5.0,
+            f"a{n}_neigung1": 30.0,
+            f"a{n}_ausrichtung1": 0.0,
+            f"a{n}_kwp2": 5.0,
+            f"a{n}_neigung2": 30.0,
+            f"a{n}_ausrichtung2": 90.0,
+            f"a{n}_wr_max_kw": 0.0,
+        }.items()
+    },
     "pv_kosten": 0.0,  # € Anschaffung PV (+ Speicher) für die Amortisation
     "pv_seit": 0.0,  # Inbetriebnahme der PV (Unix-Sekunden, wie „inbetriebnahme“)
     "co2_g_kwh": 380.0,  # g CO2 je kWh Netzstrom (Strommix)

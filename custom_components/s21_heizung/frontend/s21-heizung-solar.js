@@ -191,11 +191,16 @@ export function installSolar(cls, h) {
     return v;
   };
 
-  const PV_ROLLEN = ["pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung"];
+  const PV_ROLLEN = ["pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "pv5_erzeugung"];
 
   P._kwpGesamt = function () {
     const st = this._settings || {};
-    return ["pv_kwp", "pv2_kwp", "pv3_kwp", "pv4_kwp"].reduce((x, k) => x + (Number(st[k]) > 0 ? Number(st[k]) : 0), 0);
+    let summe = 0;
+    for (let n = 1; n <= Math.min(5, Number(st.pv_anlagen) || 1); n++) {
+      summe += Number(st[`a${n}_kwp1`]) || 0;
+      if (Number(st[`a${n}_richtungen`]) >= 2) summe += Number(st[`a${n}_kwp2`]) || 0;
+    }
+    return summe;
   };
 
   P._pvW = function () {

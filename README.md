@@ -9,6 +9,10 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.9
+- **Bis zu 5 Solaranlagen mit je 2 Dachrichtungen:** Unter ⚙ Einstellungen › Solar & Prognose die Anzahl der Solaranlagen (Wechselrichter) wählen, dann je Anlage „Eine Richtung“ oder „Zwei Richtungen“ – jede Richtung mit Leistung, Ausrichtung und Neigung, dazu die Leistungsgrenze des Wechselrichters. Die Felder erscheinen sofort beim Umstellen.
+- Behoben: Ausrichtung Ost/Südost/Nordost ließ sich nicht speichern. Bisherige Dachflächen werden automatisch in Solaranlagen übernommen; PV-Erzeugung als Sensor für Solaranlage 1–5.
+
 ### Neu in 2.8.1
 - **Einstellungen übersichtlich in Fenstern:** Reiter „Anlage & Regelung“, „Sensoren & Miner“, „Einstellungen“ und „Check, Sicherung & Hilfe“. Die Einstellungen sind nach Solar & Prognose, Strom & Speicher, Heizung, Miner sowie Push & Kosten sortiert, jede Gruppe (z. B. jede Dachfläche) in einem eigenen Kasten. Der zuletzt gewählte Reiter bleibt gemerkt.
 
