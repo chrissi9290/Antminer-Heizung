@@ -2,14 +2,19 @@
  * Antminer Heizung – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.10.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.10.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=2.10.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=2.11.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=2.11.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=2.11.0";
 
-const PANEL_VERSION = "2.10.0";
+const PANEL_VERSION = "2.11.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["2.11.0", [
+    ["<b>Stromtarif wählbar:</b> Festpreis oder Dynamisch (Strombörse). Bei Festpreis sind Strombörse, Preisgrenzen und Speicher-Netzladen ausgeblendet.", "<b>Tariff selectable:</b> fixed price or dynamic (spot market). With a fixed price, spot market, price limits and grid charging are hidden."],
+    ["<b>Handbetrieb:</b> Das Dreiwegeventil zeigt, welcher Weg offen ist (Puffer oder Kessel), und die Rohre zeigen die Fließrichtung. Je Pumpe Laufzeit, Starts und Wartungszähler; Push bei Takten oder fälliger Wartung. Warnung, wenn die Temperaturen nicht zur Ventilstellung passen.", "<b>Manual mode:</b> the 3-way valve shows which path is open (buffer or boiler) and pipes show the flow direction. Per pump runtime, starts and maintenance counter; push on short-cycling or due service. Warning when temperatures don't match the valve position."],
+    ["<b>Kleine Miner:</b> im Netz suchen, Solo-Pool und Adresse an alle senden, Statistik je Miner (Rangliste, kWh, Kosten, Shares), Takt drosseln statt ausschalten, und Ein/Aus ohne Steckdose über die AxeOS-Pause.", "<b>Small miners:</b> network search, send solo pool and address to all, statistics per miner (ranking, kWh, cost, shares), throttle the clock instead of switching off, and on/off without a plug via AxeOS pause."],
+  ]],
   ["2.10.0", [
     ["<b>Handbetrieb-Seite:</b> die ganze Anlage als Bild, über jeder Pumpe und jedem Ventil Auto/Hand – in Hand schaltest du Ein/Aus bzw. stellst das Dreiwegeventil auf Puffer oder Kessel. Den Miner startest und stoppst du dort ebenfalls. Notaus und Warmwasser-Grenze greifen weiterhin.", "<b>Manual page:</b> the whole system as a diagram, with Auto/Manual above every pump and valve – in manual you switch on/off or set the 3-way valve to buffer or boiler. You can also start and stop the miner there. Emergency stop and hot-water limit stay active."],
     ["<b>Kleine Miner (Lotto/Solo):</b> bis zu 30 Bitaxe, NerdQAxe, NerdMiner & Co. – je Miner Sonne (nur Überschuss), Immer, Aus oder Frei. Mit IP-Adresse kommen Leistung, Hashrate, Temperatur und beste Difficulty direkt vom Miner (AxeOS), dazu die Block-Chance. Temperaturschutz und eigener Platz im Energiemanager.", "<b>Small miners (lottery/solo):</b> up to 30 Bitaxe, NerdQAxe, NerdMiner & co. – per miner Solar (surplus only), Always, Off or Free. With an IP address, power, hashrate, temperature and best difficulty come straight from the miner (AxeOS), plus the block chance. Temperature protection and its own place in the energy manager."],
@@ -73,7 +78,10 @@ const SETTINGS_DEFAULT = {
   km_start_s: 120,
   km_stopp_s: 300,
   km_max_temp: 75,
+  km_drosseln: 0,
   hand_zurueck_h: 0,
+  pumpe_wartung_h: 0,
+  pumpe_takt_max: 0,
   prog_modell: "openmeteo",
   pv_neigung: 30,
   pv_ausrichtung: 0,
@@ -295,7 +303,7 @@ const HASSMINER = {
 const BZ_KATEGORIEN = [
   ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
   ["strom", "⚡ Strom & Speicher", ["Preise", "Netzbezug", "Hausspeicher", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
-  ["heizung", "🔥 Heizung", ["Handbetrieb", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
+  ["heizung", "🔥 Heizung", ["Handbetrieb & Pumpen", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
   ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Pool"]],
   ["push", "🔔 Push & Kosten", ["Push-Nachrichten", "Investition"]],
   ["sonst", "… Sonstiges", []],
@@ -376,8 +384,11 @@ const SETTINGS_FIELDS = [
   ["Kleine Miner (Lotto / Solo)", "km_reserve_w", "Puffer beim Einschalten (Einspeisung über Nennleistung)", "W", 5],
   ["Kleine Miner (Lotto / Solo)", "km_start_s", "Einschalten nach … Überschuss", "s", 10],
   ["Kleine Miner (Lotto / Solo)", "km_stopp_s", "Ausschalten nach … ohne Überschuss", "s", 10],
+  ["Kleine Miner (Lotto / Solo)", "km_drosseln", "Bei wenig Überschuss im Takt drosseln statt ausschalten (Bitaxe/AxeOS mit IP)", "", 1, "bool"],
   ["Kleine Miner (Lotto / Solo)", "km_max_temp", "Pause, wenn ein Miner heißer ist als (laut AxeOS)", "°C", 1],
-  ["Handbetrieb", "hand_zurueck_h", "Handbetrieb automatisch beenden nach (0 = nie)", "h", 0.5],
+  ["Handbetrieb & Pumpen", "hand_zurueck_h", "Handbetrieb automatisch beenden nach (0 = nie)", "h", 0.5],
+  ["Handbetrieb & Pumpen", "pumpe_wartung_h", "Wartungshinweis je Pumpe nach (0 = aus)", "h", 100],
+  ["Handbetrieb & Pumpen", "pumpe_takt_max", "Push, wenn eine Pumpe öfter anspringt als (0 = aus)", "× am Tag", 1],
   ["Miner-Labor", "eco_w", "Leistung im Eco-Profil je Miner (0 = Sweet Spot)", "W", 50],
   ["Miner-Labor", "wache_aktiv", "Wächter: Strom ohne Hashrate erkennen", "", 1, "bool"],
   ["Miner-Labor", "wache_min", "Wächter greift ein nach", "min", 1],
@@ -411,6 +422,7 @@ const SETTINGS_FIELDS = [
   ["Vorheizen nach Wetter", "vorheiz_temp", "Wenn die Nacht kälter wird als", "°C", 1],
   ["Vorheizen nach Wetter", "vorheiz_pv", "Oder PV-Prognose morgen unter", "kWh", 1],
   ["Vorheizen nach Wetter", "vorheiz_plus", "Abschaltgrenze dann anheben um", "K", 1],
+  ["Preise", "tarif_art", "Stromtarif", "", 0, "sel", [["fest", "Festpreis"], ["dynamisch", "Dynamisch (Strombörse – Tibber, aWATTar, Nord Pool …)"]]],
   ["Preise", "strompreis", "Strompreis Netz", "€/kWh", 0.01],
   ["Preise", "einspeiseverguetung", "Einspeisevergütung", "€/kWh", 0.01],
   ["Preise", "oelpreis", "Heizölpreis", "€/l", 0.01],
@@ -1115,7 +1127,7 @@ class S21HeizungPanel extends HTMLElement {
     );
     this.$("bz-gear").addEventListener("click", () => this._setView("settings"));
     this.$("bz-save").addEventListener("click", async () => {
-      const sig = () => JSON.stringify([this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite, this._settings.prog_quelle, Number(this._settings.pv_anlagen), [1, 2, 3, 4, 5].map((n) => Number(this._settings[`a${n}_richtungen`]))]);
+      const sig = () => JSON.stringify([this._settings.tarif_art, this._settings.netzladen_aktiv, this._settings.pv_check, this._settings.solar_seite, this._settings.prog_quelle, Number(this._settings.pv_anlagen), [1, 2, 3, 4, 5].map((n) => Number(this._settings[`a${n}_richtungen`]))]);
       const vorher = sig();
       if ((await this._saveSettings()) && vorher !== sig()) {
         this._buildSettingsForm();
@@ -1483,6 +1495,8 @@ class S21HeizungPanel extends HTMLElement {
     {
       const handA = (((this.st("status") || {}).attributes || {}).hand) || {};
       const nH = Object.keys(handA).length;
+      const vw = (((this.st("status") || {}).attributes || {}).ventil_warnung);
+      if (vw && this._view !== "hand") alarms.push(vw);
       if (nH && this._view !== "hand") alarms.push(`Handbetrieb: ${nH} ${nH === 1 ? "Pumpe/Ventil wird" : "Pumpen/Ventile werden"} nicht von der Regelung geschaltet (🖐️ Handbetrieb).`);
     }
     const alarmEl = this.$("alarms");
@@ -2288,7 +2302,7 @@ class S21HeizungPanel extends HTMLElement {
     const ueb = this._ueb();
     const kessel = ueb ? "keiner" : s.kessel || (Number(s.oel_aktiv) ? "oel" : "keiner");
     const puffer = !ueb && !!Number(s.hat_puffer ?? 1);
-    return { solar: !!Number(s.solar_seite), ueb, heiz: !ueb, puffer, ohnePuffer: !ueb && !puffer, hydro: !this._luft(), kamin: !ueb && !!Number(s.kamin_aktiv), kessel, ww: !ueb && !!Number(s.ww_vorhanden), speicher: !!Number(s.hat_speicher) };
+    return { dyn: s.tarif_art === "dynamisch", solar: !!Number(s.solar_seite), ueb, heiz: !ueb, puffer, ohnePuffer: !ueb && !puffer, hydro: !this._luft(), kamin: !ueb && !!Number(s.kamin_aktiv), kessel, ww: !ueb && !!Number(s.ww_vorhanden), speicher: !!Number(s.hat_speicher) };
   }
 
   _roleVisible(key) {
@@ -2302,7 +2316,8 @@ class S21HeizungPanel extends HTMLElement {
       if (pvn) return Number((this._settings || {}).pv_anlagen || 1) >= Number(pvn[1]) || !!(this._cfg || {})[key];
     }
     if (key === "haus_verbrauch") return c.solar;
-    if (key === "netzladen_schalter") return c.speicher && !!Number((this._settings || {}).netzladen_aktiv);
+    if (key === "strompreis_dyn") return c.dyn;
+    if (key === "netzladen_schalter") return c.dyn && c.speicher && !!Number((this._settings || {}).netzladen_aktiv);
     const brenner = ["oel", "gas", "wp", "pellets"].includes(c.kessel);
     const R = {
       puffer_oben: c.puffer, puffer_unten: c.puffer, puffer1_oben: c.puffer, puffer1_unten: c.puffer,
@@ -2350,14 +2365,14 @@ class S21HeizungPanel extends HTMLElement {
     }
     if (["pv_kosten", "pv_seit", "co2_g_kwh", "solar_tipp", "solar_tipp_w", "pv_check", "pv_check_grenze"].includes(key)) return c.solar;
     if (key === "speicher_max_w") return c.speicher && c.solar;
-    if (key === "netzladen_aktiv") return c.speicher && c.solar;
-    if (key.startsWith("netzladen_")) return c.speicher && c.solar && !!Number((this._settings || {}).netzladen_aktiv);
+    if (key === "netzladen_aktiv") return c.dyn && c.speicher && c.solar;
+    if (key.startsWith("netzladen_")) return c.dyn && c.speicher && c.solar && !!Number((this._settings || {}).netzladen_aktiv);
     if (["puffer_liter", "puffer_min_nutz", "puffer_min_unten", "ventil_invert", "push_haehne"].includes(key)) return c.puffer;
     if (key.startsWith("vorheiz_")) return c.heiz;
     if (key.startsWith("ueb_") || key === "einspeise_limit_w") return c.ueb;
     if (key === "luft_max_temp") return c.ueb && !c.hydro;
     if (key === "spreizung_max" || key === "push_pumpe") return c.hydro;
-    if (key === "hand_zurueck_h") return !this._luft();
+    if (["hand_zurueck_h", "pumpe_wartung_h", "pumpe_takt_max"].includes(key)) return !this._luft();
     if (key.startsWith("drossel_")) return c.hydro && (key !== "drossel_quelle" || c.heiz);
     if (key.startsWith("p14a_") && key !== "p14a_aktiv") return !!Number((this._settings || {}).p14a_aktiv);
     return true;
@@ -2428,7 +2443,7 @@ class S21HeizungPanel extends HTMLElement {
     const tabs = `<div class="bz-tabs">${BZ_KATEGORIEN.filter(([k]) => katDa.has(k)).map(([k, t]) => `<button data-bzkat="${k}" class="${k === aktiv ? "sel" : ""}">${t}</button>`).join("")}</div>`;
     form.innerHTML = tabs + html;
     form.querySelectorAll(".bz-kat").forEach((d) => (d.hidden = d.dataset.kat !== aktiv));
-    form.querySelectorAll('[data-set="pv_anlagen"], [data-set$="_richtungen"], [data-set="prog_quelle"]').forEach((sel) =>
+    form.querySelectorAll('[data-set="pv_anlagen"], [data-set$="_richtungen"], [data-set="prog_quelle"], [data-set="tarif_art"]').forEach((sel) =>
       sel.addEventListener("change", () => {
         this._settings = { ...this._settings, ...this._settingsEntwurf() };
         this._buildSettingsForm();
@@ -3134,7 +3149,9 @@ class S21HeizungPanel extends HTMLElement {
     const hat = st.some((x) => x.preis != null);
     const jetzt = Number(fp.preis_jetzt);
     let html;
-    if (!this._cfg || !this._cfg.strompreis_dyn) {
+    if (this._settings.tarif_art !== "dynamisch") {
+      html = `<p>Festpreis: <b>${fmt(Number(this._settings.strompreis) * 100, 1)} ct/kWh</b> – damit rechnet die Integration Kosten, Gewinn und „Lohnt sich das?“.</p><p class="dim small">Wechselst du zu einem Börsenstrom-Tarif (Tibber, aWATTar, Nord Pool …), stelle unter ⚙ Einstellungen › Strom & Speicher › Preise den Stromtarif auf „Dynamisch“ – dann erscheinen Strombörse, Preisgrenzen und Speicher-Netzladen.</p>`;
+    } else if (!this._cfg || !this._cfg.strompreis_dyn) {
       html = `<p>Kein dynamischer Tarif zugeordnet – gerechnet wird mit dem festen Strompreis von <b>${fmt(Number(this._settings.strompreis) * 100, 1)} ct/kWh</b>.</p>
         <p class="dim small">Hast du Tibber, aWATTar, Nord Pool, EPEX Spot oder einen anderen Börsenstrom-Tarif? Ordne unter Einstellungen → Sensoren zuordnen „Dynamischer Strompreis“ den Preis-Sensor zu. Unterstützt werden Sensoren mit Preisliste in den Attributen (Nord Pool, EPEX Spot, Energi Data Service, aWATTar u. a.) und Tibber über dessen Dienst.</p>`;
     } else if (!hat) {
@@ -3177,6 +3194,13 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _fsRender() {
+    const dyn = (this._settings || {}).tarif_art === "dynamisch";
+    if (!dyn && this._fsStrat === "boerse") this._fsStrat = "regelung";
+    const bb = this.$("fs-seg").querySelector('[data-fs="boerse"]');
+    if (bb) bb.hidden = !dyn;
+    this.$("fs-seg").classList.toggle("ohne-boerse", !dyn && !this._ueb());
+    const dc = this.$("dy-card");
+    if (dc) dc.hidden = !dyn;
     const s = this._fsStrat || "regelung";
     this.$("fs-seg").querySelectorAll("[data-fs]").forEach((b) => b.classList.toggle("sel", b.dataset.fs === s));
     const TXT = {
@@ -5197,6 +5221,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     this._set("a-o-vl", Number.isFinite(oVL) ? `${fmt(oVL, 1)} °C` : "");
     this._set("a-o-rl", Number.isFinite(oRL) ? `${fmt(oRL, 1)} °C` : "");
     this._set("a-v-txt", drin === true ? "→ Puffer" : drin === false ? "→ Kessel" : "");
+    root.querySelectorAll("[data-aport]").forEach((p) => p.classList.toggle("auf", p.dataset.aport === "aus" || (p.dataset.aport === "puffer" && drin === true) || (p.dataset.aport === "kessel" && drin === false)));
     root.querySelector("#a-p-oel").style.stroke = tempColor(oVL);
     root.querySelector("#a-rad-v").style.stroke = tempColor(oRL);
     root.querySelector("#a-v-p").style.stroke = tempColor(oRL);
@@ -6096,7 +6121,7 @@ const TEMPLATE = `
         <div class="card-head"><h3>Strompreis</h3><span class="badge" data-k="fp-pr-badge">–</span></div>
         <div data-k="fp-preis"></div>
       </section>
-      <section class="card nur-heizung">
+      <section class="card nur-heizung" data-k="dy-card">
         <h3>Preisgrenzen (Strategie Regelung)</h3>
         <div class="lo-form fp-form">
           <label class="chk wide"><input type="checkbox" data-k="dy-an"> Miner nach Strompreis steuern (Automatik)</label>
@@ -6218,7 +6243,7 @@ const TEMPLATE = `
         <g id="a-zirk" class="oel-part" transform="translate(812,90)"><circle r="13" class="pump-body"/><g class="impeller"><path d="M0,-9 L2.5,0 L0,9 L-2.5,0Z M-9,0 L0,2.5 L9,0 L0,-2.5Z"/></g></g>
         <text x="845" y="400" text-anchor="middle" class="lbl small oel-part" data-k="a-o-rl"></text>
         <!-- Ventil -->
-        <g id="a-ventil" class="oel-part" transform="translate(710,330)"><path d="M-14,-10 L0,0 L-14,10Z M14,-10 L0,0 L14,10Z M-10,-14 L0,0 L10,-14Z" class="valve"/><circle r="4" class="valve-c"/></g>
+        <g id="a-ventil" class="oel-part" transform="translate(710,330)"><path d="M-14,-10 L0,0 L-14,10Z" class="valve vport-a" data-aport="puffer"/><path d="M-10,14 L0,0 L10,14Z" class="valve vport-a auf" data-aport="aus"/><path d="M-10,-14 L0,0 L10,-14Z" class="valve vport-a" data-aport="kessel"/><circle r="4" class="valve-c"/></g>
         <text x="710" y="300" text-anchor="end" class="lbl small oel-part" data-k="a-v-txt" transform="translate(-14,0)"></text>
         <!-- Ohne Ölheizung: Puffer -> Umwälzpumpe -> Heizkörper -> Puffer -->
         <g class="noel-part">
@@ -6923,7 +6948,8 @@ button.danger { color: var(--s21-alarm); }
 @media (max-width: 700px) { .fp-form { grid-template-columns: 1fr; } .fp-form label.wide { grid-column: auto; } }
 .fahrplan-mini .card-head button { margin-left: 8px; }
 .seg-group.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 700px) { .seg-group.five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.seg-group.five.ohne-boerse { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 700px) { .seg-group.five, .seg-group.five.ohne-boerse { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .fs-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 @media (max-width: 900px) { .fs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .fs-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; padding: 10px 12px; border-radius: 12px; background: var(--secondary-background-color, rgba(127,127,127,.08)); margin-bottom: 8px; }
@@ -7163,6 +7189,9 @@ svg.kuehler.flow .cfan-blade { animation: spin .8s linear infinite; }
 .circ.dim { opacity: .25; }
 .rib { fill: var(--divider-color, #ddd); }
 .valve { fill: var(--secondary-text-color); }
+.seg[hidden], .card[hidden] { display: none !important; }
+.valve.vport-a { stroke: var(--card-background-color, #fff); stroke-width: 1.5; }
+.valve.vport-a.auf { fill: #2da44e; }
 .valve-c { fill: var(--card-background-color, #fff); stroke: var(--secondary-text-color); stroke-width: 2; }
 .src-grid { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 900px) { .src-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

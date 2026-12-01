@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "2.10.0"
+VERSION = "2.11.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -196,7 +196,10 @@ SETTINGS: dict[str, Any] = {
     "km_stopp_s": 300.0,
     "km_reserve_w": 30.0,
     "km_max_temp": 75.0,
-    "hand_zurueck_h": 0.0,  # Handbetrieb nach … Stunden automatisch beenden (0 = nie)  # größte Ladeleistung aller Speicher zusammen
+    "km_drosseln": 0.0,  # Bitaxe bei wenig Überschuss im Takt drosseln statt ausschalten
+    "hand_zurueck_h": 0.0,
+    "pumpe_wartung_h": 0.0,  # Wartungshinweis je Pumpe nach … Betriebsstunden (0 = aus)
+    "pumpe_takt_max": 0.0,  # Push, wenn eine Pumpe öfter als … mal am Tag anspringt (0 = aus)  # Handbetrieb nach … Stunden automatisch beenden (0 = nie)  # größte Ladeleistung aller Speicher zusammen
     # 2.7: eigene PV-Prognose
     "prog_quelle": "eigen",  # eigen = Integration rechnet selbst, extern = Sensoren (Forecast.Solar, Solcast …)
     "prog_modell": "openmeteo",  # openmeteo (Einstrahlung von Open-Meteo) oder wetter (Wetter-Entität + Sonnenmodell)
@@ -236,6 +239,7 @@ SETTINGS: dict[str, Any] = {
     "netzladen_bis_uhr": 7.0,
     # 2.6: Tarif-Rechner
     "tarif_zone": "DE-LU",
+    "tarif_art": "",  # fest oder dynamisch (Strombörse); leer = aus der Zuordnung ableiten
     "tarif_aufschlag_ct": 19.0,  # brutto je kWh zusätzlich zum Börsenpreis (Netzentgelt, Abgaben, Marge)
     "tarif_grund_dyn": 12.0,  # €/Monat
     "tarif_grund_fest": 12.0,  # €/Monat
@@ -393,7 +397,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

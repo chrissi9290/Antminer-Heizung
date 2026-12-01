@@ -123,6 +123,14 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
         s["prog_modell"] = "openmeteo"
     if str(s.get("drossel_quelle") or "") not in ("wasser", "puffer"):
         s["drossel_quelle"] = "wasser"
+    if str(s.get("tarif_art") or "") not in ("fest", "dynamisch"):
+        s["tarif_art"] = "dynamisch" if (rollen or {}).get("strompreis_dyn") else "fest"
+    if s["tarif_art"] == "fest":
+        # Festpreis: alles rund um die Strombörse ruht
+        if s.get("fp_strategie") == "boerse":
+            s["fp_strategie"] = "regelung"
+        s["dyn_steuern"] = 0.0
+        s["netzladen_aktiv"] = 0.0
     if "hat_speicher" not in gespeichert:
         s["hat_speicher"] = 1.0 if any((rollen or {}).get(r) for r in ("speicher_soc", "speicher_leistung", "speicher2_soc", "speicher3_soc")) else 0.0
     if "solar_seite" not in gespeichert:
@@ -683,7 +691,7 @@ async def ws_lotto(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     {
         vol.Required("type"): f"{DOMAIN}/hand",
         vol.Optional("rolle", default=""): str,
-        vol.Required("aktion"): vol.In(["auto", "hand", "an", "aus", "puffer", "kessel", "alle_auto"]),
+        vol.Required("aktion"): vol.In(["auto", "hand", "an", "aus", "puffer", "kessel", "alle_auto", "zaehler_reset"]),
     }
 )
 @websocket_api.require_admin
@@ -694,7 +702,10 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     if ctrl is None:
         connection.send_error(msg["id"], "not_configured", "Antminer Heizung ist nicht eingerichtet")
         return
-    err = await ctrl.handb.setzen(msg.get("rolle") or "", msg["aktion"])
+    if msg["aktion"] == "zaehler_reset":
+        err = ctrl.handb.zaehler_reset(msg.get("rolle") or "")
+    else:
+        err = await ctrl.handb.setzen(msg.get("rolle") or "", msg["aktion"])
     ctrl.publish()
     if err:
         connection.send_error(msg["id"], "refused", err)
@@ -705,10 +716,13 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/kleinminer",
-        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste"]),
+        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste", "suchen", "pool_alle"]),
         vol.Optional("id", default=""): str,
         vol.Optional("modus", default=""): str,
         vol.Optional("liste"): list,
+        vol.Optional("subnetz", default=""): str,
+        vol.Optional("pool", default=""): str,
+        vol.Optional("adresse", default=""): str,
     }
 )
 @websocket_api.require_admin
@@ -726,6 +740,47 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     cfg = _settings(entry)
     km = km_pruefen(cfg.get("km") or {})
     err = None
+    if aktion == "suchen":
+        subnetz = msg.get("subnetz") or ""
+        if not subnetz:
+            try:
+                from homeassistant.components import network
+
+                ip = await network.async_get_source_ip(hass)
+                subnetz = ".".join(ip.split(".")[:3]) + ".0/24"
+            except Exception:  # noqa: BLE001
+                connection.send_error(msg["id"], "no_subnet", "Netz konnte nicht ermittelt werden – bitte IP-Bereich angeben (z. B. 192.168.1.0/24)")
+                return
+        try:
+            gefunden = await ctrl.km.suchen(subnetz)
+        except ValueError as e:
+            connection.send_error(msg["id"], "invalid", str(e))
+            return
+        connection.send_result(msg["id"], {"subnetz": subnetz, "miner": gefunden})
+        return
+    if aktion == "pool_alle":
+        from .kleinminer import pool_zerlegen, worker_name
+        from .lotto import adresse_ok
+
+        url = (msg.get("pool") or str(cfg.get("solo_pool") or "")).strip()
+        adr = (msg.get("adresse") or str(cfg.get("solo_adresse") or "")).strip()
+        ziel = pool_zerlegen(url)
+        if not ziel:
+            connection.send_error(msg["id"], "invalid", "Pool bitte als stratum+tcp://host:port eintragen")
+            return
+        if not adresse_ok(adr):
+            connection.send_error(msg["id"], "invalid", "Das ist keine gültige Bitcoin-Adresse")
+            return
+        stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+        hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "solo_pool": url, "solo_adresse": adr}})
+        ergebnis = []
+        for m in km["liste"]:
+            if not m.get("ip") or (msg.get("id") and m["id"] != msg["id"]):
+                continue
+            fehler = await ctrl.km.pool_setzen(m, ziel[0], ziel[1], f"{adr}.{worker_name(m['name'])}")
+            ergebnis.append({"name": m["name"], "fehler": fehler})
+        connection.send_result(msg["id"], {"ergebnis": ergebnis, "settings": _settings(entry)})
+        return
     if aktion == "liste":
         try:
             km = km_pruefen({"liste": msg.get("liste") or []})

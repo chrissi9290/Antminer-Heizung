@@ -9,6 +9,11 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 2.11
+- **Stromtarif wählbar** (⚙ Einstellungen › Strom & Speicher › Preise): Festpreis oder Dynamisch (Strombörse). Bei Festpreis sind Strombörse, Preisgrenzen, Preis-Sensor und Speicher-Netzladen ausgeblendet und ausgeschaltet.
+- **Handbetrieb:** Dreiwegeventil zeigt den offenen Weg (Puffer/Kessel), Rohre zeigen die Fließrichtung. Je Pumpe Betriebsstunden, Starts (gesamt/heute) und Wartungszähler mit „🔧 gewartet“; optional Push bei Takten und fälliger Wartung. Warnung, wenn das Ventil auf Puffer steht, der Vorlauf aber kalt bleibt, oder wenn es nach dem Umschalten seine Stellung nicht ändert.
+- **Kleine Miner:** 🔍 Suche im Heimnetz (AxeOS), 🎯 Solo-Pool und Bitcoin-Adresse an alle senden, 📊 Statistik je Miner (Rangliste nach bester Difficulty, kWh, PV-Anteil, Netzkosten, Laufzeit, Shares), Takt drosseln statt ausschalten (optional), Ein/Aus ohne Steckdose über die Pause-Funktion von AxeOS (ab 2.14). Blockfund wird direkt aus AxeOS gemeldet.
+
 ### Neu in 2.10
 - **Handbetrieb-Seite (🖐️):** Die Anlage als Bild mit allen Pumpen und Ventilen. Über jedem Gerät steht **Auto/Hand** – in Hand schaltest du es selbst ein und aus, das Dreiwegeventil stellst du auf Puffer oder Kessel. Auch der Miner lässt sich dort auf Hand stellen, starten, stoppen und in der Leistung einstellen. Die Regelung lässt Geräte in Hand in Ruhe; die Sicherheit bleibt aktiv (Notaus schaltet Pumpen an und Miner aus, die Warmwasser-Grenze schließt das Ladeventil). Optional endet der Handbetrieb nach einer einstellbaren Zeit von selbst.
 - **Kleine Miner (Lotto/Solo):** Bis zu 30 Bitaxe, NerdQAxe, NerdMiner & Co. unter ⛏️ Mining. Je Miner ein Schalter (z. B. Steckdose) und optional die IP-Adresse (AxeOS: Leistung, Hashrate, Temperatur, beste Difficulty). Modus je Miner: ☀️ Sonne (nur Überschuss, wahlweise vor oder nach dem großen Miner bzw. an ihrem Platz im Energiemanager), 🔁 Immer, ⏹ Aus, 👁 Frei (nur anzeigen). Pause bei zu hoher Temperatur, Block-Chance und Push, falls wirklich ein Block gefunden wird.

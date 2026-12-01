@@ -578,6 +578,7 @@ class Controller:
             await self.p14a_guard()
             await self.em.tick()
             await self.handb.tick()
+            self.handb.zaehlen()
             await self.km.tick()
             await self.netzladen_tick()
             self.pvcheck_tick()
@@ -1134,7 +1135,7 @@ class Controller:
         self._preise_at = time.monotonic()
         from .tarif import aus_attributen, einordnen, je_stunde
 
-        eid = self.ent("strompreis_dyn")
+        eid = self.ent("strompreis_dyn") if self.dyn_tarif() else None
         st = self.hass.states.get(eid) if eid else None
         if not st:
             self.preise, self.preis_klasse, self._preise_quelle = {}, {}, ""
@@ -1167,7 +1168,7 @@ class Controller:
 
     def preis_um(self, t: Any) -> float | None:
         p = self.preise.get(self._stunde(t))
-        if p is None and t is not None and abs((dt_util.now() - t).total_seconds()) < 3600:
+        if p is None and t is not None and self.dyn_tarif() and abs((dt_util.now() - t).total_seconds()) < 3600:
             # aktuelle Stunde fehlt in der Liste: Zustand des Sensors
             v = self.f("strompreis_dyn")
             if v is not None:
@@ -1187,8 +1188,13 @@ class Controller:
             return ""
         return self.preis_klasse.get(self._stunde(t), "")
 
+    def dyn_tarif(self) -> bool:
+        """Dynamischer Tarif (Strombörse) gewählt? Bei Festpreis bleibt der Preis-Sensor unbeachtet."""
+        art = str(self.cfg("tarif_art") or "")
+        return art == "dynamisch" or (art not in ("fest", "dynamisch") and bool(self.ent("strompreis_dyn")))
+
     def aktueller_preis(self) -> float:
-        p = self.preis_um(dt_util.now()) if self.ent("strompreis_dyn") else None
+        p = self.preis_um(dt_util.now()) if self.ent("strompreis_dyn") and self.dyn_tarif() else None
         return p if p is not None else float(self.cfg("strompreis") or 0)
 
     # ---------------------------------------------------------------- Fahrplan heute/morgen
@@ -1847,6 +1853,7 @@ class Controller:
             "fahrplan": {k: self.fahrplan.get(k) for k in ("voll_um", "kamin_ab", "berechnet")},
             "strompreis_jetzt": round(self.aktueller_preis(), 4),
             "strompreis_dyn": bool(self.preise),
+            "tarif_art": "dynamisch" if self.dyn_tarif() else "fest",
             "strompreis_klasse": self.preis_modus_um(dt_util.now()) if self.preise else "",
             "fahrplan_strategie": str(self.cfg("fp_strategie") or "regelung"),
             "anwendung": "ueberschuss" if self.ueberschuss() else "heizung",
@@ -1870,5 +1877,7 @@ class Controller:
             "fahrplan_vorgabe": (self.plan_um(dt_util.now()) or {}).get("grund", ""),
             "lotto": self.lotto.status() if self.lotto else {},
             "hand": self.handb.status(),
+            "pumpen_zaehler": self.handb.zaehler_anzeige(),
+            "ventil_warnung": self.handb.ventil_warnung,
             "kleinminer": self.km.anzeige(),
         }

@@ -105,6 +105,40 @@ def zuteilen(budget: float, kandidaten: list[tuple[str, float, bool]], reserve: 
     return out
 
 
+def stufen_zuteilen(budget: float, kandidaten: list[tuple[str, float, str, float | None]], reserve: float, hyst: float) -> dict[str, str]:
+    """Wie zuteilen(), aber mit Drossel-Stufe. kandidaten: (id, watt voll, jetzt „voll“/„drossel“/„aus“, watt gedrosselt oder None).
+
+    Ergebnis je Miner: „voll“, „drossel“ oder „aus“. Wer schon läuft, bleibt bis zur Hysterese auf seiner Stufe.
+    """
+    rest = budget
+    out: dict[str, str] = {}
+    for kid, voll, jetzt, low in kandidaten:
+        braucht_voll = voll - min(hyst, voll * 0.25) if jetzt == "voll" else voll + reserve
+        braucht_low = (low - min(hyst, low * 0.25) if jetzt in ("voll", "drossel") else low + reserve) if low else None
+        if rest >= braucht_voll and rest > 0:
+            out[kid] = "voll"
+            rest -= voll
+        elif braucht_low is not None and rest >= braucht_low and rest > 0:
+            out[kid] = "drossel"
+            rest -= low or 0.0
+        else:
+            out[kid] = "aus"
+    return out
+
+
+def pool_zerlegen(url: str) -> tuple[str, int] | None:
+    """„stratum+tcp://solo.ckpool.org:3333“ → („solo.ckpool.org“, 3333)."""
+    m = re.match(r"^\s*(?:stratum\+(?:tcp|ssl)://)?([A-Za-z0-9.\-]+):(\d{2,5})\s*$", str(url or ""))
+    if not m:
+        return None
+    return m.group(1), int(m.group(2))
+
+
+def worker_name(name: str) -> str:
+    w = re.sub(r"[^a-z0-9]", "", str(name or "").lower())[:20]
+    return w or "bitaxe"
+
+
 def chance_tag(hash_gh: float, difficulty: float | None) -> float | None:
     """Wahrscheinlichkeit, an einem Tag einen Block zu finden (Solo)."""
     if not difficulty or hash_gh <= 0:
@@ -126,6 +160,11 @@ class Kleinminer:
         self._abruf = -1e9
         self._diff_at = -1e9
         self._laeuft_abruf = False
+        self.asic: dict[str, dict[str, Any]] = {}
+        self.f_voll: dict[str, float] = {}
+        self.stats: dict[str, dict[str, dict[str, float]]] = {}
+        self.block_zahl: dict[str, int] = {}
+        self._stat_t = 0.0
 
     # ------------------------------------------------------------ Speicher
     def laden(self, daten: dict[str, Any] | None) -> None:
@@ -134,9 +173,12 @@ class Kleinminer:
         self.bloecke = list(d.get("bloecke") or [])[-10:]
         if isinstance(d.get("difficulty"), (int, float)):
             self.difficulty = float(d["difficulty"])
+        self.f_voll = {str(k): float(v) for k, v in (d.get("f_voll") or {}).items() if isinstance(v, (int, float))}
+        self.stats = {str(k): dict(v) for k, v in (d.get("stats") or {}).items() if isinstance(v, dict)}
+        self.block_zahl = {str(k): int(v) for k, v in (d.get("block_zahl") or {}).items() if isinstance(v, (int, float))}
 
     def daten(self) -> dict[str, Any]:
-        return {"best": self.best, "bloecke": self.bloecke[-10:], "difficulty": self.difficulty}
+        return {"best": self.best, "bloecke": self.bloecke[-10:], "difficulty": self.difficulty, "f_voll": self.f_voll, "stats": self.stats, "block_zahl": self.block_zahl}
 
     def cfg(self) -> dict[str, Any]:
         try:
@@ -162,7 +204,15 @@ class Kleinminer:
             v *= 1000
         return v
 
-    def schalter_an(self, m: dict[str, Any]) -> bool | None:
+    def pause_ok(self, m: dict[str, Any]) -> bool:
+        """Ohne Schalter: AxeOS kann pausieren (ab ESP-Miner 2.14)."""
+        a = self.api.get(m["id"]) or {}
+        return bool(m.get("ip")) and bool(a.get("pause_ok"))
+
+    def steuerbar(self, m: dict[str, Any]) -> bool:
+        return bool(m.get("schalter")) or self.pause_ok(m)
+
+    def stecker_an(self, m: dict[str, Any]) -> bool | None:
         if not m.get("schalter"):
             return None
         st = self.c.hass.states.get(m["schalter"])
@@ -170,12 +220,22 @@ class Kleinminer:
             return None
         return st.state == "on"
 
+    def schalter_an(self, m: dict[str, Any]) -> bool | None:
+        """Ist der Miner eingeschaltet? Schalter, sonst Pause-Zustand laut AxeOS."""
+        an = self.stecker_an(m)
+        if an is not None or m.get("schalter"):
+            return an
+        a = self.api.get(m["id"]) or {}
+        if self.pause_ok(m) and a.get("ok"):
+            return not a.get("paused")
+        return None
+
     def laeuft(self, m: dict[str, Any]) -> bool:
         an = self.schalter_an(m)
         if an is not None:
-            return an
+            return an and not (self.api.get(m["id"]) or {}).get("paused")
         a = self.api.get(m["id"]) or {}
-        return bool(a.get("ok"))
+        return bool(a.get("ok")) and not a.get("paused")
 
     def ist(self, m: dict[str, Any]) -> float:
         """Was der kleine Miner gerade zieht: Sensor → API → Nennleistung."""
@@ -213,6 +273,21 @@ class Kleinminer:
             self.api[m["id"]] = {**alt, "ok": False, "fehler": "unerwartete Antwort"}
             return
         best = diff_zahl(d.get("bestDiff"))
+        pools = d.get("pools") if isinstance(d.get("pools"), list) else []
+        prim = next((p for p in pools if isinstance(p, dict) and p.get("id") == d.get("primaryPoolIndex", 0)), pools[0] if pools else {})
+        pool_url = d.get("stratumURL") or next((v for k, v in (prim or {}).items() if "url" in k.lower()), "")
+        pool_user = d.get("stratumUser") or next((v for k, v in (prim or {}).items() if "user" in k.lower()), "")
+        pool_port = d.get("stratumPort") or next((v for k, v in (prim or {}).items() if "port" in k.lower()), None)
+        if m["id"] not in self.asic:
+            self.c.hass.async_create_task(self._asic_holen(session, m))
+        bf = int(_f(d.get("blockFound"), 0))
+        if bf > self.block_zahl.get(m["id"], bf if m["id"] not in self.block_zahl else 0):
+            self.bloecke.append({"wann": time.time(), "miner": m["name"], "diff": best})
+            self.c.notifier._send("km_block", "🎉 BLOCK GEFUNDEN!", f"{m['name']} meldet einen gefundenen Block! Sofort im Wallet prüfen.", [], force=True)
+        if self.block_zahl.get(m["id"]) != bf:
+            self.block_zahl[m["id"]] = bf
+            self.c.save()
+        freq = _f(d.get("frequency"), 0) or None
         self.api[m["id"]] = {
             "ok": True,
             "at": time.time(),
@@ -227,19 +302,29 @@ class Kleinminer:
             "uptime_s": int(_f(d.get("uptimeSeconds"), 0)),
             "modell": str(d.get("ASICModel") or d.get("deviceModel") or "")[:24],
             "host": str(d.get("hostname") or "")[:40],
-            "pool": str(d.get("stratumURL") or "")[:60],
+            "pool": str(pool_url or "")[:60],
+            "pool_user": str(pool_user or "")[:120],
+            "pool_port": int(_f(pool_port, 0)) or None,
+            "pause_ok": "miningPaused" in d,
+            "paused": bool(d.get("miningPaused")),
+            "freq": freq,
+            "netz_diff": _f(d.get("networkDifficulty"), 0) or None,
             "version": str(d.get("version") or "")[:20],
             "fehler": None,
         }
         if best is not None and best > self.best.get(m["id"], 0):
             self.best[m["id"]] = best
             self.c.save()
-            if self.difficulty and best >= self.difficulty:
+            if self.difficulty and best >= self.difficulty and "blockFound" not in d:
                 self.bloecke.append({"wann": time.time(), "miner": m["name"], "diff": best})
                 self.c.notifier._send("km_block", "🎉 BLOCK GEFUNDEN?!", f"{m['name']} meldet eine Difficulty von {best:.3g} – höher als die Netzwerk-Difficulty. Sofort im Pool/Wallet prüfen!", [], force=True)
+        lo = (self.asic.get(m["id"]) or {}).get("f_min")
+        if freq and m["id"] not in self.f_voll and (not lo or freq > lo + 1):
+            self.f_voll[m["id"]] = freq
+            self.c.save()
 
     async def abrufen(self, liste: list[dict[str, Any]]) -> None:
-        mit_ip = [m for m in liste if m.get("ip") and self.schalter_an(m) is not False]
+        mit_ip = [m for m in liste if m.get("ip") and self.stecker_an(m) is not False]
         if not mit_ip or self._laeuft_abruf:
             return
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -250,6 +335,181 @@ class Kleinminer:
             await asyncio.gather(*(self._abrufen_eins(session, m) for m in mit_ip))
         finally:
             self._laeuft_abruf = False
+
+    async def _asic_holen(self, session: Any, m: dict[str, Any]) -> None:
+        self.asic[m["id"]] = {}
+        try:
+            async with asyncio.timeout(5):
+                async with session.get(f"http://{m['ip']}/api/system/asic") as r:
+                    d = await r.json(content_type=None) if r.status == 200 else {}
+        except Exception:  # noqa: BLE001 – ältere Firmware ohne /asic
+            d = {}
+        opts = [float(x) for x in (d.get("frequencyOptions") or []) if isinstance(x, (int, float)) and x > 0]
+        self.asic[m["id"]] = {"f_min": min(opts) if opts else None, "f_default": _f(d.get("defaultFrequency"), 0) or None, "opts": sorted(opts)}
+
+    async def _api(self, m: dict[str, Any], methode: str, pfad: str, json: Any = None) -> bool:
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        try:
+            async with asyncio.timeout(6):
+                async with async_get_clientsession(self.c.hass).request(methode, f"http://{m['ip']}{pfad}", json=json) as r:
+                    return r.status < 300
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Kleine Miner: %s %s für %s fehlgeschlagen", methode, pfad, m.get("name"), exc_info=True)
+            return False
+
+    def stufe(self, m: dict[str, Any]) -> str:
+        """Aktuelle Stufe: voll, drossel oder aus."""
+        if not self.laeuft(m):
+            return "aus"
+        a = self.api.get(m["id"]) or {}
+        lo = (self.asic.get(m["id"]) or {}).get("f_min")
+        if lo and a.get("freq") and a["freq"] <= lo + 1 and self.f_voll.get(m["id"], 0) > lo + 1:
+            return "drossel"
+        return "voll"
+
+    def watt_drossel(self, m: dict[str, Any]) -> float | None:
+        """Leistung in der Drossel-Stufe (Takt ~ Leistung), None = nicht drosselbar."""
+        lo = (self.asic.get(m["id"]) or {}).get("f_min")
+        voll = self.f_voll.get(m["id"])
+        if not m.get("ip") or not lo or not voll or voll <= lo + 1:
+            return None
+        return max(1.0, m["watt"] * lo / voll * 0.9)
+
+    async def takt_setzen(self, m: dict[str, Any], stufe: str) -> bool:
+        f = (self.asic.get(m["id"]) or {}).get("f_min") if stufe == "drossel" else self.f_voll.get(m["id"])
+        if not f:
+            return False
+        ok = await self._api(m, "PATCH", "/api/system", {"frequency": int(f)})
+        if ok:
+            await self._api(m, "POST", "/api/system/restart")
+            a = self.api.setdefault(m["id"], {})
+            a["freq"] = f
+            z = self.z.setdefault(m["id"], {})
+            z["takt_at"] = time.monotonic()
+        return ok
+
+    async def pool_setzen(self, m: dict[str, Any], host: str, port: int, user: str, passwort: str = "x") -> str | None:
+        """Solo-Pool und Adresse in AxeOS eintragen (alte flache Felder oder neue Pool-Liste) und neu starten."""
+        if not m.get("ip"):
+            return "keine IP-Adresse"
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        try:
+            async with asyncio.timeout(6):
+                async with async_get_clientsession(self.c.hass).get(f"http://{m['ip']}/api/system/info") as r:
+                    d = await r.json(content_type=None)
+        except Exception as err:  # noqa: BLE001
+            return f"nicht erreichbar ({err or 'Zeitüberschreitung'})"
+        if not isinstance(d, dict):
+            return "unerwartete Antwort"
+        if "stratumURL" in d:
+            body: dict[str, Any] = {"stratumURL": host, "stratumPort": port, "stratumUser": user, "stratumPassword": passwort}
+        elif isinstance(d.get("pools"), list) and d["pools"]:
+            pools = [dict(p) for p in d["pools"] if isinstance(p, dict)]
+            idx = d.get("primaryPoolIndex", 0)
+            p = next((x for x in pools if x.get("id") == idx), pools[0])
+            treffer = 0
+            for k in list(p):
+                kl = k.lower()
+                if "url" in kl:
+                    p[k], treffer = host, treffer + 1
+                elif "port" in kl:
+                    p[k], treffer = port, treffer + 1
+                elif "user" in kl:
+                    p[k], treffer = user, treffer + 1
+                elif "pass" in kl:
+                    p[k] = passwort
+            if treffer < 3:
+                return "Pool-Felder der Firmware nicht erkannt – bitte in AxeOS eintragen"
+            body = {"pools": pools}
+        else:
+            return "Pool-Einstellungen nicht gefunden – bitte in AxeOS eintragen"
+        if not await self._api(m, "PATCH", "/api/system", body):
+            return "Speichern abgelehnt"
+        await self._api(m, "POST", "/api/system/restart")
+        return None
+
+    def pool_passt(self, m: dict[str, Any]) -> bool | None:
+        """Läuft der Miner auf dem eingestellten Solo-Pool mit der eigenen Adresse? None = unbekannt."""
+        a = self.api.get(m["id"]) or {}
+        ziel = pool_zerlegen(str(self.c.cfg("solo_pool") or ""))
+        adr = str(self.c.cfg("solo_adresse") or "").strip()
+        if not a.get("ok") or not ziel or not adr or not a.get("pool"):
+            return None
+        host = str(a["pool"]).lower().split("://")[-1].split(":")[0]
+        return host == ziel[0].lower() and str(a.get("pool_user") or "").startswith(adr)
+
+    async def suchen(self, subnetz: str) -> list[dict[str, Any]]:
+        """Bitaxe & Co. (AxeOS) im Heimnetz finden: /api/system/info mit ASICModel."""
+        import ipaddress
+
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        netz = ipaddress.ip_network(subnetz, strict=False)
+        if netz.num_addresses > 1024:
+            raise ValueError("Netz zu groß – höchstens /22")
+        session = async_get_clientsession(self.c.hass)
+        sem = asyncio.Semaphore(48)
+        bekannt = {m.get("ip") for m in self.cfg()["liste"]}
+        gefunden: list[dict[str, Any]] = []
+
+        async def probe(ip: str) -> None:
+            async with sem:
+                try:
+                    async with asyncio.timeout(2):
+                        async with session.get(f"http://{ip}/api/system/info") as r:
+                            if r.status != 200:
+                                return
+                            d = await r.json(content_type=None)
+                except Exception:  # noqa: BLE001
+                    return
+            if isinstance(d, dict) and ("ASICModel" in d or "hashRate" in d and "bestDiff" in d):
+                gefunden.append({
+                    "ip": ip, "host": str(d.get("hostname") or "")[:40], "modell": str(d.get("ASICModel") or d.get("deviceModel") or "")[:24],
+                    "board": str(d.get("boardVersion") or "")[:12], "gh": round(_f(d.get("hashRate"), 0), 1), "w": round(_f(d.get("power"), 0), 1),
+                    "bekannt": ip in bekannt,
+                })
+
+        await asyncio.gather(*(probe(str(h)) for h in netz.hosts()))
+        return sorted(gefunden, key=lambda x: tuple(int(p) for p in x["ip"].split(".")))
+
+    def statistik_zaehlen(self, liste: list[dict[str, Any]]) -> None:
+        """Energie, Laufzeit und Shares je Miner und Monat aufsummieren (für die Statistik)."""
+        from homeassistant.util import dt as dt_util
+
+        jetzt = time.time()
+        dt = jetzt - self._stat_t if self._stat_t else 0.0
+        self._stat_t = jetzt
+        if dt <= 0 or dt > 300:
+            return
+        monat = dt_util.now().strftime("%Y-%m")
+        pv = self.c.f("pv")
+        preis = self.c.aktueller_preis()
+        for m in liste:
+            if not self.laeuft(m):
+                continue
+            w = self.ist(m)
+            kwh = w * dt / 3.6e6
+            st = self.stats.setdefault(m["id"], {}).setdefault(monat, {"kwh": 0.0, "pv_kwh": 0.0, "h": 0.0, "eur": 0.0, "shares": 0.0})
+            st["kwh"] = st.get("kwh", 0.0) + kwh
+            st["h"] = st.get("h", 0.0) + dt / 3600
+            aus_pv = m["modus"] == "sonne" or (pv is not None and pv > 0)
+            if aus_pv:
+                st["pv_kwh"] = st.get("pv_kwh", 0.0) + kwh
+            else:
+                st["eur"] = st.get("eur", 0.0) + kwh * preis
+            a = self.api.get(m["id"]) or {}
+            z = self.z.setdefault(m["id"], {})
+            sh = a.get("shares")
+            if a.get("ok") and sh is not None:
+                if z.get("shares_alt") is not None and sh >= z["shares_alt"]:
+                    st["shares"] = st.get("shares", 0.0) + (sh - z["shares_alt"])
+                z["shares_alt"] = sh
+        # nur die letzten 13 Monate behalten
+        for kid in list(self.stats):
+            for mo in sorted(self.stats[kid])[:-13]:
+                self.stats[kid].pop(mo, None)
 
     async def difficulty_holen(self) -> None:
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -310,15 +570,18 @@ class Kleinminer:
 
     def em_wunsch(self) -> tuple[float, float, float, bool]:
         """Für den Energiemanager: (min, max, ist, läuft) der kleinen Miner im Modus „sonne“."""
-        sonne = [m for m in self.cfg()["liste"] if m["modus"] == "sonne" and m.get("schalter")]
+        sonne = [m for m in self.cfg()["liste"] if m["modus"] == "sonne" and self.steuerbar(m)]
         if not sonne:
             return 0.0, 0.0, 0.0, False
         ist = sum(self.ist(m) for m in sonne)
-        return min(m["watt"] for m in sonne), sum(m["watt"] for m in sonne), ist, ist > 5
+        lo = min((self.watt_drossel(m) if self.c.cfg("km_drosseln") else None) or m["watt"] for m in sonne)
+        return lo, sum(m["watt"] for m in sonne), ist, ist > 5
 
     async def _schalten(self, m: dict[str, Any], an: bool) -> None:
         eid = m.get("schalter")
         if not eid:
+            if self.pause_ok(m) and await self._api(m, "POST", "/api/system/resume" if an else "/api/system/pause"):
+                self.api.setdefault(m["id"], {})["paused"] = not an
             return
         dom = eid.split(".", 1)[0]
         if dom not in ("switch", "input_boolean", "light"):
@@ -336,6 +599,7 @@ class Kleinminer:
         if jetzt - self._diff_at >= DIFF_S:
             self._diff_at = jetzt
             self.c.hass.async_create_task(self.difficulty_holen())
+        self.statistik_zaehlen(liste)
         if jetzt - self._last < TAKT_S:
             return
         self._last = jetzt
@@ -347,9 +611,15 @@ class Kleinminer:
         stopp_s = _f(cfg("km_stopp_s"), 300)
         max_temp = _f(cfg("km_max_temp"), 75)
         reserve = _f(cfg("km_reserve_w"), 30)
-        sonne = [m for m in liste if m["modus"] == "sonne" and m.get("schalter")]
+        drosseln = bool(cfg("km_drosseln"))
+        sonne = [m for m in liste if m["modus"] == "sonne" and self.steuerbar(m)]
         self.budget = self._budget(sonne)
-        wunsch = zuteilen(self.budget or 0.0, [(m["id"], m["watt"], self.laeuft(m)) for m in sonne], reserve, min(reserve, 20.0))
+        wunsch = stufen_zuteilen(
+            self.budget or 0.0,
+            [(m["id"], m["watt"], self.stufe(m), self.watt_drossel(m) if drosseln else None) for m in sonne],
+            reserve,
+            min(reserve, 20.0),
+        )
         gestartet = 0
         for m in liste:
             z = self.z.setdefault(m["id"], {})
@@ -357,12 +627,13 @@ class Kleinminer:
             a = self.api.get(m["id"]) or {}
             temp = float(a.get("temp") or 0)
             vr = float(a.get("vr_temp") or 0)
-            if a.get("ok") and (temp >= max_temp or vr >= max_temp + 15) and m.get("schalter"):
+            if a.get("ok") and (temp >= max_temp or vr >= max_temp + 15) and self.steuerbar(m):
                 z["heiss_bis"] = jetzt + 600
             heiss = jetzt < float(z.get("heiss_bis") or 0)
-            if m["modus"] == "frei" or not m.get("schalter"):
-                z["grund"] = "nur Anzeige" if not m.get("schalter") else "nicht gesteuert"
+            if m["modus"] == "frei" or not self.steuerbar(m):
+                z["grund"] = "nicht gesteuert" if m["modus"] == "frei" else "nur Anzeige"
                 continue
+            ziel_stufe = "voll"
             if heiss:
                 soll, z["grund"] = False, f"zu heiß ({temp:.0f} °C) – Pause"
             elif m["modus"] == "aus":
@@ -370,9 +641,9 @@ class Kleinminer:
             elif m["modus"] == "immer":
                 soll, z["grund"] = True, "läuft immer"
             else:
-                soll = wunsch.get(m["id"], False)
-                if self.budget is None:
-                    soll = False
+                w = wunsch.get(m["id"], "aus") if self.budget is not None else "aus"
+                soll = w != "aus"
+                ziel_stufe = w if soll else "voll"
                 if soll:
                     z.pop("zuwenig_seit", None)
                     z.setdefault("genug_seit", jetzt)
@@ -385,7 +656,15 @@ class Kleinminer:
                 if not soll and an and jetzt - z["zuwenig_seit"] < stopp_s:
                     z["grund"] = f"zu wenig Überschuss – Stopp in {stopp_s - (jetzt - z['zuwenig_seit']):.0f} s"
                     continue
-                z["grund"] = "Überschuss" if soll else ("wartet auf Überschuss" if self.budget is not None else "kein PV-Sensor")
+                z["grund"] = ("Überschuss – gedrosselt" if ziel_stufe == "drossel" else "Überschuss") if soll else ("wartet auf Überschuss" if self.budget is not None else "kein PV-Sensor")
+            # Takt: gedrosselt nur im Modus Sonne, sonst wieder voll (höchstens alle 15 min umstellen)
+            if an and a.get("ok") and m.get("ip"):
+                jetzt_stufe = self.stufe(m)
+                if not drosseln:
+                    ziel_stufe = "voll"
+                if soll and jetzt_stufe != ziel_stufe and jetzt - float(z.get("takt_at") or -1e9) >= 900:
+                    if await self.takt_setzen(m, ziel_stufe):
+                        z["grund"] += " – Takt wird umgestellt"
             if an is None:
                 continue
             if soll and not an:
@@ -415,7 +694,9 @@ class Kleinminer:
                 "w": round(w, 1), "gh": round(gh, 1), "temp": a.get("temp"), "best": self.best.get(m["id"]) or a.get("best"),
                 "best_session": a.get("best_session"), "shares": a.get("shares"), "uptime_s": a.get("uptime_s"),
                 "modell": a.get("modell"), "api": bool(m.get("ip")), "api_ok": a.get("ok"), "fehler": a.get("fehler"),
-                "schalter": bool(m.get("schalter")), "grund": (self.z.get(m["id"]) or {}).get("grund", ""),
+                "schalter": bool(m.get("schalter")), "steuerbar": self.steuerbar(m), "grund": (self.z.get(m["id"]) or {}).get("grund", ""),
+                "stufe": self.stufe(m), "drosselbar": self.watt_drossel(m) is not None, "pool_ok": self.pool_passt(m),
+                "pool": a.get("pool"), "bloecke": self.block_zahl.get(m["id"], 0),
             })
         chance = chance_tag(summe_gh, self.difficulty)
         return {
@@ -431,4 +712,22 @@ class Kleinminer:
             "best": max([x["best"] or 0 for x in out] or [0]) or None,
             "bloecke": self.bloecke[-5:],
             "liste": out,
+            "stats": self.statistik(liste),
         }
+
+    def statistik(self, liste: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Je Miner: dieser Monat und letzte 12 Monate (kWh, davon PV, Kosten, Laufzeit, Shares) + beste Difficulty."""
+        from homeassistant.util import dt as dt_util
+
+        monat = dt_util.now().strftime("%Y-%m")
+        out = []
+        for m in liste:
+            st = self.stats.get(m["id"], {})
+            mo = st.get(monat, {})
+            jahr = {k: sum(float(v.get(k, 0)) for v in st.values()) for k in ("kwh", "pv_kwh", "eur", "h", "shares")}
+            out.append({
+                "id": m["id"], "name": m["name"], "best": self.best.get(m["id"]), "bloecke": self.block_zahl.get(m["id"], 0),
+                "monat": {k: round(float(mo.get(k, 0)), 4) for k in ("kwh", "pv_kwh", "eur", "h", "shares")},
+                "jahr": {k: round(v, 4) for k, v in jahr.items()},
+            })
+        return out

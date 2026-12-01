@@ -16,7 +16,7 @@ const GERAETE = [
 const pumpe = (g) =>
   `<g class="h-dev ${g.art}" data-hdev="${g.rolle}" transform="translate(${g.x},${g.y})">${
     g.art === "ventil"
-      ? `<circle r="20" class="h-ring"/><path d="M-14,-10 L0,0 L-14,10Z M14,-10 L0,0 L14,10Z M-10,-14 L0,0 L10,-14Z" class="valve"/><circle r="4" class="valve-c"/>`
+      ? `<circle r="20" class="h-ring"/><path d="M-16,-11 L0,0 L-16,11Z" class="vport" data-port="puffer"/><path d="M16,-11 L0,0 L16,11Z" class="vport auf" data-port="aus"/><path d="M-11,-16 L0,0 L11,-16Z" class="vport" data-port="kessel"/><circle r="4" class="valve-c"/>`
       : `<circle r="20" class="h-ring"/><circle r="14" class="pump-body"/><g class="impeller"><path d="M0,-9 L2.5,0 L0,9 L-2.5,0Z M-9,0 L0,2.5 L9,0 L0,-2.5Z"/></g>`
   }</g><foreignObject class="h-fo" data-hfo="${g.rolle}" x="${g.px}" y="${g.py}" width="124" height="70"><div xmlns="http://www.w3.org/1999/xhtml" class="hc" data-hc="${g.rolle}"></div></foreignObject>`;
 
@@ -28,6 +28,7 @@ export const HAND_HTML = `
     </div>
     <p class="dim small" data-k="h-info">Jedes Gerät hat <b>Auto</b> (die Regelung schaltet) oder <b>Hand</b> (nur du schaltest). Die Sicherheit bleibt immer aktiv: Beim Notaus gehen die Pumpen auch im Handbetrieb an und der Miner aus.</p>
     <div class="h-banner" data-k="h-banner" hidden></div>
+    <div class="h-warn" data-k="h-warn" hidden></div>
     <section class="card schema-card h-card">
       <svg class="schema hand-svg" data-k="h-svg" viewBox="0 0 1100 640" preserveAspectRatio="xMidYMid meet">
         <defs>
@@ -41,10 +42,11 @@ export const HAND_HTML = `
           <path d="M440,70 H560 M560,115 H440" class="hpipe hz kam" data-hp="kamin"/>
           <path d="M300,320 V580 H450" class="hpipe hz h-ww" data-hp="ww"/>
           <path d="M670,90 H710 M670,490 H710" class="hpipe thin puf hz"/>
-          <path d="M820,260 H856 M884,260 H916" class="hpipe hz" data-hp="hk-vl"/>
+          <path d="M820,260 H854" class="hpipe hz" data-hp="v-puf"/>
+          <path d="M886,260 H916" class="hpipe hz" data-hp="hk-vl"/>
           <path d="M944,260 H1020 V330" class="hpipe hz" data-hp="hk-vl2"/>
           <path d="M1020,560 V610 H765 V540" class="hpipe hz" data-hp="hk-rl"/>
-          <path d="M870,120 V246" class="hpipe hz h-kessel" data-hp="kessel"/>
+          <path d="M870,120 V244" class="hpipe hz h-kessel" data-hp="kessel"/>
         </g>
         <g class="h-nk"><rect x="30" y="30" width="180" height="90" rx="16" class="box"/><text x="48" y="62" class="lbl">❄️ Notkühler</text><text x="48" y="96" class="lbl dim" data-k="h-nk-st"></text></g>
         <g class="h-miner"><rect x="30" y="280" width="180" height="230" rx="18" class="box"/>
@@ -83,17 +85,32 @@ export const HAND_HTML = `
 export const KM_HTML = `
     <section class="card" data-k="km-card">
       <div class="card-head"><h3>🎰 Kleine Miner (Lotto / Solo)</h3>
-        <div class="chips km-alle"><span class="dim small">Alle:</span><button data-km-alle="sonne">☀️ Sonne</button><button data-km-alle="immer">🔁 Immer</button><button data-km-alle="aus">⏹ Aus</button><button class="ghost" data-k="km-edit">✎ Bearbeiten</button></div>
+        <div class="chips km-alle"><span class="dim small">Alle:</span><button data-km-alle="sonne">☀️ Sonne</button><button data-km-alle="immer">🔁 Immer</button><button data-km-alle="aus">⏹ Aus</button><button class="ghost" data-k="km-pool">🎯 Solo-Pool</button><button class="ghost" data-k="km-stat-btn">📊 Statistik</button><button class="ghost" data-k="km-edit">✎ Bearbeiten</button></div>
       </div>
       <div class="km-kopf" data-k="km-kopf"></div>
       <div class="km-grid" data-k="km-grid"></div>
+      <div class="km-stat" data-k="km-stat" hidden></div>
     </section>
+    <div class="modal" data-k="km-pmodal" hidden>
+      <div class="modal-box">
+        <div class="card-head"><h3>Solo-Pool für alle kleinen Miner</h3><button class="ghost small" data-k="km-p-close">✕</button></div>
+        <p class="dim small">Trägt Pool und deine Bitcoin-Adresse bei allen kleinen Miner mit IP-Adresse ein (AxeOS) und startet sie neu. Worker-Name = Name des Miners. Findet einer einen Block, geht die Belohnung direkt an diese Adresse.</p>
+        <div class="lo-form km-pform">
+          <label>Solo-Pool<input data-k="km-p-url" placeholder="stratum+tcp://solo.ckpool.org:3333"></label>
+          <label>Deine Bitcoin-Adresse<input data-k="km-p-adr" placeholder="bc1q…"></label>
+        </div>
+        <div class="ed-actions static"><button class="primary" data-k="km-p-go">An alle senden</button><button class="ghost" data-k="km-p-cancel">Schließen</button><span class="ed-msg" data-k="km-p-msg"></span></div>
+        <div data-k="km-p-erg"></div>
+      </div>
+    </div>
     <div class="modal" data-k="km-modal" hidden>
       <div class="modal-box km-box">
         <div class="card-head"><h3>Kleine Miner bearbeiten</h3><button class="ghost small" data-k="km-m-close">✕</button></div>
         <p class="dim small">Bis zu 30 Stück. <b>Schalter</b> (z. B. Steckdose) zum Ein- und Ausschalten – ohne Schalter wird nur angezeigt. <b>IP-Adresse</b> für Bitaxe, NerdQAxe & Co. (AxeOS): Leistung, Hashrate, Temperatur und beste Difficulty kommen dann direkt vom Miner. Ohne IP zählt die Nennleistung bzw. ein Leistungssensor.</p>
         <div class="table-wrap"><table class="km-tab"><thead><tr><th>Name</th><th>Schalter</th><th>IP-Adresse (AxeOS)</th><th>Leistungssensor</th><th>Watt</th><th>GH/s</th><th></th></tr></thead><tbody data-k="km-rows"></tbody></table></div>
         <datalist id="km-dl-sw"></datalist><datalist id="km-dl-w"></datalist>
+        <div class="km-such"><button class="ghost" data-k="km-such">🔍 Im Netz suchen</button><input data-k="km-netz" placeholder="automatisch (z. B. 192.168.1.0/24)"><span class="ed-msg" data-k="km-such-msg"></span></div>
+        <div data-k="km-such-erg"></div>
         <div class="ed-actions static"><button class="ghost" data-k="km-add">＋ Miner hinzufügen</button><button class="primary" data-k="km-save">Speichern</button><button class="ghost" data-k="km-cancel">Abbrechen</button><span class="ed-msg" data-k="km-msg"></span></div>
         <p class="dim small">Watt = Nennleistung am Stecker (für die Verteilung des Überschusses). GH/s nur nötig, wenn der Miner keine IP-Abfrage hat (z. B. NerdMiner ≈ 0,00005 GH/s … Bitaxe Gamma ≈ 1200 GH/s).</p>
       </div>
@@ -105,7 +122,15 @@ export const HAND_CSS = `
 .hand-svg .h-dev.ist-hand .h-ring { stroke: var(--s21-orange, #f7931a); stroke-dasharray: 5 4; }
 .hand-svg .h-dev.an .pump-body { stroke: #3fb950; stroke-width: 3; }
 .hand-svg .h-dev.an .impeller { animation: s21spin 1.2s linear infinite; transform-origin: 0 0; }
-.hand-svg .h-dev.weg .valve { fill: #3fb950; }
+.hand-svg .vport { fill: #9aa0a6; stroke: var(--card-background-color, #fff); stroke-width: 1.5; }
+.hand-svg .vport.auf { fill: #2da44e; }
+.hand-svg .hpipe.weg { stroke: var(--s21-orange, #f7931a); opacity: .45; }
+.hand-svg .hflow { fill: none; stroke: rgba(255,255,255,.9); stroke-width: 2.5; stroke-dasharray: 3 13; stroke-linecap: round; display: none; pointer-events: none; }
+.hand-svg .hflow.an { display: inline; animation: hflow 0.9s linear infinite; }
+@keyframes hflow { to { stroke-dashoffset: -16; } }
+.h-row .z { font-size: 12px; color: var(--secondary-text-color); }
+.h-row .z button { border: 0; background: transparent; cursor: pointer; font: inherit; color: var(--s21-orange, #f7931a); padding: 0 4px; }
+.h-warn { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: rgba(229,83,75,.12); border: 1px solid #e5534b; font-size: 14px; }
 .hand-svg .h-dev.fehlt { opacity: .25; }
 .hand-svg .hpipe { fill: none; stroke: #9aa0a6; stroke-width: 9; stroke-linejoin: round; opacity: .55; }
 .hand-svg .hpipe.thin { stroke-width: 5; }
@@ -117,7 +142,7 @@ export const HAND_CSS = `
 .hc { font: 11px/1.2 var(--paper-font-body1_-_font-family, Roboto, sans-serif); display: flex; flex-direction: column; gap: 3px; background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ddd); border-radius: 10px; padding: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.12); color: var(--primary-text-color); }
 .hc.leer { display: none; }
 .hc .r { display: flex; gap: 3px; }
-.hand-svg .hc button, .hc button { flex: 1 1 0; min-width: 0; min-height: 0; height: 22px; margin: 0; padding: 0 2px; line-height: 20px; border-radius: 7px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; box-shadow: none; }
+.hand-svg .hc button, .hc button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; min-height: 0; height: 22px; margin: 0; padding: 0 2px; line-height: 20px; border-radius: 7px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; box-shadow: none; }
 .hc button.on { background: var(--s21-orange, #f7931a); border-color: var(--s21-orange, #f7931a); color: #fff; }
 .hc button.ein.on { background: #2da44e; border-color: #2da44e; }
 .hc button.aus.on { background: #6e7781; border-color: #6e7781; }
@@ -132,7 +157,7 @@ export const HAND_CSS = `
 .h-row .ico { font-size: 20px; text-align: center; }
 .h-row small { display: block; color: var(--secondary-text-color); }
 .h-row .seg2 { display: flex; gap: 4px; }
-.h-row .seg2 button { min-height: 0; height: 32px; min-width: 64px; margin: 0; box-shadow: none; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
+.h-row .seg2 button { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; min-height: 0; height: 32px; min-width: 64px; margin: 0; box-shadow: none; padding: 0 12px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
 .h-row .seg2 button.on { background: var(--s21-orange, #f7931a); border-color: var(--s21-orange, #f7931a); color: #fff; font-weight: 600; }
 .h-row .seg2 button.ein.on { background: #2da44e; border-color: #2da44e; }
 .h-row .seg2 button.aus.on { background: #6e7781; border-color: #6e7781; }
@@ -154,6 +179,18 @@ export const HAND_CSS = `
 .km-modi { display: flex; gap: 4px; flex-wrap: wrap; }
 .km-modi button { padding: 3px 8px; font-size: 12px; }
 .km-modi button.on { background: var(--s21-orange, #f7931a); border-color: var(--s21-orange, #f7931a); color: #fff; font-weight: 600; }
+.km-such { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.km-such input { padding: 6px 9px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; min-width: 230px; }
+.km-fund { display: grid; gap: 4px; margin: 4px 0 10px; font-size: 13px; }
+.km-fund label { display: flex; gap: 8px; align-items: center; }
+.km-pform { display: grid; gap: 10px; margin: 10px 0; }
+.km-pform label { display: grid; gap: 4px; font-size: 13px; }
+.km-pform input { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
+.km-stat { margin-top: 12px; }
+.km-stat table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.km-stat th, .km-stat td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--divider-color, #eee); white-space: nowrap; }
+.km-stat th:first-child, .km-stat td:first-child, .km-stat th:nth-child(2), .km-stat td:nth-child(2) { text-align: left; }
+.km-t .warn { color: #e5534b; font-size: 12px; }
 .km-box { max-width: 1050px; width: calc(100vw - 32px); }
 .km-tab { width: 100%; border-collapse: collapse; font-size: 13px; }
 .km-tab th { text-align: left; font-weight: 600; padding: 4px; color: var(--secondary-text-color); }
@@ -217,9 +254,20 @@ export function installHand(cls, h) {
     const v = this.shadowRoot.querySelector('.view[data-view="hand"]');
     if (!v || v._ok) return;
     v._ok = true;
+    this.$("h-svg").querySelectorAll("path[data-hp]").forEach((p) => {
+      const f = p.cloneNode();
+      f.setAttribute("class", "hflow");
+      f.removeAttribute("data-hp");
+      f.dataset.hpf = p.dataset.hp;
+      p.after(f);
+    });
     v.addEventListener("click", async (ev) => {
       const b = ev.target.closest("button");
       if (!b || b.disabled) return;
+      if (b.dataset.hz) {
+        if (confirm("Pumpe gewartet? Der Wartungszähler beginnt wieder bei 0 (Laufzeit und Starts gesamt bleiben).")) await this._handWs(b.dataset.hz, "zaehler_reset");
+        return;
+      }
       if (b.dataset.hr) {
         const rolle = b.dataset.hr;
         const a = b.dataset.ha;
@@ -332,13 +380,20 @@ export function installHand(cls, h) {
       if (el.innerHTML !== html) el.innerHTML = html;
       if (isHand) namen.push(g.name);
       const zw = hand[g.rolle] && hand[g.rolle].zwang ? " · von der Sicherheit umgeschaltet" : "";
-      rows.push(`<div class="h-row ${isHand ? "ist-hand" : ""}"><div class="ico">${g.icon}</div><div><b>${escapeHtml(g.name)}</b><small>${z.offline ? "offline" : escapeHtml(z.txt || "")}${isHand ? ` · Hand seit ${new Date(hand[g.rolle].seit * 1000).toLocaleTimeString(h.locale(), { hour: "2-digit", minute: "2-digit" })}` : " · Automatik"}${zw}${z.schaltbar === false ? " · nur Messwert, nicht schaltbar" : ""}</small></div>${z.offline ? "" : this._handCtl(g, z, isHand, true)}</div>`);
+      const zz = (A.pumpen_zaehler || {})[g.rolle];
+      const zTxt = zz ? `<div class="z">⏱ ${fmt(zz.h, zz.h < 100 ? 1 : 0)} h · ${fmt(zz.starts)} Starts (heute ${fmt(zz.heute)})${Number(s.pumpe_wartung_h) > 0 ? ` · seit Wartung ${fmt(zz.wartung_h, 0)} von ${fmt(Number(s.pumpe_wartung_h))} h` : ""}<button data-hz="${g.rolle}" title="Wartungszähler zurücksetzen">🔧 gewartet</button></div>` : "";
+      rows.push(`<div class="h-row ${isHand ? "ist-hand" : ""}"><div class="ico">${g.icon}</div><div><b>${escapeHtml(g.name)}</b>${zTxt}<small>${z.offline ? "offline" : escapeHtml(z.txt || "")}${isHand ? ` · Hand seit ${new Date(hand[g.rolle].seit * 1000).toLocaleTimeString(h.locale(), { hour: "2-digit", minute: "2-digit" })}` : " · Automatik"}${zw}${z.schaltbar === false ? " · nur Messwert, nicht schaltbar" : ""}</small></div>${z.offline ? "" : this._handCtl(g, z, isHand, true)}</div>`);
     }
     // Pumpen/Leitungen einfärben
     const an = (r) => this._onOff(r) === true;
-    const pipe = (k, on) => {
+    const pipe = (k, on, weg = false) => {
       const p = root.querySelector(`[data-hp="${k}"]`);
-      if (p) p.classList.toggle("an", !!on);
+      if (p) {
+        p.classList.toggle("an", !!on);
+        p.classList.toggle("weg", !on && !!weg);
+      }
+      const f = root.querySelector(`[data-hpf="${k}"]`);
+      if (f) f.classList.toggle("an", !!on);
     };
     pipe("m-hot", minerOn && (an("kuehlpumpe") || an("pumpe_kuehler")));
     pipe("m-cold", minerOn && (an("kuehlpumpe") || an("pumpe_kuehler")));
@@ -346,8 +401,16 @@ export function installHand(cls, h) {
     pipe("wt", an("pumpe2"));
     pipe("kamin", an("kamin_pumpe"));
     pipe("ww", an("ww_ventil"));
-    ["hk-vl", "hk-vl2", "hk-rl"].forEach((k2) => pipe(k2, an("zirkpumpe")));
-    pipe("kessel", an("zirkpumpe") && this._pufferImSystem() === false);
+    const zirk = an("zirkpumpe");
+    const drin = this.id("ventil") ? this._pufferImSystem() : true;
+    ["hk-vl", "hk-vl2", "hk-rl"].forEach((k2) => pipe(k2, zirk, true));
+    pipe("v-puf", zirk && drin !== false, drin !== false);
+    pipe("kessel", zirk && drin === false, drin === false);
+    const vd = root.querySelector('[data-hdev="ventil"]');
+    if (vd) {
+      vd.querySelector('[data-port="puffer"]').classList.toggle("auf", drin === true);
+      vd.querySelector('[data-port="kessel"]').classList.toggle("auf", drin === false);
+    }
     this._set("h-nk-st", this.id("pumpe_kuehler") ? (an("pumpe_kuehler") ? "Pumpe an" : "Pumpe aus") : "");
 
     const minerRow = `<div class="h-row ${mHand ? "ist-hand" : ""}"><div class="ico">⛏️</div><div><b>Miner</b><small>${minerOn ? `${fmt(leistung)} W` : "aus"} · ${mHand ? "Handbetrieb – Start, Stopp und Leistung von dir" : "Automatik – die Regelung startet und stoppt"}</small></div><div class="seg2"><button data-hm="Automatik" class="${mHand ? "" : "on"}">Auto</button><button data-hm="Hand" class="${mHand ? "on" : ""}">Hand</button></div><div class="seg2"><button data-hm="start" class="ein ${minerOn ? "on" : ""}" ${mHand ? "" : "disabled"}>Start</button><button data-hm="stop" class="aus ${minerOn ? "" : "on"}" ${mHand ? "" : "disabled"}>Stopp</button></div></div>`;
@@ -358,13 +421,16 @@ export function installHand(cls, h) {
     const fokus = this.shadowRoot.activeElement;
     if (list.innerHTML !== listHtml && !(fokus && list.contains(fokus) && fokus.tagName === "INPUT")) list.innerHTML = listHtml;
 
+    const warn = this.$("h-warn");
+    warn.hidden = !A.ventil_warnung;
+    if (A.ventil_warnung && warn.textContent !== `🔀 ${A.ventil_warnung}`) warn.textContent = `🔀 ${A.ventil_warnung}`;
     const ban = this.$("h-banner");
     const n = Object.keys(hand).length;
     ban.hidden = !n && !mHand;
     const bt = [n ? `🖐️ <b>${n} ${n === 1 ? "Gerät" : "Geräte"} im Handbetrieb:</b> ${escapeHtml(namen.join(", "))} – die Regelung schaltet ${n === 1 ? "es" : "sie"} nicht.` : "", mHand ? "⛏️ <b>Miner im Handbetrieb</b> – startet und stoppt nur auf Knopfdruck." : ""].filter(Boolean).join("<br>");
     if (ban.innerHTML !== bt) ban.innerHTML = bt;
     const zh = Number(s.hand_zurueck_h) || 0;
-    this._set("h-zurueck", zh > 0 ? `Handbetrieb endet automatisch nach ${fmt(zh)} h (⚙ Einstellungen › Heizung › Handbetrieb).` : "Handbetrieb bleibt, bis du ihn zurückstellst. Unter ⚙ Einstellungen › Heizung › Handbetrieb kannst du eine automatische Rückkehr einstellen.");
+    this._set("h-zurueck", zh > 0 ? `Handbetrieb endet automatisch nach ${fmt(zh)} h (⚙ Einstellungen › Heizung › Handbetrieb & Pumpen).` : "Handbetrieb bleibt, bis du ihn zurückstellst. Unter ⚙ Einstellungen › Heizung › Handbetrieb & Pumpen kannst du eine automatische Rückkehr einstellen.");
   };
 
   /* ===================== Kleine Miner ===================== */
@@ -395,6 +461,59 @@ export function installHand(cls, h) {
         return;
       }
       if (b.dataset.k === "km-edit" || b.dataset.kmLeer) this._kmEdit();
+      if (b.dataset.k === "km-stat-btn") {
+        this._kmStatAuf = !this._kmStatAuf;
+        this._kmSig = null;
+        this._renderKm();
+      }
+      if (b.dataset.k === "km-pool") {
+        const st = this._settings || {};
+        this.$("km-p-url").value = st.solo_pool || "stratum+tcp://solo.ckpool.org:3333";
+        this.$("km-p-adr").value = st.solo_adresse || "";
+        this.$("km-p-msg").textContent = "";
+        this.$("km-p-erg").innerHTML = "";
+        this.$("km-pmodal").hidden = false;
+      }
+    });
+    ["km-p-close", "km-p-cancel"].forEach((k) => this.$(k).addEventListener("click", () => (this.$("km-pmodal").hidden = true)));
+    this.$("km-p-go").addEventListener("click", async () => {
+      const n = ((((this._settings || {}).km || {}).liste) || []).filter((m) => m.ip).length;
+      if (!n) return (this.$("km-p-msg").textContent = "Kein kleiner Miner mit IP-Adresse eingetragen.");
+      if (!confirm(`Pool und Adresse an ${n} Miner senden? Sie starten dabei neu.`)) return;
+      this.$("km-p-msg").textContent = "Sendet …";
+      try {
+        const r = await this._hass.callWS({ type: "s21_heizung/kleinminer", aktion: "pool_alle", pool: this.$("km-p-url").value.trim(), adresse: this.$("km-p-adr").value.trim() });
+        if (r.settings) this._settings = { ...this._settings, ...r.settings };
+        const ok = r.ergebnis.filter((x) => !x.fehler).length;
+        this.$("km-p-msg").textContent = `${ok} von ${r.ergebnis.length} umgestellt.`;
+        this.$("km-p-erg").innerHTML = `<ul class="dim small">${r.ergebnis.map((x) => `<li>${x.fehler ? "⚠" : "✓"} ${escapeHtml(x.name)}${x.fehler ? ` – ${escapeHtml(x.fehler)}` : ""}</li>`).join("")}</ul>`;
+      } catch (e) {
+        this.$("km-p-msg").textContent = e.message || String(e);
+      }
+    });
+    this.$("km-such").addEventListener("click", async () => {
+      this.$("km-such-msg").textContent = "Sucht … (bis zu 30 s)";
+      this.$("km-such-erg").innerHTML = "";
+      try {
+        const r = await this._hass.callWS({ type: "s21_heizung/kleinminer", aktion: "suchen", subnetz: this.$("km-netz").value.trim() });
+        const da = new Set([...this.$("km-rows").querySelectorAll('[data-f="ip"]')].map((i) => i.value.trim()));
+        const neu = r.miner.filter((x) => !da.has(x.ip));
+        this.$("km-such-msg").textContent = `${r.miner.length} gefunden in ${r.subnetz}${r.miner.length && !neu.length ? " – alle schon eingetragen" : ""}.`;
+        if (!neu.length) return;
+        this.$("km-such-erg").innerHTML = `<div class="km-fund">${neu.map((x, i) => `<label><input type="checkbox" checked data-fi="${i}"> <b>${escapeHtml(x.host || x.ip)}</b> ${escapeHtml(x.ip)} · ${escapeHtml(x.modell)} · ${fmt(x.gh)} GH/s · ${fmt(x.w, 1)} W</label>`).join("")}</div><button class="primary small" data-k="km-fund-ok">Ausgewählte übernehmen</button>`;
+        this.$("km-fund-ok").addEventListener("click", () => {
+          const rows = this.$("km-rows");
+          this.$("km-such-erg").querySelectorAll("[data-fi]").forEach((c) => {
+            const x = neu[Number(c.dataset.fi)];
+            if (!c.checked || rows.children.length >= 30) return;
+            rows.insertAdjacentHTML("beforeend", this._kmZeile({ name: x.host || `Bitaxe ${rows.children.length + 1}`, ip: x.ip, watt: Math.max(5, Math.round((x.w || 15) * 1.1)), modus: "sonne" }));
+          });
+          this.$("km-such-erg").innerHTML = "";
+          this.$("km-such-msg").textContent = "Übernommen – Schalter optional eintragen, dann Speichern.";
+        });
+      } catch (e) {
+        this.$("km-such-msg").textContent = e.message || String(e);
+      }
     });
     ["km-m-close", "km-cancel"].forEach((k) => this.$(k).addEventListener("click", () => (this.$("km-modal").hidden = true)));
     this.$("km-add").addEventListener("click", () => {
@@ -474,13 +593,26 @@ export function installHand(cls, h) {
           l.best ? `🏆 ${diffTxt(l.best)}` : "",
         ].filter(Boolean);
         const info = l.api && l.api_ok === false && l.laeuft ? `API: ${l.fehler || "nicht erreichbar"}` : l.grund || "";
+        const warn = [l.pool_ok === false ? "⚠ nicht auf deinem Solo-Pool" : "", l.bloecke ? `🎉 ${fmt(l.bloecke)} Block gefunden!` : ""].filter(Boolean).join(" · ");
         return `<div class="km-t ${l.laeuft ? "laeuft" : ""} ${heiss ? "heiss" : ""}" data-kmid="${escapeHtml(m.id)}">
           <div class="n"><span>${escapeHtml(m.name)}</span><small>${escapeHtml(l.modell || "")}</small></div>
           <div class="w">${werte.map((x) => `<span>${x}</span>`).join("")}</div>
-          <div class="g">${escapeHtml(info)}</div>
-          <div class="km-modi">${m.schalter ? MOD.map(([k, t]) => `<button data-km-modus="${k}" class="${m.modus === k ? "on" : ""}" title="${k === "frei" ? "nicht steuern, nur anzeigen" : ""}">${t}</button>`).join("") : `<span class="dim small">nur Anzeige – kein Schalter</span>`}${m.ip ? `<button data-km-neu="1" title="neu starten">↻</button>` : ""}</div>
+          <div class="g">${escapeHtml(info)}${l.stufe === "drossel" ? " ⬇" : ""}</div>${warn ? `<div class="warn">${escapeHtml(warn)}</div>` : ""}
+          <div class="km-modi">${m.schalter || l.steuerbar ? MOD.map(([k, t]) => `<button data-km-modus="${k}" class="${m.modus === k ? "on" : ""}" title="${k === "frei" ? "nicht steuern, nur anzeigen" : ""}">${t}</button>`).join("") : `<span class="dim small">nur Anzeige – kein Schalter${m.ip ? " (Pause braucht AxeOS ab 2.14)" : ""}</span>`}${m.ip ? `<button data-km-neu="1" title="neu starten">↻</button>` : ""}</div>
         </div>`;
       })
       .join("");
+    const sb = this.$("km-stat");
+    sb.hidden = !this._kmStatAuf;
+    if (this._kmStatAuf) {
+      const stats = (A.stats || []).slice().sort((x, y) => (y.best || 0) - (x.best || 0));
+      const ct = (e) => (Number.isFinite(e) ? `${fmt(e, 2)} €` : "–");
+      const kwhT = (k) => `${fmt(k, k < 10 ? 2 : 1)} kWh`;
+      sb.innerHTML = stats.length
+        ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>Miner</th><th>🏆 Beste Diff</th><th>Monat kWh</th><th>davon PV</th><th>Monat Netzkosten</th><th>Monat Laufzeit</th><th>Monat Shares</th><th>12 Mon. kWh</th><th>12 Mon. Kosten</th><th>Blöcke</th></tr></thead><tbody>${stats
+            .map((x, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(x.name)}</td><td>${diffTxt(x.best)}</td><td>${kwhT(x.monat.kwh)}</td><td>${x.monat.kwh ? fmt((x.monat.pv_kwh / x.monat.kwh) * 100) + " %" : "–"}</td><td>${ct(x.monat.eur)}</td><td>${fmt(x.monat.h, 0)} h</td><td>${fmt(x.monat.shares)}</td><td>${kwhT(x.jahr.kwh)}</td><td>${ct(x.jahr.eur)}</td><td>${x.bloecke ? "🎉 " + fmt(x.bloecke) : "–"}</td></tr>`)
+            .join("")}</tbody></table></div><p class="dim small">Rangliste nach bester Difficulty. Kosten = Strom aus dem Netz zum aktuellen Preis (im Modus Sonne zählt alles als PV). Gezählt wird ab Version 2.11.</p>`
+        : `<p class="dim">Noch keine Daten.</p>`;
+    }
   };
 }
