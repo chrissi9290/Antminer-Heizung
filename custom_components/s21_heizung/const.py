@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "3.0.1"
+VERSION = "3.6.1"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -25,6 +25,9 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("pv", "sensor.s21_heizung_pv_ueberschuss", ["sensor"], "PV-Überschuss (positiv, von der Integration berechnet)", "PV surplus (positive, computed)"),
         ("durchfluss", "", ["sensor"], "Durchfluss Miner-Kreis (optional, l/min oder l/h)", "Flow miner loop (optional)"),
         ("kuehlpumpe", "switch.shelly1pm_e89f6d866c0e", ["switch"], "Umwälzpumpe Miner (läuft im Pufferbetrieb)", "Cooler pump"),
+        ("aufstell_temp", "", ["sensor"], "Temperatur im Aufstellraum des Miners (optional)", "Miner room temperature (optional)"),
+        ("abluft_klappe", "", ["switch", "input_boolean"], "Abluft-Klappe/-Lüfter: an = Abwärme ins Haus (optional)", "Exhaust flap: on = heat into the house"),
+        ("abluft_raum", "", ["sensor"], "Raumtemperatur für die Abluft-Klappe (optional)", "Room temperature for the exhaust flap"),
     ],
     "heizung": [
         ("puffer1_oben", "", ["sensor"], "Puffer 1 oben (optional)", "Buffer 1 top (optional)"),
@@ -42,6 +45,11 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("ventil", "cover.ventil_heizung", ["cover", "switch", "binary_sensor", "input_boolean"], "Dreiwegeventil Puffer/Regulär", "3-way valve"),
         ("zirkpumpe", "switch.shellyplugmg3_70af09e48ebc", ["switch", "binary_sensor"], "Zirkulationspumpe Heizkreis", "Heating circulation pump"),
         ("aussentemp", "", ["sensor", "weather"], "Außentemperatur (optional)", "Outdoor temperature (optional)"),
+        ("heiz_vorlauf", "", ["sensor"], "Heizung Vorlauf (zu den Heizkörpern)", "Heating flow (to radiators)"),
+        ("heiz_ruecklauf", "", ["sensor"], "Heizung Rücklauf (von den Heizkörpern)", "Heating return (from radiators)"),
+        ("puffer_heiz_vorlauf", "", ["sensor"], "Puffer → Heizung (Vorlauf aus dem Puffer)", "Buffer → heating (flow from buffer)"),
+        ("heiz_durchfluss", "", ["sensor"], "Durchfluss Heizkreis (optional, l/h oder l/min)", "Heating circuit flow (optional)"),
+        ("oel_fuellstand", "", ["sensor"], "Öltank Füllstand (optional, Liter oder %)", "Oil tank level (optional, l or %)"),
         ("hk_vorlauf", "", ["sensor"], "Heizkreis Vorlauf (ohne Puffer: Miner → Heizkörper)", "Heating flow (no buffer)"),
         ("hk_ruecklauf", "", ["sensor"], "Heizkreis Rücklauf (ohne Puffer: Heizkörper → Miner)", "Heating return (no buffer)"),
     ],
@@ -214,12 +222,80 @@ SETTINGS: dict[str, Any] = {
     "hand_zurueck_h": 0.0,
     # 3.0: Räume & Thermostate
     "raeume": {"liste": []},
+    "haushalt": {"geraete": [], "zaehler": [], "wartung": []},
+    "woche_anzeige": "beides",
+    "neg_aktiv": 1.0,  # negative Strompreise ausnutzen
+    "neg_schwelle_ct": 0.0,
+    "neg_push": 1.0,
+    "klappe_aktiv": 0.0,
+    "klappe_raum_soll": 21.0,
+    "klappe_aussen_max": 16.0,
+    "klappe_min_min": 10.0,
+    "aufstell_aktiv": 1.0,
+    "aufstell_ab": 32.0,
+    "aufstell_bis": 40.0,
+    "aufstell_frost": 3.0,
+    "saison_auto": 0.0,
+    "heizgrenze": 15.0,
+    "saison_sommer": "kuehler",  # kuehler / ueberschuss
+    "abzeichen_aktiv": 1.0,
+    "ziel_sats_woche": 0.0,
+    "f_fahrplan": 1.0,  # Funktionen / Seiten
+    "f_anlage": 1.0,
+    "f_hand": 1.0,
+    "f_raeume": 1.0,
+    "f_zuhause": 1.0,
+    "f_haushalt": 1.0,
+    "f_solar": 1.0,
+    "f_mining": 1.0,
+    "f_auswertung": 1.0,
+    "f_labor": 1.0,
+    "ansicht": "auto",  # auto / voll / mining – „auto“: bei Überschuss-Mining vereinfachte Oberfläche
+    "fuehler_check": 1.0,
+    "fuehler_push": 1.0,
+    "fuehler_weg_min": 15.0,
+    "fuehler_frier_h": 12.0,
+    "update_check": 1.0,
+    "stromfresser_aktiv": 1.0,
+    "stromfresser_push": 1.0,
+    "bericht_aktiv": 0.0,  # Tagesbericht am Abend
+    "bericht_uhr": 20.0,
+    "bericht_min": 0.0,
+    "urlaub_ww": 0.0,  # Warmwasser im Urlaub (0 = aus)
+    "urlaub_lichter": "",  # Anwesenheit simulieren
+    "urlaub_sim_bis": 23.0,
+    "urlaub_bericht": 1.0,  # aus / solar / beides
+    "heiz_durchfluss_lh": 0.0,  # l/h Nenn-Durchfluss Heizkreis (ohne Sensor), 0 = aus
+    "oel_tank_l": 0.0,  # 0 = Öltank nicht verwalten
+    "oel_warn_pct": 20.0,
+    "holz_aktiv": 0.0,
+    "holz_kwh_ster": 1400.0,  # nutzbare Wärme je Ster (Buche ≈ 1.900 kWh × Wirkungsgrad)
+    "wartung_push": 1.0,
+    "ww_hyg_aktiv": 0.0,  # Warmwasser-Hygiene (Legionellen)
+    "ww_hyg_temp": 60.0,
+    "ww_hyg_tage": 7.0,
+    "ww_hyg_min": 15.0,  # so lange halten
+    "ww_hyg_ab": 10.0,
+    "ww_hyg_bis": 18.0,
+    "ww_hyg_nur_sonne": 0.0,
+    "klima_push": 1.0,  # Raumklima: Lüften / Schimmel
+    "klima_rh_max": 65.0,
+    "klima_co2_max": 1200.0,
+    "klima_frsi": 0.7,
     "raeume_aktiv": 0.0,
     "r_spar_aktiv": 0.0,  # Puffer zu kalt → alle Räume auf Spartemperatur
     "r_spar_unter": 35.0,
     "r_spar_hyst": 3.0,
     "r_spar_temp": 18.0,
+    "r_voll_aktiv": 0.0,  # Puffer voll → alle Räume wärmer
+    "r_voll_pct": 90.0,
+    "r_voll_hyst": 10.0,
+    "r_voll_temp": 22.0,
+    "r_voll_nur_tag": 1.0,
+    "r_abwesend_temp": 16.0,
     "r_frost_temp": 7.0,
+    "r_fenster_temp": 10.0,  # Fenster offen → Thermostate auf diese Temperatur
+    "r_fenster_verz_s": 30.0,  # erst nach so vielen Sekunden offen reagieren
     "r_vorheizen": 1.0,
     "r_vorheiz_max_h": 2.0,
     "r_korrektur": 1.0,
@@ -247,6 +323,9 @@ SETTINGS: dict[str, Any] = {
     "wp_sg_p14a": 0.0,
     "st_aktiv": 0.0,
     "st_platz_k": 5.0,
+    "pv_platz_aktiv": 0.0,  # Tagesplan: abends Platz im Puffer für den Sonnenstrom von morgen
+    "pv_platz_max_k": 10.0,
+    "pv_platz_ab": 16.0,
     "st_platz_bis": 12.0,
     "st_prognose_kwh": 15.0,
     "frost_aktiv": 0.0,
@@ -300,6 +379,7 @@ SETTINGS: dict[str, Any] = {
     # 2.6: Tarif-Rechner
     "tarif_zone": "DE-LU",
     "tarif_art": "",  # fest oder dynamisch (Strombörse); leer = aus der Zuordnung ableiten
+    "tarif_netto": 0.0,  # Preis-Sensor liefert reinen Börsenpreis → Aufschlag dazurechnen
     "tarif_aufschlag_ct": 19.0,  # brutto je kWh zusätzlich zum Börsenpreis (Netzentgelt, Abgaben, Marge)
     "tarif_grund_dyn": 12.0,  # €/Monat
     "tarif_grund_fest": 12.0,  # €/Monat
@@ -338,7 +418,16 @@ SETTINGS: dict[str, Any] = {
     "netz_max_w": 0.0,  # W – höchster Netzbezug des Hauses, 0 = aus
     # Kamin
     "kamin_stoppt_miner": 0.0,  # Miner aus, solange der Kamin läuft (Automatik)
-    "kamin_an_temp": 45.0,  # °C Kesseltemperatur, ab der der Kamin als „an“ gilt
+    "kamin_an_temp": 45.0,
+    "waechter_aktiv": 1.0,  # Miner-Wächter
+    "waechter_push": 1.0,
+    "waechter_pct": 80.0,  # Hashrate unter … % der erwarteten
+    "waechter_min": 15.0,  # … Minuten lang
+    "waechter_shares_min": 30.0,  # kleine Miner: so lange ohne neuen Share
+    "kamin_assist": 1.0,  # Kamin-Assistent: Abbrand erkennen
+    "kamin_assist_push": 1.0,
+    "kamin_nachlegen_k": 8.0,  # so weit unter der Spitze = Abbrand
+    "kamin_voll_pct": 85.0,  # ab diesem Puffer-Füllstand nicht mehr nachlegen  # °C Kesseltemperatur, ab der der Kamin als „an“ gilt
     # Sweet Spot / Effizienztest
     "sweet_spot_w": 0.0,  # W, 0 = noch nicht ermittelt
     "effizienz_aktiv": 0.0,  # Netzstrom-Anteil auf den Sweet Spot begrenzen
@@ -407,8 +496,10 @@ SETTINGS: dict[str, Any] = {
     # 2.2: Überschuss-Extras, Leise, Pool
     "ueb_akku_prognose": 1.0,  # Akku später laden, wenn die PV-Prognose ihn sicher noch füllt
     "ueb_wolken": 1.0,  # bei Wolken stabile niedrige Leistung statt Hoch und Runter
+    "einspeise_art": "",  # keine / watt / prozent / null (leer = aus „einspeise_limit_w“ abgeleitet)
+    "einspeise_pct": 70.0,
     "einspeise_limit_w": 0.0,  # W – Einspeisegrenze der Anlage (0 = keine), abgeregelter Strom geht an den Miner
-    "ueb_probe_w": 500.0,  # W – so weit tastet sich der Miner über die Grenze hinaus
+    "ueb_probe_w": 300.0,  # W je Minute – so schnell tastet sich der Miner an der Grenze heran
     "rang_effizienz": 1.0,  # effizientesten Miner zuerst starten
     "leise_aktiv": 0.0,
     "leise_von": 22.0,
@@ -457,7 +548,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

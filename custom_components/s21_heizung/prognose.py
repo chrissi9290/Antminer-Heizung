@@ -151,7 +151,7 @@ class Prognose:
                 "latitude": round(lat, 4), "longitude": round(lon, 4),
                 "hourly": "global_tilted_irradiance,temperature_2m",
                 "tilt": round(f["neigung"]), "azimuth": round(f["ausrichtung"]),
-                "forecast_days": 3, "past_days": 1, "timezone": "UTC", "timeformat": "unixtime",
+                "forecast_days": 8, "past_days": 1, "timezone": "UTC", "timeformat": "unixtime",
             }
             async with ses.get(URL, params=params, timeout=30) as r:
                 if r.status != 200:

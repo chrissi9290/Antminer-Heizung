@@ -53,7 +53,22 @@ export const HAUS_HTML = `
         <button class="primary small" data-k="r-edit">✎ Räume bearbeiten</button>
       </div>
     </div>
+    <div class="r-zentral">
+      <div class="r-z-box" data-k="r-abw-box">
+        <button class="r-abw" data-k="r-abw">🧳 Abwesend</button>
+        <select data-k="r-abw-dauer" title="Wie lange?"><option value="0">bis ich zurück bin</option><option value="24">1 Tag</option><option value="72">3 Tage</option><option value="168">1 Woche</option><option value="336">2 Wochen</option></select>
+        <span class="dim small" data-k="r-abw-txt"></span>
+      </div>
+      <div class="r-z-box">
+        <span class="dim small">Alle Räume auf</span>
+        <input type="number" step="0.5" min="5" max="30" data-k="r-alle-temp" value="21"> °C
+        <button data-k="r-alle-set">Setzen</button>
+      </div>
+      <div class="r-z-box" data-k="r-puffer"></div>
+    </div>
+    <div class="h-banner" data-k="r-abw-banner" hidden></div>
     <div class="h-banner" data-k="r-spar" hidden></div>
+    <div class="h-banner ok" data-k="r-voll" hidden></div>
     <div data-k="r-hinweise"></div>
     <div class="r-grid" data-k="r-grid"></div>
     <div class="grid two">
@@ -72,7 +87,7 @@ export const HAUS_HTML = `
         <div class="card-head"><h3>Räume bearbeiten</h3><button class="ghost small" data-k="r-m-close">✕</button></div>
         <p class="dim small">Je Raum ein oder mehrere Thermostate (climate.…), optional ein Raumsensor (genauer) und ein Fensterkontakt. Zeitplan: in den Zeitfenstern gilt die eingetragene Temperatur, sonst die Absenkung.</p>
         <div data-k="r-rows"></div>
-        <datalist id="r-dl-cl"></datalist><datalist id="r-dl-t"></datalist><datalist id="r-dl-f"></datalist>
+        <datalist id="r-dl-cl"></datalist><datalist id="r-dl-t"></datalist><datalist id="r-dl-f"></datalist><datalist id="r-dl-h"></datalist><datalist id="r-dl-c"></datalist>
         <div class="ed-actions static"><button class="ghost" data-k="r-add">＋ Raum hinzufügen</button><button class="primary" data-k="r-save">Speichern</button><button class="ghost" data-k="r-cancel">Abbrechen</button><span class="ed-msg" data-k="r-msg"></span></div>
       </div>
     </div>
@@ -160,6 +175,17 @@ export const ESP_HTML = `
 
 export const HAUS_CSS = `
 .r-kopf { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.r-klima { font-size: 12.5px; color: var(--secondary-text-color); margin: 2px 0 4px; } .r-klima .kl-w { color: #e53935; font-weight: 600; } .r-klima .kl-m { color: #f9a825; font-weight: 600; }
+.r-zentral { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+.r-z-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, transparent); border-radius: 14px; padding: 8px 12px; }
+.r-z-box:empty { display: none; }
+.r-z-box input[type=number] { width: 64px; padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; }
+.r-z-box select { padding: 5px 6px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; font-size: 12.5px; }
+.r-z-box button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
+.r-z-box button.r-abw.an { background: #1e88e5; border-color: #1e88e5; color: #fff; font-weight: 700; }
+.r-pbar { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: var(--secondary-background-color, #eee); overflow: hidden; }
+.r-pbar i { display: block; height: 100%; background: linear-gradient(90deg, #1e88e5, #ef6c00); }
+.h-banner.ok { background: rgba(239,108,0,.12); border-color: rgba(239,108,0,.35); }
 .r-kopf button { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 12.5px; cursor: pointer; }
 .r-kopf button.primary { background: var(--s21-orange, #f7931a); border-color: var(--s21-orange, #f7931a); color: #fff; }
 .r-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-bottom: 14px; }
@@ -335,6 +361,15 @@ export function installHaus(cls, h) {
         return this._raeumeWs({ aktion: "boost", ziel: rid, minuten: Number(sel ? sel.value : 60), temp: Number((this._settings || {}).r_boost_temp) || 24 });
       }
       if (b.dataset.k === "r-edit") return this._raeumeEdit();
+      if (b.dataset.k === "r-abw") {
+        const an = !(attrs(this).raeume || {}).abwesend;
+        return this._raeumeWs({ aktion: "abwesend", an, stunden: an ? Number(this.$("r-abw-dauer").value) || 0 : 0 });
+      }
+      if (b.dataset.k === "r-alle-set") {
+        const t = Number(this.$("r-alle-temp").value);
+        if (!(t >= 5 && t <= 30)) return;
+        return this._raeumeWs({ aktion: "alle_modus", modus: "manuell", temp: t });
+      }
       if (b.dataset.rDel) return b.closest(".r-ed").remove();
       if (b.dataset.rPlanAdd) {
         b.closest(".r-ed").querySelector(".r-plans").insertAdjacentHTML("beforeend", this._rPlanZeile({ tage: [0, 1, 2, 3, 4], von: "06:00", bis: "22:00", temp: 21 }));
@@ -361,6 +396,8 @@ export function installHaus(cls, h) {
           thermostate: g("thermostate").split(/[,\s]+/).map((x) => x.trim()).filter(Boolean),
           sensor: g("sensor").trim(),
           fenster: g("fenster").trim(),
+          feuchte: g("feuchte").trim(),
+          co2: g("co2").trim(),
           eco: Number(g("eco")) || 18,
           manuell: Number(ed.dataset.manuell) || 21,
           modus: ed.dataset.modus || "auto",
@@ -394,7 +431,9 @@ export function installHaus(cls, h) {
         <label>Name<input data-rf="name" value="${v(r.name)}" maxlength="40"></label>
         <label>Thermostate (mit Komma)<input data-rf="thermostate" list="r-dl-cl" value="${v((r.thermostate || []).join(", "))}" placeholder="climate.wohnzimmer"></label>
         <label>Raumsensor (optional)<input data-rf="sensor" list="r-dl-t" value="${v(r.sensor)}" placeholder="sensor.wohnzimmer_temperatur"></label>
-        <label>Fensterkontakt (optional)<input data-rf="fenster" list="r-dl-f" value="${v(r.fenster)}" placeholder="binary_sensor.fenster"></label>
+        <label>Fensterkontakte (optional, mit Komma)<input data-rf="fenster" list="r-dl-f" value="${v(r.fenster)}" placeholder="binary_sensor.fenster_bad, binary_sensor.tuer_bad"></label>
+        <label>Luftfeuchte (optional)<input data-rf="feuchte" list="r-dl-h" value="${v(r.feuchte)}" placeholder="sensor.bad_luftfeuchte"></label>
+        <label>CO₂ (optional)<input data-rf="co2" list="r-dl-c" value="${v(r.co2)}" placeholder="sensor.wohnzimmer_co2"></label>
         <label>Absenkung<span class="u"><input data-rf="eco" type="number" min="5" max="30" step="0.5" value="${v(r.eco)}"> °C</span></label>
       </div>
       <div class="r-plans">${(r.plan || []).map((p) => this._rPlanZeile(p)).join("")}</div>
@@ -409,6 +448,8 @@ export function installHaus(cls, h) {
     this.shadowRoot.querySelector("#r-dl-cl").innerHTML = opt((e) => e.startsWith("climate."));
     this.shadowRoot.querySelector("#r-dl-t").innerHTML = opt((e) => e.startsWith("sensor.") && /°C|°F/.test(String((st[e].attributes || {}).unit_of_measurement || "")));
     this.shadowRoot.querySelector("#r-dl-f").innerHTML = opt((e) => e.startsWith("binary_sensor.") && /window|door|opening|fenster|tuer|tür/i.test(e + String((st[e].attributes || {}).device_class || "")));
+    this.shadowRoot.querySelector("#r-dl-h").innerHTML = opt((e) => e.startsWith("sensor.") && ((st[e].attributes || {}).device_class === "humidity" || /feucht|humid/i.test(e)));
+    this.shadowRoot.querySelector("#r-dl-c").innerHTML = opt((e) => e.startsWith("sensor.") && ((st[e].attributes || {}).device_class === "carbon_dioxide" || /co2/i.test(e)));
     let liste = ((this._settings || {}).raeume || {}).liste || [];
     if (!liste.length) {
       /* Vorschlag: je Thermostat ein Raum */
@@ -417,6 +458,16 @@ export function installHaus(cls, h) {
     this.$("r-rows").innerHTML = liste.map((r) => this._rZeile(r)).join("");
     this.$("r-msg").textContent = liste.length && !(((this._settings || {}).raeume || {}).liste || []).length ? "Vorschlag: ein Raum je gefundenem Thermostat – anpassen und speichern." : "";
     this.$("r-modal").hidden = false;
+  };
+
+  P._rKlima = function (k) {
+    if (!k) return "";
+    const teile = [];
+    if (Number.isFinite(k.rh)) teile.push(`💧 ${fmt(k.rh)} %`);
+    if (Number.isFinite(k.co2)) teile.push(`<span class="${k.co2 >= 1200 ? "kl-w" : ""}">CO₂ ${fmt(k.co2)} ppm</span>`);
+    if (k.schimmel && k.schimmel !== "gering") teile.push(`<span class="kl-${k.schimmel === "hoch" ? "w" : "m"}" title="Feuchte an der kältesten Wandstelle ca. ${fmt(k.wand_rh)} % · Taupunkt ${fmt(k.taupunkt, 1)} °C">🍄 Schimmel ${k.schimmel === "hoch" ? "gefahr" : "beobachten"}</span>`);
+    if (k.lueften) teile.push(`<span class="kl-w">🪟 lüften${k.lueften_hilft === false ? " (draußen feuchter – kurz!)" : ""}</span>`);
+    return teile.length ? `<div class="r-klima">${teile.join(" · ")}</div>` : "";
   };
 
   P._rTagesbalken = function (r) {
@@ -442,9 +493,24 @@ export function installHaus(cls, h) {
     const s = this._settings || {};
     const cfg = (s.raeume || {}).liste || [];
     this.$("r-aktiv").checked = !!Number(s.raeume_aktiv);
-    const sig = JSON.stringify([A, cfg, s.raeume_aktiv, Math.floor(Date.now() / 60000)]);
+    const sig = JSON.stringify([A, cfg, s.raeume_aktiv, s.r_voll_aktiv, s.r_voll_pct, s.r_voll_temp, s.r_abwesend_temp, Math.floor(Date.now() / 60000)]);
     if (sig === this._rSig) return;
     this._rSig = sig;
+    const abw = !!A.abwesend;
+    const ab = this.$("r-abw");
+    ab.classList.toggle("an", abw);
+    ab.textContent = abw ? "🧳 Abwesend – zurück?" : "🧳 Abwesend";
+    this.$("r-abw-dauer").hidden = abw;
+    const at = Number(s.r_abwesend_temp) || 16;
+    this.$("r-abw-txt").textContent = abw ? (A.abwesend_bis ? `bis ${new Date(A.abwesend_bis * 1000).toLocaleString(this._locale ? this._locale() : "de-DE", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : "bis du zurück bist") : `alle Räume ${fmt(at, 1)} °C`;
+    const abb = this.$("r-abw-banner");
+    abb.hidden = !abw;
+    abb.textContent = abw ? `🧳 Abwesend – alle Räume halten ${fmt(at, 1)} °C (Fensterkontakt und „Aus“ gelten weiter).` : "";
+    const pp = A.puffer_pct;
+    this.$("r-puffer").innerHTML = pp == null ? "" : `<span class="dim small">Puffer</span><span class="r-pbar"><i style="width:${Math.max(0, Math.min(100, pp))}%"></i></span><b>${fmt(pp)} %</b>${Number(s.r_voll_aktiv) ? `<span class="dim small">· voll ab ${fmt(Number(s.r_voll_pct) || 90)} %</span>` : ""}`;
+    const vb = this.$("r-voll");
+    vb.hidden = !A.voll || abw;
+    vb.textContent = A.voll ? `🔥 Puffer voll (${fmt(pp)} %) – alle Räume heizen auf mindestens ${fmt(Number(s.r_voll_temp) || 22, 1)} °C${Number(s.r_voll_nur_tag ?? 1) ? " (06–22 Uhr)" : ""}, bis der Puffer unter ${fmt((Number(s.r_voll_pct) || 90) - (Number(s.r_voll_hyst) || 10))} % fällt.` : "";
     const sp = this.$("r-spar");
     sp.hidden = !A.spar;
     sp.textContent = A.spar ? `🛢️ Puffer unter ${fmt(Number(s.r_spar_unter) || 35)} °C – alle Räume heizen nur auf ${fmt(Number(s.r_spar_temp) || 18)} °C, bis der Puffer wieder ${fmt((Number(s.r_spar_unter) || 35) + (Number(s.r_spar_hyst) || 3))} °C hat.` : "";
@@ -463,6 +529,7 @@ export function installHaus(cls, h) {
             <div class="k"><b>${escapeHtml(r.name)}</b><small>${icons}</small></div>
             <div class="t"><span class="ist">${Number.isFinite(l.ist) ? fmt(l.ist, 1) : "–"}°</span><span class="soll">→ ${l.soll == null ? "aus" : grad(l.soll)}${Number.isFinite(l.ziel) && l.ziel !== l.soll ? ` <small title="am Thermostat eingestellt (Raumsensor-Korrektur)">(Thermostat ${fmt(l.ziel, 1)})</small>` : ""}</span></div>
             <div class="g">${escapeHtml(l.grund || (Number(s.raeume_aktiv) ? "" : "Steuerung aus – oben einschalten"))}${Number.isFinite(l.rate) ? ` · heizt ${fmt(l.rate, 1)} K/h` : ""}</div>
+            ${this._rKlima(l.klima)}
             ${this._rTagesbalken(r)}
             <div class="seg3"><button data-r-modus="auto" class="${r.modus === "auto" ? "on" : ""}">📅 Zeitplan</button><button data-r-modus="manuell" class="${r.modus === "manuell" ? "on" : ""}">✋ ${fmt(r.manuell, 1)} °C</button><button data-r-modus="aus" class="${r.modus === "aus" ? "on" : ""}">⏹ Aus</button></div>
             <div class="pm">${r.modus === "manuell" ? `<button data-r-pm="-0.5">−</button><button data-r-pm="0.5">＋</button>` : ""}

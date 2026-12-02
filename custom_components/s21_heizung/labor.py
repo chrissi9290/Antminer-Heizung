@@ -155,6 +155,14 @@ class Labor:
             self._add("pv_kwh", pv_w / 1000 * h)
             self.tag["pv"] = self.tag.get("pv", 0.0) + pv_w / 1000 * h
             self._add("netz_kwh", netz_w / 1000 * h)
+            # Stromkosten des Tages: Netzanteil × Netzpreis + Sonnenanteil × entgangene Einspeisevergütung
+            try:
+                preis = c.aktueller_preis()
+            except Exception:  # noqa: BLE001
+                preis = 0.0
+            einsp = self._cfg("einspeiseverguetung", 0.08)
+            self.tag["netz_eur"] = self.tag.get("netz_eur", 0.0) + netz_w / 1000 * h * preis
+            self.tag["pv_eur"] = self.tag.get("pv_eur", 0.0) + pv_w / 1000 * h * einsp
             if getattr(c, "ueberschuss", lambda: False)():
                 self._add("ueb_stunden", h)
             if not c.kuehler():
@@ -210,6 +218,9 @@ class Labor:
             "eur": round(eur, 4),
             "kurs": round(eur / (sats / 1e8)) if sats > 0 else None,
             "kwh": round(float(t.get("strom", 0.0)), 2),
+            "pv": round(float(t.get("pv", 0.0)), 2),
+            "netz_eur": round(float(t.get("netz_eur", 0.0)), 3),
+            "pv_eur": round(float(t.get("pv_eur", 0.0)), 3),
         }
 
     def tage_log(self) -> list[dict[str, Any]]:

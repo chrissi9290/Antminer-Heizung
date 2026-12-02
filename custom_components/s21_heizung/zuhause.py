@@ -22,7 +22,7 @@ WETTER_URL = (
     "wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,is_day"
     "&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,cloud_cover,shortwave_radiation,is_day"
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,"
-    "uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,sunshine_duration"
+    "uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,sunshine_duration,shortwave_radiation_sum"
     "&timezone=auto&forecast_days=10&wind_speed_unit=kmh"
 )
 GEO_URL = "https://geocoding-api.open-meteo.com/v1/search?name={q}&count=8&language=de&format=json"

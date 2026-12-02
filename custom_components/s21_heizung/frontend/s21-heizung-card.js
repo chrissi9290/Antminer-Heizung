@@ -1,5 +1,5 @@
 /* Energiezentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "3.0.1";
+const CARD_VERSION = "3.6.1";
 
 const T = {
   de: { mint: "mint mit PV", title: "Energiezentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
@@ -273,10 +273,229 @@ class EzWetterCard extends EzBasisCard {
   }
 }
 
+/* ---------------------------------------------------------------- Räume / Thermostate als Kacheln */
+const RA_CSS = `ha-card{padding:12px 14px}
+.kopf{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.kopf h3{margin:0;font-size:16px}
+.kopf button{padding:6px 12px;border-radius:999px;border:1px solid var(--divider-color,#ccc);background:transparent;color:var(--primary-text-color);font:inherit;font-size:13px;cursor:pointer}
+.kopf button.an{background:#1e88e5;border-color:#1e88e5;color:#fff;font-weight:600}
+.g{display:grid;grid-template-columns:repeat(var(--sp,auto-fill),minmax(160px,1fr));gap:10px}
+.t{border-radius:16px;padding:10px 12px;background:var(--secondary-background-color,rgba(127,127,127,.08));border:2px solid transparent;display:flex;flex-direction:column;gap:4px}
+.t.heizt{border-color:rgba(240,138,36,.55)}.t.fenster{border-color:rgba(30,136,229,.6);background:rgba(30,136,229,.08)}.t.boost{border-color:#e53935}
+.n{display:flex;justify-content:space-between;gap:6px;font-weight:700;font-size:14px}.n small{font-weight:400;font-size:12px}
+.w{display:flex;align-items:baseline;gap:8px}.w .i{font-size:28px;font-weight:700;line-height:1}.w .s{font-size:13px;color:var(--secondary-text-color)}
+.gr{font-size:12px;color:var(--secondary-text-color);min-height:15px;line-height:1.3}.kl{font-size:11.5px;color:var(--secondary-text-color)}.kl .w8{color:#e53935;font-weight:600}
+.m{display:flex;gap:4px}.m button{flex:1;padding:6px 0;border-radius:10px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,#fff);color:var(--primary-text-color);font:inherit;font-size:12.5px;cursor:pointer}
+.m button.on{background:#f08a24;border-color:#f08a24;color:#fff;font-weight:600}
+.m button.bo{background:#e53935;border-color:#e53935;color:#fff}`;
+
+class EzRaeumeCard extends HTMLElement {
+  static getStubConfig() {
+    return { boost_min: 60 };
+  }
+  setConfig(c) {
+    this._config = { abwesend: true, ...(c || {}) };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+  getCardSize() {
+    return 4;
+  }
+  set hass(h) {
+    this._hass = h;
+    this._zeigen();
+  }
+  async _ws(data) {
+    try {
+      await this._hass.callWS({ type: "s21_heizung/raeume", ...data });
+    } catch (e) {
+      alert(e.message || String(e));
+    }
+  }
+  _zeigen() {
+    const h = this._hass;
+    if (!h) return;
+    const de = !String((h.locale && h.locale.language) || h.language || "de").startsWith("en");
+    const st = h.states["sensor.s21_heizung_status"];
+    const A = ((st && st.attributes) || {}).raeume || {};
+    let liste = A.liste || [];
+    const filt = this._config.raeume;
+    if (Array.isArray(filt) && filt.length) liste = filt.map((x) => liste.find((r) => r.id === x || r.name === x)).filter(Boolean);
+    const f = (v, d = 1) => (Number.isFinite(v) ? v.toLocaleString(de ? "de-DE" : "en-GB", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
+    const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const bm = Number(this._config.boost_min) || 60;
+    const kompakt = !!this._config.kompakt;
+    const tiles = liste.map((r) => {
+      const boost = r.boost_bis && r.boost_bis * 1000 > Date.now();
+      const rest = boost ? Math.max(1, Math.round((r.boost_bis * 1000 - Date.now()) / 60000)) : 0;
+      const ic = [r.fenster ? "🪟" : "", r.heizt ? "🔥" : "", Number.isFinite(r.batterie) && r.batterie < 20 ? "🪫" : "", r.offline ? "📵" : ""].join("");
+      const k = r.klima || {};
+      const kl = [Number.isFinite(k.rh) ? `💧 ${f(k.rh, 0)} %` : "", Number.isFinite(k.co2) ? `CO₂ ${f(k.co2, 0)}` : "", k.lueften ? `<span class="w8">🪟 ${de ? "lüften" : "ventilate"}</span>` : ""].filter(Boolean).join(" · ");
+      const knoepfe = kompakt ? "" : `<div class="m">
+          <button data-a="auto" data-id="${esc(r.id)}" class="${r.modus === "auto" ? "on" : ""}" title="${de ? "Zeitplan" : "Schedule"}">📅</button>
+          ${r.modus === "manuell" ? `<button data-a="minus" data-id="${esc(r.id)}">−</button><button class="on" data-a="manuell" data-id="${esc(r.id)}">${f(r.manuell)}°</button><button data-a="plus" data-id="${esc(r.id)}">＋</button>` : `<button data-a="manuell" data-id="${esc(r.id)}" title="${de ? "Manuell" : "Manual"}">✋</button>`}
+          <button data-a="aus" data-id="${esc(r.id)}" class="${r.modus === "aus" ? "on" : ""}" title="${de ? "Aus" : "Off"}">⏹</button>
+          <button data-a="${boost ? "boost_aus" : "boost"}" data-id="${esc(r.id)}" class="${boost ? "bo" : ""}" title="Boost ${bm} min">${boost ? `🚀 ${rest}′` : "🚀"}</button>
+        </div>`;
+      return `<div class="t ${r.heizt ? "heizt" : ""} ${r.fenster ? "fenster" : ""} ${boost ? "boost" : ""}">
+        <div class="n"><span>${esc(r.name)}</span><small>${ic}</small></div>
+        <div class="w"><span class="i">${f(r.ist)}°</span><span class="s">→ ${r.soll == null ? (de ? "aus" : "off") : `${f(r.soll)}°`}</span></div>
+        <div class="gr">${esc(r.grund || "")}</div>
+        ${kl ? `<div class="kl">${kl}</div>` : ""}
+        ${knoepfe}
+      </div>`;
+    }).join("");
+    const abw = !!A.abwesend;
+    const html = `<style>${RA_CSS}</style><ha-card><div class="kopf"><h3>${esc(this._config.title || (de ? "Räume" : "Rooms"))}</h3>${this._config.abwesend ? `<button data-a="abw" class="${abw ? "an" : ""}">🧳 ${abw ? (de ? "Abwesend" : "Away") : de ? "Zuhause" : "Home"}</button>` : ""}</div>
+      ${liste.length ? `<div class="g" style="${this._config.spalten ? `--sp:${Number(this._config.spalten)}` : ""}">${tiles}</div>` : `<div class="gr">${A.aktiv === false ? (de ? "Räume-Steuerung ist aus (Energiezentrale › Räume)." : "Room control is off.") : de ? "Noch keine Räume eingerichtet (Energiezentrale › Räume)." : "No rooms yet."}</div>`}</ha-card>`;
+    this._liste = liste;
+    this._abw = abw;
+    if (html === this._html) return;
+    this._html = html;
+    this.shadowRoot.innerHTML = html;
+    this.shadowRoot.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => this._klick(b.dataset.a, b.dataset.id)));
+  }
+  _klick(a, id) {
+    const r = (this._liste || []).find((x) => x.id === id) || {};
+    if (a === "abw") return this._ws({ aktion: "abwesend", an: !this._abw });
+    if (a === "auto" || a === "aus") return this._ws({ aktion: "modus", ziel: id, modus: a });
+    if (a === "manuell") return this._ws({ aktion: "modus", ziel: id, modus: "manuell", temp: r.manuell || 21 });
+    if (a === "plus" || a === "minus") return this._ws({ aktion: "modus", ziel: id, modus: "manuell", temp: Math.min(30, Math.max(5, (Number(r.manuell) || 21) + (a === "plus" ? 0.5 : -0.5))) });
+    if (a === "boost") return this._ws({ aktion: "boost", ziel: id, minuten: Number(this._config.boost_min) || 60 });
+    if (a === "boost_aus") return this._ws({ aktion: "boost_aus", ziel: id });
+  }
+}
+
+/* ---------------------------------------------------------------- Kompakte Handy-Karte */
+const KO_CSS = `ha-card{padding:14px 16px;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
+.k{display:flex;align-items:center;gap:12px}.amp{width:18px;height:18px;border-radius:50%;flex:none;box-shadow:0 0 0 4px rgba(127,127,127,.12)}
+.amp.ok{background:#43a047}.amp.warn{background:#f9a825}.amp.alarm{background:#e53935;animation:bl 1s infinite}.amp.idle{background:#9e9e9e}
+@keyframes bl{50%{opacity:.35}}
+.st{font-weight:700;font-size:15px;line-height:1.25}.st small{display:block;font-weight:400;color:var(--secondary-text-color);font-size:12.5px;margin-top:2px}
+.w{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}.w div{background:var(--secondary-background-color,rgba(127,127,127,.08));border-radius:12px;padding:8px 6px;text-align:center}
+.w span{display:block;font-size:11px;color:var(--secondary-text-color)}.w b{font-size:18px}
+.hint{font-size:13px;margin:0 0 10px;padding:7px 10px;border-radius:10px;background:rgba(240,138,36,.12)}
+.b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.b button{min-height:64px;border-radius:16px;border:1px solid var(--divider-color,#ccc);background:var(--card-background-color,#fff);color:var(--primary-text-color);font:inherit;font-size:15px;font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.b button i{font-style:normal;font-size:22px}.b button small{font-weight:400;font-size:11.5px;color:var(--secondary-text-color)}
+.b button.an{background:#1e88e5;border-color:#1e88e5;color:#fff}.b button.an small{color:#e3f2fd}
+.b button:disabled{opacity:.5}`;
+
+class EzKompaktCard extends HTMLElement {
+  static getStubConfig() {
+    return {};
+  }
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+  getCardSize() {
+    return 5;
+  }
+  set hass(h) {
+    this._hass = h;
+    if (!this._ents && !this._loading) this._load();
+    this._zeigen();
+  }
+  async _load() {
+    this._loading = true;
+    try {
+      this._ents = ((await this._hass.callWS({ type: "s21_heizung/config" })) || {}).entities || {};
+    } catch (e) {
+      this._ents = {};
+    }
+    this._zeigen();
+  }
+  _n(role) {
+    const id = (this._ents || {})[role];
+    const st = id && this._hass.states[id];
+    const v = st ? Number(st.state) : NaN;
+    return Number.isFinite(v) ? v : NaN;
+  }
+  async _ws(type, data) {
+    try {
+      await this._hass.callWS({ type, ...data });
+    } catch (e) {
+      alert(e.message || String(e));
+    }
+  }
+  _zeigen() {
+    if (!this._hass) return;
+    const de = !String((this._hass.locale && this._hass.locale.language) || this._hass.language || "de").startsWith("en");
+    const st = this._hass.states["sensor.s21_heizung_status"];
+    if (!st) {
+      this.shadowRoot.innerHTML = `<ha-card><div style="padding:8px">Energiezentrale ${de ? "ist nicht eingerichtet" : "is not set up"}</div></ha-card>`;
+      return;
+    }
+    const a = st.attributes || {};
+    const f = (v, d = 0) => (Number.isFinite(v) ? v.toLocaleString(de ? "de-DE" : "en-GB", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
+    const esc = (x) => String(x || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const status = String(st.state || "");
+    const wm = ((a.waechter || {}).meldungen || []);
+    const auto = a.steuerung === "Automatik";
+    const on = (a.miner || []).some((m) => m.an) || Number(a.miner_leistung) > 200;
+    const amp = a.notaus || status.includes("NOTAUS") ? "alarm" : wm.length || a.ventil_warnung ? "warn" : on ? "ok" : "idle";
+    const pv = (() => { const s = this._hass.states["sensor.s21_heizung_pv_ueberschuss"]; const v = s ? Number(s.state) : NaN; return v; })();
+    const r = a.raeume || {};
+    const abw = !!r.abwesend;
+    const ka = a.kamin_assist || {};
+    const rk = a.rent_kurz || {};
+    let hint = "";
+    if (wm.length) hint = `⚠️ ${esc(wm[0].titel.replace(/^⚠️\s*/, ""))}`;
+    else if (ka.empfehlung === "nachlegen") hint = de ? "🪵 Kamin brennt aus – jetzt nachlegen" : "🪵 Stove burning down – add wood";
+    else if (ka.empfehlung === "voll") hint = de ? "🛑 Puffer fast voll – kein Holz mehr" : "🛑 Buffer almost full – no more wood";
+    else if (a.muell_info) hint = `🗑️ ${esc(a.muell_info)}`;
+    const sonne = Number(rk.pv_anteil) > 0.01 ? ` · ☀️ ${f(Number(rk.pv_anteil) * 100)} %` : "";
+    const n = (r.liste || []).length;
+    const html = `<style>${KO_CSS}</style><ha-card>
+      <div class="k"><span class="amp ${amp}"></span><div class="st">${esc(this._config.title || "Energiezentrale")}<small>${esc(status.slice(0, 90))}${sonne}</small></div></div>
+      <div class="w">
+        <div><span>${de ? "Puffer oben" : "Buffer top"}</span><b>${f(this._n("puffer_oben"))}°</b></div>
+        <div><span>${de ? "Füllung" : "Charge"}</span><b>${f(Number(a.puffer_pct))} %</b></div>
+        <div><span>Miner</span><b>${f(Number(a.miner_leistung) / 1000, 1)} kW</b></div>
+        <div><span>PV</span><b>${f(pv / 1000, 1)} kW</b></div>
+      </div>
+      ${hint ? `<div class="hint">${hint}</div>` : ""}
+      <div class="b">
+        <button data-a="boost" ${n ? "" : "disabled"}><i>🔥</i>${de ? "Boost" : "Boost"}<small>${n ? (de ? `alle Räume, ${f(Number(this._config.boost_min) || 60)} min` : `all rooms, ${f(Number(this._config.boost_min) || 60)} min`) : de ? "keine Räume" : "no rooms"}</small></button>
+        <button data-a="abw" class="${abw ? "an" : ""}"><i>🧳</i>${abw ? (de ? "Abwesend" : "Away") : de ? "Zuhause" : "Home"}<small>${abw ? (de ? "tippen = zurück" : "tap = back") : de ? "tippen = weg" : "tap = away"}</small></button>
+        <button data-a="miner"><i>${on ? "⏹" : "▶"}</i>${on ? (de ? "Miner stoppen" : "Stop miner") : de ? "Miner starten" : "Start miner"}<small>${on ? `${f(Number(a.miner_leistung))} W` : de ? "aus" : "off"}</small></button>
+        <button data-a="auto" class="${auto ? "an" : ""}"><i>${auto ? "🤖" : "🖐️"}</i>${auto ? (de ? "Automatik" : "Automatic") : de ? "Hand" : "Manual"}<small>${de ? "tippen = umschalten" : "tap = switch"}</small></button>
+      </div></ha-card>`;
+    this._z = { on, auto, abw, de };
+    if (html === this._html) return;
+    this._html = html;
+    this.shadowRoot.innerHTML = html;
+    this.shadowRoot.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => this._klick(b.dataset.a, this._z)));
+  }
+  async _klick(was, z) {
+    const h = this._hass;
+    if (was === "boost") return this._ws("s21_heizung/raeume", { aktion: "boost_alle", minuten: Number(this._config.boost_min) || 60 });
+    if (was === "abw") return this._ws("s21_heizung/raeume", { aktion: "abwesend", an: !z.abw });
+    if (was === "miner") {
+      if (z.on) {
+        if (confirm(z.de ? "Miner stoppen? Die Pumpen laufen danach noch nach." : "Stop the miner?")) h.callService("s21_heizung", "stop", {});
+      } else {
+        try { await h.callService("s21_heizung", "start", {}); } catch (e) { alert(e.message || e); }
+      }
+      return;
+    }
+    if (was === "auto") {
+      const id = (this._ents || {}).steuerung;
+      if (!id) return;
+      const neu = z.auto ? "Hand" : "Automatik";
+      if (neu === "Automatik" && !confirm(z.de ? "Auf Automatik umstellen?" : "Switch to automatic?")) return;
+      h.callService("select", "select_option", { entity_id: id, option: neu });
+    }
+  }
+}
+
 if (!customElements.get("energiezentrale-muell-card")) {
   customElements.define("energiezentrale-muell-card", EzMuellCard);
   customElements.define("energiezentrale-wetter-card", EzWetterCard);
+  if (!customElements.get("energiezentrale-kompakt-card")) customElements.define("energiezentrale-kompakt-card", EzKompaktCard);
+  if (!customElements.get("energiezentrale-raeume-card")) customElements.define("energiezentrale-raeume-card", EzRaeumeCard);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "energiezentrale-muell-card", name: "Energiezentrale – Müllabfuhr", description: "Nächste Abholtermine mit Farben (Waste Collection Schedule oder iCal)", preview: true });
+  window.customCards.push({ type: "energiezentrale-raeume-card", name: "Energiezentrale – Räume (Thermostate)", description: "Alle Räume als Kacheln: Ist/Soll, Fenster, Feuchte, Zeitplan/Manuell/Aus, Boost, Abwesend", preview: true });
+  window.customCards.push({ type: "energiezentrale-kompakt-card", name: "Energiezentrale – Kompakt (Handy)", description: "Ampel, wichtigste Werte und große Knöpfe: Boost, Abwesend, Miner, Automatik", preview: true });
   window.customCards.push({ type: "energiezentrale-wetter-card", name: "Energiezentrale – Wetter", description: "Wetter jetzt, Warnungen und die nächsten Tage", preview: true });
 }

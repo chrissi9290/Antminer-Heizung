@@ -54,6 +54,7 @@ class Hauswaerme:
         oel_kw: float,
         kamin_kwh_zaehler: float | None,
         kamin_an: bool,
+        heiz_kw: float | None = None,
     ) -> bool:
         """Gibt True zurück, wenn ein Tag abgeschlossen wurde."""
         fertig = False
@@ -62,6 +63,7 @@ class Hauswaerme:
             self.tag = {
                 "datum": datum, "start_kwh": puffer_kwh, "kamin_start": kamin_kwh_zaehler,
                 "zufuhr": 0.0, "t_sum": 0.0, "t_n": 0, "h": 0.0, "kamin_ohne": False,
+                "heiz": 0.0, "heiz_h": 0.0,
             }
         if dt_h <= 0 or dt_h > 0.1:
             return fertig
@@ -71,6 +73,9 @@ class Hauswaerme:
         if aussen is not None:
             t["t_sum"] = t.get("t_sum", 0.0) + aussen
             t["t_n"] = t.get("t_n", 0) + 1
+        if heiz_kw is not None:
+            t["heiz"] = t.get("heiz", 0.0) + heiz_kw * dt_h
+            t["heiz_h"] = t.get("heiz_h", 0.0) + dt_h
         if kamin_an and kamin_kwh_zaehler is None:
             t["kamin_ohne"] = True
         if puffer_kwh is None:
@@ -79,6 +84,14 @@ class Hauswaerme:
 
     def _abschliessen(self, puffer_kwh: float | None, kamin_ende: float | None) -> bool:
         t = self.tag
+        if t.get("datum") and t.get("h", 0) >= 22 and t.get("t_n", 0) >= 10 and t.get("heiz_h", 0) >= t.get("h", 0) - 0.5:
+            # Heizkreis mit Durchfluss gemessen: direkt die abgegebene Wärme – auch an Kamin-Tagen
+            bedarf = float(t.get("heiz", 0.0))
+            if 0 <= bedarf <= 400:
+                self.punkte.append([round(t["t_sum"] / t["t_n"], 1), round(bedarf, 1), t["datum"], "gemessen"])
+                self.punkte = self.punkte[-MAX_TAGE:]
+                self.modell = regression(self.punkte)
+                return True
         if not t.get("datum") or t.get("h", 0) < 22 or t.get("t_n", 0) < 10 or t.get("kamin_ohne") or t.get("luecke"):
             return False
         if t.get("start_kwh") is None or puffer_kwh is None:

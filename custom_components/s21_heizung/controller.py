@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from homeassistant.core import Event, HomeAssistant, callback
@@ -141,6 +141,14 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
     p14a = i.get("p14a_w")
     if p14a is not None and p14a < cap:
         cap = p14a
+    raum_heiss = False
+    rd = i.get("raum_drossel")
+    if rd:
+        from .ersatz import drossel
+
+        r_cap = 0.0 if rd[0] >= rd[2] + 3 else (drossel(cap, i["minw"], rd[0], rd[1], rd[2]) if rd[0] > rd[1] else cap)
+        raum_heiss = r_cap < cap - 1
+        cap = min(cap, r_cap)
     vorrang = not kuehler and oben is not None and oben < i["vor_unter"]
     prog = i.get("prognose")
     sonne = i.get("schwelle", 0) > 0 and prog is not None and prog >= i["schwelle"]
@@ -214,6 +222,10 @@ def decide(i: dict[str, Any], prev_hb: bool, prev_ww: bool) -> dict[str, Any]:
         extra.append("Wolken – stabil gehalten")
     if i.get("abregel"):
         extra.append("Einspeisegrenze – Abregelung genutzt")
+    if i.get("negativ"):
+        extra.append("negativer Strompreis")
+    if raum_heiss:
+        extra.append("Aufstellraum warm – gedrosselt")
     if i.get("akku_spaeter"):
         extra.append("Akku lädt später")
     if netz_max > 0 and z >= cap - 1 and cap < i["maxw"]:
@@ -249,6 +261,20 @@ def plan(total: float, anzahl: int, minw: float, maxw: float) -> list[int]:
 
 
 # --------------------------------------------------------------------------- Regler
+
+def _eur_kwh(v: Any) -> float:
+    """Festpreis plausibel in €/kWh: 30 (Cent) → 0,30; 0,003 (zu klein) → 0,30."""
+    try:
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if v >= 1.5:
+        return v / 100
+    if 0 < v < 0.03:
+        return v * 100
+    return v
+
+
 class Controller:
     """Läuft in Home Assistant und steuert Pumpen und Miner."""
 
@@ -321,6 +347,26 @@ class Controller:
         from .waermequellen import Waermequellen
         from .zuhause import Muell, Spardose, Wetter
 
+        self.pv_platz: dict[str, Any] = {}
+        from .kamin import KaminAssistent
+
+        self.kamin = KaminAssistent(self)
+        from .waechter import Waechter
+
+        self.waechter = Waechter(self)
+        from .haushalt import Haushalt
+
+        self.haushalt = Haushalt(self)
+        from .extras import Fuehlercheck, Stromfresser, Tagesbericht, UpdateCheck, Urlaub
+
+        self.fuehler = Fuehlercheck(self)
+        self.update = UpdateCheck(self)
+        self.strom = Stromfresser(self)
+        self.bericht = Tagesbericht(self)
+        self.urlaub = Urlaub(self)
+        from .extras2 import Extras2
+
+        self.ex2 = Extras2(self)
         self.raeume = Raeume(self)
         self.wetter = Wetter(self)
         self.muell = Muell(self)
@@ -589,12 +635,30 @@ class Controller:
             await self.handb.tick()
             self.handb.zaehlen()
             await self.km.tick()
-            await self.raeume.tick()
+            if self.modul("raeume"):
+                await self.raeume.tick()
+            if self.modul("haushalt"):
+                await self.haushalt.tick()
+            for _f in (self.fuehler.tick, self.strom.tick, self.bericht.tick):
+                try:
+                    _f()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Energiezentrale: Extra fehlgeschlagen", exc_info=True)
+            try:
+                await self.ex2.tick()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                await self.urlaub.tick()
+            except Exception:  # noqa: BLE001
+                pass
+            self.hass.async_create_task(self.update.abrufen())
             await self.wq.wp_tick()
             await self.wq.frost_tick()
-            for hol in (self.wetter.abrufen, self.muell.abrufen, self.spardose.abrufen):
+            for hol in (self.wetter.abrufen, *((self.muell.abrufen,) if self.modul("zuhause") else ()), *((self.spardose.abrufen,) if self.modul("mining") else ())):
                 self.hass.async_create_task(hol())
-            self.muell.tick_push()
+            if self.modul("zuhause"):
+                self.muell.tick_push()
             await self.netzladen_tick()
             self.pvcheck_tick()
             await self.prognose_tick()
@@ -620,6 +684,8 @@ class Controller:
                 self.save()
             self.jahresbericht()
             self.kamin_tipp()
+            self.kamin.tick()
+            self.waechter.tick()
             await self.labor.tick()
             if self.labor.geaendert and time.monotonic() - self._labor_saved > 300:
                 self.labor.geaendert = False
@@ -945,14 +1011,14 @@ class Controller:
         if pv is None:
             return None
         if not self.ueberschuss():
-            return pv
+            return pv + self.abregel_bonus(pv)
         minuten = float(self.cfg("ueb_mittel_min") or 0)
         if minuten <= 0 or not self._pv_hist:
-            return pv
+            return pv + self.abregel_bonus(pv)
         jetzt = time.monotonic()
         werte = [v for t, v in self._pv_hist if t >= jetzt - minuten * 60]
         if not werte:
-            return pv
+            return pv + self.abregel_bonus(pv)
         basis = sum(werte) / len(werte)
         # Wolken: starke Schwankung in den letzten 10 min → vorsichtiges unteres Viertel statt Mittelwert
         self.wolken = False
@@ -964,12 +1030,55 @@ class Controller:
                     basis = min(basis, lang[len(lang) // 4])
                     self.wolken = True
         # Einspeisegrenze: steht die Einspeisung am Limit, wird PV abgeregelt – Miner darf sich herantasten
-        self.abregel = False
-        limit = float(self.cfg("einspeise_limit_w") or 0)
-        if limit > 0 and pv >= limit - 150:
-            basis += float(self.cfg("ueb_probe_w") or 500)
-            self.abregel = True
+        basis += self.abregel_bonus(pv)
         return basis - self.total_power()
+
+    def einspeise_grenze(self) -> float | None:
+        """Einspeisegrenze in W: feste Watt, % der Anlage (z. B. 60/70 %) oder Nulleinspeisung; None = keine."""
+        art = str(self.cfg("einspeise_art") or ("watt" if float(self.cfg("einspeise_limit_w") or 0) > 0 else "keine"))
+        if art == "null":
+            return 0.0
+        if art == "prozent":
+            kwp = sum(f["kwp"] for f in self.pv_flaechen())
+            return kwp * 1000 * float(self.cfg("einspeise_pct") or 70) / 100 if kwp > 0 else None
+        if art == "watt":
+            w = float(self.cfg("einspeise_limit_w") or 0)
+            return w if w > 0 else None
+        return None
+
+    def abregel_bonus(self, pv: float) -> float:
+        """Steht die Einspeisung an der Grenze, regelt der Wechselrichter ab – der Miner tastet sich schrittweise
+        an die tatsächlich verfügbare Leistung heran. Bezug aus dem Netz nimmt den Bonus sofort zurück."""
+        self.abregel = False
+        grenze = self.einspeise_grenze()
+        if grenze is None:
+            self._probe = 0.0
+            return 0.0
+        jetzt = time.monotonic()
+        dt = min(60.0, jetzt - getattr(self, "_probe_t", jetzt))
+        self._probe_t = jetzt
+        schritt = float(self.cfg("ueb_probe_w") or 500)  # W je Minute
+        probe = getattr(self, "_probe", 0.0)
+        if pv < -100:  # Netzbezug: zu weit
+            probe = max(0.0, probe - max(-pv, schritt))
+        elif pv >= grenze - 150:  # an der Grenze → mehr wäre da
+            probe += schritt * dt / 60
+        elif pv < grenze - 400:  # deutlich unter der Grenze: es wird nicht mehr abgeregelt
+            probe = max(0.0, probe - schritt * dt / 60)
+        # Obergrenze: was die Prognose gerade hergibt, sonst die Miner-Leistung
+        deckel = self.profil_max() * max(1, len(self.miners()))
+        try:
+            st = self.prognose.stunden() if getattr(self, "prognose", None) and self.prognose.roh else {}
+            jetzt_h = int(time.time()) // 3600 * 3600
+            fc = st.get(jetzt_h)
+            if fc is not None and self.ent("pv_erzeugung"):
+                erz = self.f("pv_erzeugung") or 0.0
+                deckel = min(deckel, max(0.0, fc - erz + 300))
+        except Exception:  # noqa: BLE001
+            pass
+        self._probe = max(0.0, min(probe, deckel))
+        self.abregel = self._probe > 50
+        return self._probe
 
     def _pv_merken(self) -> None:
         pv = self.f("pv")
@@ -1009,11 +1118,17 @@ class Controller:
             "unten": self.f("puffer_unten"),
             "w1": self.f("wasser1"),
             "w2": self._w2(),
-            "pv": self._pv_mittel(),
+            "pv": (lambda v: None if v is None else v + self.ex2.neg_bonus())(self._pv_mittel()),
+            "raum_drossel": (
+                (self.f("aufstell_temp"), float(cfg.get("aufstell_ab") or 32), float(cfg.get("aufstell_bis") or 40))
+                if self.ent("aufstell_temp") and float(cfg.get("aufstell_aktiv", 1) or 0) and self.f("aufstell_temp") is not None
+                else None
+            ),
+            "negativ": self.ex2.neg,
             "miner_w": self.total_power(),
             "minw": self.nv("min_watt"),
             "maxw": self.profil_max() * len(self.miners()),
-            "aus": self.nv("puffer_aus") - self.wq.st_platz_k(),
+            "aus": self.nv("puffer_aus") - max(self.wq.st_platz_k(), self.pv_platz_k()),
             "ein": self.nv("puffer_ein"),
             "vor_unter": self.nv("vorrang_unter"),
             "vor_w": self.profil_vorrang(),
@@ -1025,7 +1140,7 @@ class Controller:
             "ww_aktiv": bool(cfg.get("ww_aktiv")),
             "ww_moeglich": bool(self.ent("ww_ventil")),
             "ww_temp": self.f("ww_temp"),
-            "ww_soll": self.nv("ww_soll"),
+            "ww_soll": self.haushalt.ww_soll(self.urlaub.ww_soll(self.nv("ww_soll"))),
             "ww_hyst": float(cfg.get("ww_hyst") or 5),
             "vorheizen": self.vorheizen,
             "vorheiz_plus": float(cfg.get("vorheiz_plus") or 0),
@@ -1174,6 +1289,9 @@ class Controller:
                 _LOGGER.debug("Energiezentrale: tibber.get_prices fehlgeschlagen", exc_info=True)
         self.preise = je_stunde(werte, dt_util.as_local)
         cfg = self._settings()
+        if cfg.get("tarif_netto"):
+            auf = float(cfg.get("tarif_aufschlag_ct") or 0) / 100
+            self.preise = {k: v + auf for k, v in self.preise.items()}
         self.calc_rentabel()
         self.preis_klasse = einordnen(self.preise, *self._schwellen())
         self._preise_quelle = quelle if self.preise else ""
@@ -1190,6 +1308,8 @@ class Controller:
                 from .tarif import nach_eur_kwh
 
                 p = nach_eur_kwh([(t, v, "value")], str(self.attr("strompreis_dyn", "unit_of_measurement") or ""))[0][1]
+                if self.cfg("tarif_netto"):
+                    p += float(self.cfg("tarif_aufschlag_ct") or 0) / 100
         return p
 
     def preis_modus_um(self, t: Any) -> str:
@@ -1215,11 +1335,22 @@ class Controller:
     def dyn_tarif(self) -> bool:
         """Dynamischer Tarif (Strombörse) gewählt? Bei Festpreis bleibt der Preis-Sensor unbeachtet."""
         art = str(self.cfg("tarif_art") or "")
-        return art == "dynamisch" or (art not in ("fest", "dynamisch") and bool(self.ent("strompreis_dyn")))
+        if art in ("fest", "dynamisch"):
+            return art == "dynamisch"
+        # nicht ausdrücklich gewählt: nur dynamisch, wenn die Börsen-Steuerung auch eingeschaltet ist
+        return bool(self.ent("strompreis_dyn")) and bool(self.cfg("dyn_steuern"))
+
+    def festpreis(self) -> float:
+        """Fester Strompreis in €/kWh. Wer versehentlich Cent einträgt (z. B. 30), bekommt trotzdem 0,30 €."""
+        try:
+            v = float(self.cfg("strompreis") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        return _eur_kwh(v)
 
     def aktueller_preis(self) -> float:
         p = self.preis_um(dt_util.now()) if self.ent("strompreis_dyn") and self.dyn_tarif() else None
-        return p if p is not None else float(self.cfg("strompreis") or 0)
+        return p if p is not None else self.festpreis()
 
     # ---------------------------------------------------------------- Fahrplan heute/morgen
     async def _wetter_stunden(self) -> None:
@@ -1277,7 +1408,7 @@ class Controller:
 
         basis = self.inputs()
         maxw = float(basis["maxw"])
-        festpreis = float(cfg.get("strompreis") or 0)
+        festpreis = self.festpreis()
         strategie = str(cfg.get("fp_strategie") or "regelung")
         jetzt = dt_util.now()
 
@@ -1710,6 +1841,141 @@ class Controller:
         r, _ = self.lern.rate(aussen)
         self.reicht = {"reicht_h": round(h, 2) if h is not None else None, "rate": round(r, 2) if r is not None else None, "messungen": n, "aussen": aussen}
 
+    def pv_platz_k(self) -> float:
+        """Tagesplan aus der Prognose: Lohnt Netzstrom morgen nicht, aber die Sonne liefert viel,
+        lädt der Miner abends/nachts den Puffer weniger voll – Platz für den Sonnenstrom."""
+        cfg = self._settings()
+        if not cfg.get("pv_platz_aktiv") or not self.rent or self.kuehler():
+            self.pv_platz = {}
+            return 0.0
+        jetzt = dt_util.now()
+        if jetzt.hour >= int(float(cfg.get("pv_platz_ab") or 16)):
+            tag = "morgen"
+        elif jetzt.hour < 11:
+            tag = "heute"
+        else:
+            self.pv_platz = {}
+            return 0.0
+        t = next((x for x in self.rent.get("tage") or [] if x.get("tag") == tag), None)
+        if not t or t.get("fehlt") or t.get("empfehlung") != "nur_pv" or (t.get("pv_miner_kwh") or 0) < 2:
+            self.pv_platz = {}
+            return 0.0
+        anteil = float(cfg.get("wasseranteil") or 90) / 100
+        k = t["pv_miner_kwh"] * anteil * 1000 / self.cap_wh_k()
+        # nie unter „nutzbar leer + 10 K“ absenken
+        rest = self.nv("puffer_aus") - (float(cfg.get("puffer_min_nutz") or 35) + 10)
+        k = round(max(0.0, min(k, float(cfg.get("pv_platz_max_k") or 10), rest)), 1)
+        self.pv_platz = {"k": k, "tag": tag, "pv_kwh": t["pv_miner_kwh"]} if k > 0 else {}
+        return k
+
+    def modul(self, name: str) -> bool:
+        """Funktion/Seite in den Einstellungen gewählt? (⚙ Funktionen)"""
+        v = self.cfg(f"f_{name}")
+        return v is None or bool(float(v))
+
+    def _haushalt_kurz(self) -> dict[str, Any]:
+        try:
+            h = self.haushalt
+            w = h.wartung_anzeige()
+            v = h.vorrat_anzeige()
+            return {
+                "hygiene": bool(h.hyg.get("aktiv")),
+                "wartung_faellig": sum(1 for x in w if x["in_tagen"] is not None and x["in_tagen"] <= 0),
+                "oel_pct": v["oel"]["pct"], "oel_reicht": v["oel"]["reicht"],
+                "geraete": {g: p.get("status") for g, p in h.plan.items()},
+                "heizkreis": h.heizkreis(),
+            }
+        except Exception:  # noqa: BLE001
+            return {}
+
+    # ---------------------------------------------------------------- Wochenprognose Solar & Wärme
+    def woche(self) -> dict[str, Any]:
+        cfg = self._settings()
+        art = str(cfg.get("woche_anzeige") or "beides")
+        if art == "aus":
+            return {"art": "aus", "tage": []}
+        jetzt = dt_util.now()
+        day = ((getattr(self, "wetter", None) and self.wetter.daten) or {}).get("daily") or {}
+        zeiten = list(day.get("time") or [])
+        st = self.prognose.stunden() if getattr(self, "prognose", None) and self.prognose.roh else {}
+        je_tag: dict[str, list[float]] = {}
+        for k, v in st.items():
+            d = dt_util.as_local(datetime.fromtimestamp(k, timezone.utc)).date().isoformat()
+            je_tag.setdefault(d, []).append(v)
+        kwp = sum(f["kwp"] for f in self.pv_flaechen()) or float(cfg.get("pv_kwp_gesamt") or 0)
+        anteil = float(cfg.get("wasseranteil") or 90) / 100
+        miner_kw = self.profil_max() * len(self.miners()) / 1000
+        grund_kw = float(cfg.get("grundlast_w") or 400) / 1000
+        einsp = float(cfg.get("einspeiseverguetung") or 0) * 100
+        r = self.rent or {}
+        tage = []
+        for i in range(7):
+            d = jetzt.date() + timedelta(days=i)
+            ds = d.isoformat()
+            pv = None
+            quelle = ""
+            if ds in je_tag and len(je_tag[ds]) >= 20:
+                pv, quelle = sum(je_tag[ds]) / 1000, "prognose"
+            if i == 0 and self.prog("heute") is not None:
+                pv, quelle = self.prog("heute"), "prognose"
+            elif i == 1 and self.prog("morgen") is not None and quelle != "prognose":
+                pv, quelle = self.prog("morgen"), "prognose"
+            e: dict[str, Any] = {"datum": ds}
+            if ds in zeiten:
+                j = zeiten.index(ds)
+                try:
+                    e["code"] = day["weather_code"][j]
+                    e["tmin"], e["tmax"] = day["temperature_2m_min"][j], day["temperature_2m_max"][j]
+                    e["sonne_h"] = round((day.get("sunshine_duration") or [0] * 20)[j] / 3600, 1)
+                    if pv is None and kwp > 0 and (day.get("shortwave_radiation_sum") or [None] * 20)[j] is not None:
+                        pv, quelle = day["shortwave_radiation_sum"][j] / 3.6 * kwp * 0.85, "geschätzt"
+                except (KeyError, IndexError, TypeError):
+                    pass
+            e["pv_kwh"] = round(pv, 1) if pv is not None else None
+            e["pv_quelle"] = quelle
+            if art == "beides":
+                aussen = self._tag_aussen(d)
+                waerme, wq = self._tag_waerme_kwh(aussen)
+                e["aussen"] = round(aussen, 1) if aussen is not None else None
+                if waerme is not None:
+                    sonne_h = self._tag_sonne_h(d)
+                    strom = waerme / max(0.3, anteil)
+                    pv_frei = max(0.0, (pv or 0.0) - grund_kw * sonne_h)
+                    pv_miner = min(pv_frei, miner_kw * sonne_h, strom)
+                    e.update(
+                        waerme_kwh=round(waerme, 1), waerme_quelle=wq,
+                        sonne_waerme_kwh=round(pv_miner * anteil, 1),
+                        deckung_pct=round(min(100.0, pv_miner * anteil / waerme * 100), 0) if waerme > 0 else 100,
+                        rest_kwh=round(max(0.0, waerme - pv_miner * anteil), 1),
+                    )
+                    if r.get("grenze_ct"):
+                        e["netz_lohnt"] = self.aktueller_preis() * 100 < r["grenze_ct"] if not self.dyn_tarif() else None
+            tage.append(e)
+        return {"art": art, "tage": tage, "kwp": kwp, "einspeise_ct": einsp}
+
+    def puffer_pct(self) -> float | None:
+        """Füllung des Puffers in % – wie „Füllung“ in der Übersicht: oben zwischen „nutzbar leer“ und
+        Abschaltgrenze, unten zwischen „Mindesttemperatur unten“ und Abschaltgrenze, gemittelt."""
+        o, u = self.f("puffer_oben"), self.f("puffer_unten")
+        if o is None or u is None:
+            return None
+        aus = self.nv("puffer_aus")
+
+        def teil(t: float, mn: float) -> float:
+            return max(0.0, min(1.0, (t - mn) / max(1.0, aus - mn)))
+
+        mo = float(self.cfg("puffer_min_nutz") or 35)
+        mu = float(self.cfg("puffer_min_unten") or 25)
+        return round((teil(o, mo) + teil(u, mu)) / 2 * 100, 0)
+
+    def puffer_platz_kwh(self) -> float | None:
+        """Wie viel Wärme passt noch hinein, bis oben und unten die Abschaltgrenze erreichen?"""
+        o, u = self.f("puffer_oben"), self.f("puffer_unten")
+        if o is None or u is None:
+            return None
+        aus = self.nv("puffer_aus")
+        return round(self.cap_wh_k() / 2 * (max(0.0, aus - o) + max(0.0, aus - u)) / 1000, 1)
+
     def cap_wh_k(self) -> float:
         return float(self.cfg("puffer_liter") or 1000) * 1.163
 
@@ -1734,6 +2000,7 @@ class Controller:
             oel_kw,
             kamin,
             bool(cfg.get("kamin_aktiv")) and self.kamin_an(),
+            self.haushalt.heiz_kw(),
         ):
             self.save()
 
@@ -1788,8 +2055,138 @@ class Controller:
         r = rentabel(self.netzwerk.daten, self.f("btc_kurs"), float(cfg.get("pool_gebuehr") or 0), jth, w, float(cfg.get("wasseranteil") or 90) / 100)
         if r:
             jetzt = self.aktueller_preis() * 100
-            r.update(ersatz=ersatz, jetzt_ct=round(jetzt, 2), lohnt_heizen=jetzt < r["grenze_ct"], lohnt_immer=jetzt < r["grenze_kuehler_ct"])
+            r.update(ersatz=ersatz, jetzt_ct=round(jetzt, 2), preis_art="dynamisch" if self.dyn_tarif() and self.ent("strompreis_dyn") else "fest", lohnt_heizen=jetzt < r["grenze_ct"], lohnt_immer=jetzt < r["grenze_kuehler_ct"])
+            r["fest_ct"] = round(self.festpreis() * 100, 2)
+            from .ertrag import vorschau
+
+            r["vorschau"] = vorschau(r, self.netzwerk.daten, time.time() * 1000)
+            r["netto"] = bool(cfg.get("tarif_netto"))
+            try:
+                r.update(self._rent_solar(r, cfg))
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Energiezentrale: Solar-Rentabilität fehlgeschlagen", exc_info=True)
         self.rent = r
+
+    # ---------------------------------------------------------------- Rentabilität mit Solar + Prognose
+    def _tag_aussen(self, d: Any) -> float | None:
+        werte = [v for t, v in self._wetter_h if t.date() == d]
+        if len(werte) >= 6:
+            return sum(werte) / len(werte)
+        day = ((getattr(self, "wetter", None) and self.wetter.daten) or {}).get("daily") or {}
+        try:
+            i = list(day.get("time") or []).index(d.isoformat())
+            lo, hi = day["temperature_2m_min"][i], day["temperature_2m_max"][i]
+            if lo is not None and hi is not None:
+                return (float(lo) + float(hi)) / 2
+        except (ValueError, KeyError, IndexError, TypeError):
+            pass
+        return self.aussen() if d == dt_util.now().date() else None
+
+    def _tag_sonne_h(self, d: Any) -> float:
+        day = ((getattr(self, "wetter", None) and self.wetter.daten) or {}).get("daily") or {}
+        try:
+            i = list(day.get("time") or []).index(d.isoformat())
+            auf = dt_util.parse_datetime(day["sunrise"][i]) or datetime.fromisoformat(day["sunrise"][i])
+            unter = dt_util.parse_datetime(day["sunset"][i]) or datetime.fromisoformat(day["sunset"][i])
+            return max(4.0, (unter - auf).total_seconds() / 3600 - 2)  # Randstunden bringen kaum Ertrag
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            return 8.0 if d.month in (11, 12, 1, 2) else 12.0
+
+    def _tag_preis_ct(self, d: Any) -> tuple[float, str]:
+        if self.dyn_tarif() and self.preise:
+            werte = [v for k, v in self.preise.items() if hasattr(k, "date") and k.date() == d]
+            if len(werte) >= 12:
+                return sum(werte) / len(werte) * 100, "Ø Börse"
+        return self.aktueller_preis() * 100, ("Börse jetzt" if self.dyn_tarif() else "Festpreis")
+
+    def _tag_waerme_kwh(self, aussen: float | None) -> tuple[float | None, str]:
+        """Wärmebedarf des Hauses je Tag (kWh): gelernt, aus der Abkühlung oder grob geschätzt."""
+        if aussen is None:
+            return None, ""
+        v = self.haus.kwh_tag(aussen)
+        if v is not None:
+            return v, "gelernt"
+        r = self.lern.rate(aussen)[0]
+        if r is not None:
+            return r * self.cap_wh_k() / 1000 * 24, "aus Abkühlung"
+        miner_tag = self.profil_max() * len(self.miners()) / 1000 * 24
+        return miner_tag * max(0.0, min(1.0, (18 - aussen) / 30)), "geschätzt"
+
+    def _rent_solar(self, r: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+        """Wie viel des Miner-Stroms kommt von der Sonne – jetzt, heute und morgen – und was kostet das Heizen dann?"""
+        einsp = float(cfg.get("einspeiseverguetung") or 0) * 100
+        anteil = float(cfg.get("wasseranteil") or 90) / 100
+        miner_kw = self.profil_max() * len(self.miners()) / 1000
+        grund_kw = float(cfg.get("grundlast_w") or 400) / 1000
+        netz_ct = r["jetzt_ct"]
+        # jetzt: Anteil PV am Miner-Strom
+        p_miner = self.total_power()
+        ueb = self.f("pv") or 0.0
+        erz = self.f("pv_erzeugung") if self.ent("pv_erzeugung") else None
+        if p_miner > 50:
+            frei = (erz - grund_kw * 1000) if erz is not None else (ueb + p_miner if ueb > 30 else 0.0)
+            pv_anteil = max(0.0, min(1.0, frei / p_miner))
+        else:
+            frei = (erz - grund_kw * 1000) if erz is not None else ueb
+            pv_anteil = 1.0 if frei >= max(300.0, miner_kw * 1000 * 0.5) else max(0.0, frei / max(1.0, miner_kw * 1000))
+        misch = pv_anteil * einsp + (1 - pv_anteil) * netz_ct
+        out: dict[str, Any] = {
+            "einspeise_ct": round(einsp, 2),
+            "pv_anteil": round(pv_anteil, 2),
+            "misch_ct": round(misch, 2),
+            "lohnt_misch": misch < r["grenze_ct"],
+        }
+        # Prognose heute (Rest) und morgen
+        tage = []
+        jetzt = dt_util.now()
+        speicher = float(cfg.get("hat_speicher") or 0) and float(cfg.get("speicher_prio") or 0)
+        for key, d in (("heute", jetzt.date()), ("morgen", jetzt.date() + timedelta(days=1))):
+            aussen = self._tag_aussen(d)
+            waerme, quelle = self._tag_waerme_kwh(aussen)
+            pv = self.prog("rest" if key == "heute" else "morgen")
+            sonne_h = self._tag_sonne_h(d)
+            rest_h = 24.0
+            if key == "heute":
+                rest_h = max(0.0, 24 - jetzt.hour - jetzt.minute / 60)
+                sonne_h = max(0.0, min(sonne_h, 16.5 - jetzt.hour - jetzt.minute / 60))
+                if waerme is not None:
+                    waerme *= rest_h / 24
+            if waerme is None:
+                tage.append({"tag": key, "datum": d.isoformat(), "aussen": aussen, "pv_kwh": pv, "fehlt": "Außentemperatur"})
+                continue
+            strom = min(waerme / max(0.3, anteil), miner_kw * rest_h)
+            pv_frei = max(0.0, (pv or 0.0) - grund_kw * sonne_h)
+            if speicher:
+                soc = self.soc()
+                voll = (100 - soc) / 100 if (key == "heute" and soc is not None) else 0.5
+                pv_frei = max(0.0, pv_frei - voll * self.speicher_kwh())
+            pv_miner = min(pv_frei, miner_kw * sonne_h, strom)
+            netz = max(0.0, strom - pv_miner)
+            preis, preis_q = self._tag_preis_ct(d)
+            netz_lohnt = preis < r["grenze_ct"]
+            ertrag = strom * r["mining_ct"]
+            ersatz_alles = strom * r["waerme_ct"]  # Kosten, wenn Öl/Holz die ganze Wärme liefert
+            kosten_alles = pv_miner * einsp + netz * preis - ertrag
+            # nur PV nutzen, Rest heizt der Ersatz
+            kosten_pv = pv_miner * einsp - pv_miner * r["mining_ct"] + netz * r["waerme_ct"]
+            if netz <= 0.05 or netz_lohnt:
+                empf, kosten = ("alles", kosten_alles)
+            else:
+                empf, kosten = ("nur_pv", kosten_pv)
+            tage.append({
+                "tag": key, "datum": d.isoformat(), "aussen": round(aussen, 1),
+                "waerme_kwh": round(waerme, 1), "quelle": quelle,
+                "strom_kwh": round(strom, 1), "pv_kwh": round(pv, 1) if pv is not None else None,
+                "pv_miner_kwh": round(pv_miner, 1), "netz_kwh": round(netz, 1),
+                "preis_ct": round(preis, 2), "preis_quelle": preis_q,
+                "misch_ct": round((pv_miner * einsp + netz * preis) / strom, 2) if strom > 0 else None,
+                "netz_lohnt": netz_lohnt, "empfehlung": empf,
+                "kosten_eur": round(kosten / 100, 2), "ersatz_eur": round(ersatz_alles / 100, 2),
+                "ersparnis_eur": round((ersatz_alles - kosten) / 100, 2),
+                "ertrag_eur": round((pv_miner if empf == "nur_pv" else strom) * r["mining_ct"] / 100, 2),
+            })
+        out["tage"] = tage
+        return out
 
     def _schwellen(self) -> tuple[float, int, float]:
         """Preisgrenzen (billig ct, günstigste N Stunden, teuer ct) – mit Rentabilität, wenn eingeschaltet."""
@@ -1831,10 +2228,15 @@ class Controller:
         self.handb = Handbetrieb(self, data.get("hand"))
         self.km.laden(data.get("km"))
         self.raeume.laden(data.get("raeume"))
+        self.waechter.laden(data.get("waechter"))
+        self.haushalt.laden(data.get("haushalt"))
+        self.strom.laden(data.get("strom"))
+        self.urlaub.laden(data.get("urlaub"))
+        self.ex2.laden(data.get("ex2"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten()}, 10)
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -1912,5 +2314,15 @@ class Controller:
             "spardose": self.spardose.anzeige(),
             "wp": {"sg": self.wq.sg, "grund": self.wq.sg_grund} if self.cfg("wp_sg_aktiv") else {},
             "solarthermie": self.wq.st_anzeige(),
+            "pv_platz": self.pv_platz,
+            "kamin_assist": self.kamin.anzeige(),
+            "waechter": self.waechter.anzeige(),
+            "haushalt_kurz": self._haushalt_kurz(),
+            "fuehler": self.fuehler.anzeige(),
+            "update": self.update.neu,
+            "urlaub": self.urlaub.anzeige(),
+            "ex2": self.ex2.anzeige(),
+            "puffer_pct": self.puffer_pct(),
+            "rent_kurz": {k: (self.rent or {}).get(k) for k in ("misch_ct", "pv_anteil", "jetzt_ct", "grenze_ct", "lohnt_misch", "lohnt_heizen")},
             "frost": self.wq.frost,
         }

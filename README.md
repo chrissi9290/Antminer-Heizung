@@ -9,7 +9,46 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
-### Neu in 3.0 – jetzt „Energiezentrale“
+### Neu in 3.6
+
+- **Funktionen wählen** (⚙ Einstellungen › ✅ Funktionen): nicht angehakte Seiten verschwinden aus der Leiste und den Einstellungen.
+- **Negative Strompreise** ausnutzen: Miner, Heizstab, Speicher, Wallbox, kleine Miner fahren hoch – mit Push.
+- **Abwärme-Klappe** (Luftkühlung: Winter ins Haus, Sommer nach draußen) und **Aufstellraum-Wächter** (drosselt bei Hitze, warnt bei Frost).
+- **Sommer/Winter automatisch** nach Heizgrenze.
+- **Abzeichen & Wochenziel** auf der Mining-Seite.
+
+## Neu in 3.5
+
+- **Einfache Oberfläche** für reines Überschuss-Mining (⚙ Push, Berichte & Oberfläche › Oberfläche).
+- **Fehlerbericht für Tester** (Check & Hilfe): anonymisiert, mit einem Klick kopieren.
+- **Fühler-Check** läuft ständig: vertauscht, eingefroren, nicht erreichbar, falsche Einheit.
+- **Update-Hinweis** in der Übersicht.
+- **Stromfresser-Finder** (Grundlast + Messsteckdosen nachts), **Tagesbericht** am Abend (an/aus), **Urlaubsmodus** (`switch.energiezentrale_urlaub`) mit Anwesenheits-Simulation.
+- **Einspeisegrenze:** % der Anlage, feste Watt oder Nulleinspeisung – abgeregelter Strom geht an den Miner.
+- **Steuer-Liste** mit Sonnenanteil, Stromkosten und Ergebnis je Tag.
+
+## Neu in 3.4
+
+- **Fensterkontakt:** Fenster auf → Thermostate des Raums auf 10 °C (einstellbar), Fenster zu → sofort zurück zum Zeitplan. Reagiert sofort (Verzögerung 30 s einstellbar), hat Vorrang vor Boost, mehrere Kontakte je Raum (mit Komma).
+- **Dashboard-Kachel Räume:** `type: custom:energiezentrale-raeume-card` (Optionen: `raeume: [Wohnzimmer, Bad]`, `spalten: 2`, `boost_min: 60`, `kompakt: true`, `abwesend: false`, `title`).
+
+## Neu in 3.3
+
+- **🏡 Haushalt (neue Seite):** Geräte-Planer (günstigster Start nach Sonne und Strompreis, automatisch per Steckdose oder Push), Zählerstände mit Hochrechnung und Abschlags-Check, Öltank und Holzvorrat mit Verbrauch und Reichweite, Warmwasser-Hygiene (Legionellen) mit Nachweis, Wartungskalender mit Erinnerungen.
+- **Prognose für 7 Tage** in der Übersicht: nur Solar oder Solar & Wärme (Einstellung „Prognose für 7 Tage“).
+- **Raumklima:** Luftfeuchte und CO₂ je Raum, Schimmelgefahr an der kalten Wand, Push „lüften“.
+- **Heizkreis-Sensoren:** Heizung Vorlauf/Rücklauf, Puffer → Heizung, Durchfluss. Mit Durchfluss (Sensor oder Nennwert) wird die Wärme an die Heizkörper gemessen und für den Wärmebedarf genutzt.
+
+## Neu in 3.2
+
+- **Räume:** 🧳 Abwesenheits-Schalter mit Dauer (auch als `switch.energiezentrale_abwesend` für Automationen), „Alle Räume auf … °C“, Puffer-voll-Betrieb (ab X % Füllung alle Räume auf Y °C).
+- **Tagesplan aus der Prognose:** abends Platz im Puffer für den Sonnenstrom von morgen.
+- **Kamin-Assistent:** Abbrand und Nachlegen erkennen, Push „jetzt nachlegen“ / „Puffer voll“.
+- **Miner-Wächter:** Hashrate zu niedrig, keine Shares, Pool gewechselt.
+- **Ausblick:** nächste Difficulty-Anpassung und Halving mit neuer Grenze.
+- **Kompakt-Karte** fürs Handy: `type: custom:energiezentrale-kompakt-card` (Option `boost_min`).
+
+## Neu in 3.0 – jetzt „Energiezentrale“
 Aus der Antminer Heizung ist die **Energiezentrale** geworden – Heizen, Strom und Haus an einem Ort. Technisch bleibt alles kompatibel (Domain `s21_heizung`, Seite `/s21-heizung`), Einstellungen und Sensoren bleiben erhalten.
 
 - **🌡️ Räume & Thermostate:** Je Raum ein oder mehrere Thermostate (`climate.…`), optional Raumsensor und Fensterkontakt. Zeitpläne je Wochentag, Absenkung, Manuell, Aus, **Boost** mit Dauer (30 min – 4 h). **Raumsensor-Korrektur** (Thermostat wird so nachgestellt, dass es im Raum stimmt). **Puffer-Sparbetrieb:** Fällt Puffer oben unter X °C, heizen alle Räume nur noch auf die Spartemperatur, bis der Puffer wieder X + Hysterese hat – dann gilt wieder der Zeitplan. **Lernen:** Aufheizrate je Raum (rechtzeitig vorheizen) und die **Heizkurve** (Vorlauf je Außentemperatur) – auf Wunsch stellt sie den Puffer-Sollwert im Fahrplan ein. Hinweise, wenn ein Raum sein Soll nicht erreicht oder zu warm wird.

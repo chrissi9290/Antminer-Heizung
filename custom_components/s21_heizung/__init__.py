@@ -123,8 +123,17 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
         s["prog_modell"] = "openmeteo"
     if str(s.get("drossel_quelle") or "") not in ("wasser", "puffer"):
         s["drossel_quelle"] = "wasser"
+    for k in ("strompreis", "wp_strompreis"):
+        try:
+            v = float(s.get(k) or 0)
+            if v >= 1.5:  # in Cent eingetragen (z. B. 30) → €/kWh
+                s[k] = round(v / 100, 4)
+            elif 0 < v < 0.03:  # eine Kommastelle zu weit (0,003 statt 0,30)
+                s[k] = round(v * 100, 4)
+        except (TypeError, ValueError):
+            pass
     if str(s.get("tarif_art") or "") not in ("fest", "dynamisch"):
-        s["tarif_art"] = "dynamisch" if (rollen or {}).get("strompreis_dyn") else "fest"
+        s["tarif_art"] = "dynamisch" if (rollen or {}).get("strompreis_dyn") and float(s.get("dyn_steuern") or 0) else "fest"
     if s["tarif_art"] == "fest":
         # Festpreis: alles rund um die Strombörse ruht
         if s.get("fp_strategie") == "boerse":
@@ -190,6 +199,10 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .raeume import raeume_pruefen
 
             out[key] = raeume_pruefen(val)
+        elif key == "haushalt":
+            from .haushalt import haushalt_pruefen
+
+            out[key] = haushalt_pruefen(val)
         elif key == "km":
             from .kleinminer import km_pruefen
 
@@ -817,7 +830,9 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/raeume",
-        vol.Required("aktion"): vol.In(["liste", "modus", "boost", "boost_aus", "alle_modus"]),
+        vol.Required("aktion"): vol.In(["liste", "modus", "boost", "boost_aus", "alle_modus", "abwesend", "boost_alle"]),
+        vol.Optional("an"): bool,
+        vol.Optional("stunden"): vol.Coerce(float),
         vol.Optional("ziel", default=""): str,
         vol.Optional("modus", default=""): str,
         vol.Optional("temp"): vol.Coerce(float),
@@ -825,10 +840,12 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
         vol.Optional("liste"): list,
     }
 )
-@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """Räume: Liste speichern, Modus setzen, Boost starten/beenden."""
+    """Räume: Liste speichern (nur Admin), Modus setzen, Boost, Abwesend (auch von der Dashboard-Kachel)."""
+    if msg["aktion"] == "liste" and not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Nur für Administratoren")
+        return
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     entry = _entry(hass)
     if ctrl is None or entry is None:
@@ -861,6 +878,15 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         ctrl.raeume.boost_setzen(msg["ziel"], float(msg.get("minuten") or cfg.get("r_boost_min") or 60), float(msg.get("temp") or cfg.get("r_boost_temp") or 24))
     elif aktion == "boost_aus":
         ctrl.raeume.boost_aus(msg["ziel"])
+    elif aktion == "boost_alle":
+        for raum in r["liste"]:
+            if raum["modus"] != "aus":
+                ctrl.raeume.boost_setzen(raum["id"], float(msg.get("minuten") or cfg.get("r_boost_min") or 60), float(msg.get("temp") or cfg.get("r_boost_temp") or 24))
+    elif aktion == "abwesend":
+        import time as _t
+
+        h = float(msg.get("stunden") or 0)
+        ctrl.raeume.abwesend_setzen(bool(msg.get("an")), _t.time() + h * 3600 if h > 0 else None)
     if speichern:
         stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
         hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "raeume": r}})
@@ -868,6 +894,108 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     await ctrl.raeume.tick()
     ctrl.publish()
     connection.send_result(msg["id"], {"raeume": r, "settings": _settings(entry)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/haushalt",
+        vol.Required("aktion"): vol.In(["daten", "speichern", "bereit", "abbrechen", "ablesung", "ablesung_loeschen", "oel", "holz", "erledigt", "hygiene_jetzt", "woche", "urlaub", "bericht_vorschau", "bericht_senden", "update_pruefen", "fehlerbericht"]),
+        vol.Optional("an"): bool,
+        vol.Optional("notiz", default=""): str,
+        vol.Optional("ziel", default=""): str,
+        vol.Optional("datum", default=""): str,
+        vol.Optional("wert"): vol.Coerce(float),
+        vol.Optional("dazu"): vol.Coerce(float),
+        vol.Optional("haushalt"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_haushalt(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Haushalt: Geräte-Planer, Zähler, Öl & Holz, Wartung, Hygiene, Wochenprognose."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    entry = _entry(hass)
+    if ctrl is None or entry is None:
+        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        return
+    from datetime import date as _date
+
+    from .haushalt import haushalt_pruefen
+
+    h = ctrl.haushalt
+    aktion = msg["aktion"]
+    schreiben = aktion not in ("daten", "woche", "bereit", "abbrechen", "urlaub", "bericht_vorschau")
+    if schreiben and not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Nur für Administratoren")
+        return
+    cfg = _settings(entry)
+    neu = None
+    try:
+        if aktion == "speichern":
+            neu = haushalt_pruefen(msg.get("haushalt") or {})
+        elif aktion == "bereit":
+            if h.bereit(msg["ziel"]) is None:
+                raise vol.Invalid("Gerät nicht gefunden")
+        elif aktion == "abbrechen":
+            h.abbrechen(msg["ziel"])
+        elif aktion == "ablesung":
+            if msg.get("wert") is None:
+                raise vol.Invalid("Zählerstand fehlt")
+            h.ablesung(msg["ziel"], msg["datum"][:10] or _date.today().isoformat(), float(msg["wert"]))
+        elif aktion == "ablesung_loeschen":
+            h.ablesung_loeschen(msg["ziel"], msg["datum"][:10])
+        elif aktion == "oel":
+            h.oel_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0))
+        elif aktion == "holz":
+            h.holz_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0))
+        elif aktion == "erledigt":
+            neu = haushalt_pruefen(cfg.get("haushalt") or {})
+            for w in neu["wartung"]:
+                if w["id"] == msg["ziel"]:
+                    w["zuletzt"] = msg["datum"][:10] or _date.today().isoformat()
+        elif aktion == "hygiene_jetzt":
+            h.hyg_jetzt()
+        elif aktion == "urlaub":
+            bis = None
+            if msg["datum"]:
+                from datetime import datetime as _dt
+
+                bis = _dt.fromisoformat(msg["datum"][:16] if "T" in msg["datum"] else msg["datum"][:10] + "T18:00").timestamp()
+            ctrl.urlaub.setzen(bool(msg.get("an")), bis)
+            await ctrl.raeume.tick()
+        elif aktion == "bericht_vorschau":
+            titel, text = ctrl.bericht.text()
+            connection.send_result(msg["id"], {"titel": titel, "text": text})
+            return
+        elif aktion == "bericht_senden":
+            ok = ctrl.bericht.senden()
+            titel, text = ctrl.bericht.text()
+            connection.send_result(msg["id"], {"ok": ok, "titel": titel, "text": text})
+            return
+        elif aktion == "update_pruefen":
+            await ctrl.update.abrufen(True)
+            connection.send_result(msg["id"], {"update": ctrl.update.neu})
+            return
+        elif aktion == "fehlerbericht":
+            from .diagnostics import sammeln
+            from .extras import bericht_anonym
+
+            d = bericht_anonym(sammeln(hass, entry))
+            d["beschreibung"] = msg.get("notiz", "")[:2000]
+            d["fuehler_check"] = ctrl.fuehler.anzeige()
+            d["waechter"] = ctrl.waechter.anzeige().get("meldungen")
+            connection.send_result(msg["id"], {"bericht": d})
+            return
+    except (vol.Invalid, ValueError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    if neu is not None:
+        stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+        hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "haushalt": neu}})
+    if aktion == "woche":
+        connection.send_result(msg["id"], {"woche": ctrl.woche()})
+        return
+    ctrl.publish()
+    connection.send_result(msg["id"], {"haushalt": h.anzeige(), "settings": _settings(entry)})
 
 
 @websocket_api.websocket_command(
@@ -1185,7 +1313,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

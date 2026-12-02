@@ -393,6 +393,8 @@ class Kleinminer:
         """Solo-Pool und Adresse in AxeOS eintragen (alte flache Felder oder neue Pool-Liste) und neu starten."""
         if not m.get("ip"):
             return "keine IP-Adresse"
+        if getattr(self.c, "waechter", None):
+            self.c.waechter.pool_wurde_gesetzt(m["id"])
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
         try:
@@ -555,6 +557,9 @@ class Kleinminer:
         if pv is None:
             self.quelle = "kein PV-Sensor"
             return None
+        if getattr(c, "ex2", None) and c.ex2.neg:
+            self.quelle = "negativer Strompreis"
+            pv += c.ex2.neg_bonus()
         eigene = sum(self.ist(m) for m in sonne)
         if int(_f(c.cfg("km_rang"), 0)) == 1:
             self.quelle = "vor dem großen Miner"

@@ -56,7 +56,7 @@ class StatusSensor(SensorEntity):
     _attr_name = "Energiezentrale Status"
     _attr_unique_id = "s21_heizung_status"
     # große, sich ständig ändernde Daten nicht in die Datenbank schreiben
-    _unrecorded_attributes = frozenset({"pv_prognose", "pv_check", "em", "netzladen", "labor", "fahrplan", "pool", "haus", "rentabel", "miner", "rangfolge", "jahresbericht"})
+    _unrecorded_attributes = frozenset({"ex2", "fuehler", "update", "urlaub", "haushalt_kurz", "waechter", "kamin_assist", "pv_platz", "rent_kurz", "pv_prognose", "pv_check", "em", "netzladen", "labor", "fahrplan", "pool", "haus", "rentabel", "miner", "rangfolge", "jahresbericht"})
     _attr_icon = "mdi:information-outline"
 
     def __init__(self) -> None:

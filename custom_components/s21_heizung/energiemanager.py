@@ -223,6 +223,8 @@ class Energiemanager:
         pv = c.f("pv")  # + Einspeisung / − Bezug
         if pv is None:
             return {}
+        if getattr(c, "ex2", None):
+            pv += c.ex2.neg_bonus()  # negativer Strompreis: alles hochfahren
         liste = {e["id"]: e for e in cfg["liste"]}
         from homeassistant.util import dt as dt_util
 

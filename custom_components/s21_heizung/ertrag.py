@@ -91,6 +91,19 @@ class Netzwerk:
                 daten["reward"] = int(rs["totalReward"]) / 144 / 1e8
             except Exception:  # noqa: BLE001 – Gebühren sind optional
                 daten["reward"] = BLOCK_REWARD_FALLBACK
+            try:
+                da = await get("difficulty-adjustment")
+                daten["anpassung"] = {
+                    "aenderung_pct": float(da.get("difficultyChange") or 0),
+                    "fortschritt_pct": float(da.get("progressPercent") or 0),
+                    "rest_bloecke": int(da.get("remainingBlocks") or 0),
+                    "datum_ms": int(da.get("estimatedRetargetDate") or 0),
+                }
+                async with session.get(MEMPOOL.replace("/v1", "") + "/blocks/tip/height", timeout=20) as resp:
+                    resp.raise_for_status()
+                    daten["hoehe"] = int((await resp.text()).strip())
+            except Exception:  # noqa: BLE001 – Vorschau ist optional
+                pass
             if daten["eur"] > 0 and daten["diff"] > 0:
                 self.daten = daten
                 self._next = time.monotonic() + REFRESH_S
@@ -132,3 +145,44 @@ def rentabel(
         "hashprice_eur": round(hashprice, 4),
         "sats_kwh": round(btc_kwh * 1e8, 1),
     }
+
+
+HALVING_INTERVALL = 210_000
+
+
+def vorschau(r: dict[str, Any], netz: dict[str, Any] | None, jetzt_ms: float) -> dict[str, Any]:
+    """Wie verschieben sich Ertrag und Grenze bei der nächsten Difficulty-Anpassung und beim Halving?"""
+    netz = netz or {}
+    out: dict[str, Any] = {}
+    mining = float(r.get("mining_ct") or 0)
+    waerme = float(r.get("waerme_ct") or 0)
+    if not mining:
+        return out
+    a = netz.get("anpassung") or {}
+    if a and a.get("datum_ms"):
+        aend = float(a.get("aenderung_pct") or 0)
+        neu = mining / (1 + aend / 100) if aend > -99 else mining
+        out["anpassung"] = {
+            "aenderung_pct": round(aend, 2),
+            "tage": round(max(0.0, (a["datum_ms"] - jetzt_ms) / 86_400_000), 1),
+            "rest_bloecke": a.get("rest_bloecke"),
+            "mining_ct": round(neu, 2),
+            "grenze_ct": round(neu + waerme, 2),
+        }
+    h = netz.get("hoehe")
+    if isinstance(h, int) and h > 0:
+        epoche = h // HALVING_INTERVALL
+        naechste = (epoche + 1) * HALVING_INTERVALL
+        subsidy = 50 / 2**epoche
+        reward = float(netz.get("reward") or subsidy)
+        faktor = max(0.0, reward - subsidy / 2) / reward if reward > 0 else 0.5
+        neu = mining * faktor
+        out["halving"] = {
+            "block": naechste,
+            "bloecke": naechste - h,
+            "tage": round((naechste - h) * 10 / 1440, 0),
+            "subsidy_btc": subsidy / 2,
+            "mining_ct": round(neu, 2),
+            "grenze_ct": round(neu + waerme, 2),
+        }
+    return out

@@ -74,7 +74,9 @@ def raeume_pruefen(value: Any) -> dict[str, Any]:
             "name": str(v.get("name") or f"Raum {len(liste) + 1}")[:40],
             "thermostate": thermo,
             "sensor": str(v.get("sensor") or "")[:120],
-            "fenster": str(v.get("fenster") or "")[:120],
+            "fenster": str(v.get("fenster") or "")[:300],
+            "feuchte": str(v.get("feuchte") or "")[:120],
+            "co2": str(v.get("co2") or "")[:120],
             "eco": _temp(v.get("eco"), 18),
             "modus": v.get("modus") if v.get("modus") in MODI else "auto",
             "manuell": _temp(v.get("manuell"), 21),
@@ -168,6 +170,13 @@ class Raeume:
         self.hk_punkte: list[list[float]] = []
         self.z: dict[str, dict[str, Any]] = {}
         self.spar = False
+        self.voll = False
+        self._fenster_ids: list[str] = []
+        self._fenster_unsub: Any = None
+        self._klima_seit: dict[str, float] = {}
+        self._klima_push: dict[str, float] = {}
+        self.abwesend = False
+        self.abwesend_bis: float | None = None
         self._last = -1e9
         self._hk_t = 0.0
         self.hinweise: list[str] = []
@@ -179,9 +188,12 @@ class Raeume:
         self.lern = {k: dict(v) for k, v in (d.get("lern") or {}).items() if isinstance(v, dict)}
         self.hk_punkte = [list(p) for p in (d.get("hk") or []) if isinstance(p, (list, tuple)) and len(p) == 2][-240:]
         self.spar = bool(d.get("spar"))
+        self.voll = bool(d.get("voll"))
+        self.abwesend = bool(d.get("abwesend"))
+        self.abwesend_bis = d.get("abwesend_bis") if isinstance(d.get("abwesend_bis"), (int, float)) else None
 
     def daten(self) -> dict[str, Any]:
-        return {"boost": self.boost, "lern": self.lern, "hk": self.hk_punkte[-240:], "spar": self.spar}
+        return {"boost": self.boost, "lern": self.lern, "hk": self.hk_punkte[-240:], "spar": self.spar, "voll": self.voll, "abwesend": self.abwesend, "abwesend_bis": self.abwesend_bis}
 
     def cfg(self) -> dict[str, Any]:
         try:
@@ -218,9 +230,57 @@ class Raeume:
         v = self._num(r.get("sensor", ""))
         return v if v is not None else self.thermo_ist(r)
 
+    @staticmethod
+    def fenster_ids(r: dict[str, Any]) -> list[str]:
+        return [x.strip() for x in re.split(r"[,\s]+", str(r.get("fenster") or "")) if x.strip()][:6]
+
     def fenster_offen(self, r: dict[str, Any]) -> bool:
-        st = self._st(r.get("fenster", ""))
-        return bool(st) and st.state in ("on", "open", "true")
+        """Ein Fenster/Tür des Raums offen (mit Verzögerung beim Öffnen, damit kurzes Öffnen nichts auslöst)."""
+        offen = False
+        for eid in self.fenster_ids(r):
+            st = self._st(eid)
+            if st and st.state in ("on", "open", "true"):
+                verz = _f(self.c.cfg("r_fenster_verz_s"), 30)
+                try:
+                    seit = (time.time() - st.last_changed.timestamp()) if getattr(st, "last_changed", None) else 1e9
+                except Exception:  # noqa: BLE001
+                    seit = 1e9
+                if seit >= verz:
+                    offen = True
+        return offen
+
+    # ------------------------------------------------------------ Fensterkontakte live verfolgen
+    def fenster_beobachten(self) -> None:
+        """Bei Änderung eines Fensterkontakts sofort regeln (nach der Verzögerung) statt im Minutentakt."""
+        ids = sorted({e for r in self.cfg()["liste"] for e in self.fenster_ids(r)})
+        if ids == self._fenster_ids:
+            return
+        if self._fenster_unsub:
+            self._fenster_unsub()
+            self._fenster_unsub = None
+        self._fenster_ids = ids
+        if not ids:
+            return
+        try:
+            from homeassistant.helpers.event import async_track_state_change_event
+        except ImportError:
+            return
+
+        async def _spaeter(offen: bool) -> None:
+            import asyncio
+
+            if offen:
+                await asyncio.sleep(_f(self.c.cfg("r_fenster_verz_s"), 30) + 1)
+            self.sofort()
+            await self.tick()
+            self.c.publish()
+
+        def _event(ev: Any) -> None:
+            neu = ev.data.get("new_state")
+            offen = bool(neu) and neu.state in ("on", "open", "true")
+            self.c.hass.async_create_task(_spaeter(offen))
+
+        self._fenster_unsub = async_track_state_change_event(self.c.hass, ids, _event)
 
     def heizt(self, r: dict[str, Any]) -> bool | None:
         """Laut Thermostat: hvac_action heating oder Ventilöffnung > 0."""
@@ -260,20 +320,122 @@ class Raeume:
             self.spar = False
         return self.spar
 
+    def puffer_voll(self) -> bool:
+        """Puffer voll (in %): alle Räume auf eine höhere Temperatur, bis er wieder unter die Grenze fällt."""
+        cfg = self.c.cfg
+        if not cfg("r_voll_aktiv"):
+            self.voll = False
+            return False
+        pct = self.c.puffer_pct()
+        if pct is None:
+            return self.voll
+        grenze = _f(cfg("r_voll_pct"), 90)
+        hyst = _f(cfg("r_voll_hyst"), 10)
+        if pct >= grenze:
+            self.voll = True
+        elif pct < grenze - hyst:
+            self.voll = False
+        return self.voll
+
+    def abwesend_aktiv(self) -> bool:
+        if self.abwesend and self.abwesend_bis and time.time() >= self.abwesend_bis:
+            self.abwesend, self.abwesend_bis = False, None
+            self.c.save()
+        return self.abwesend
+
+    def abwesend_setzen(self, an: bool, bis: float | None = None) -> None:
+        self.abwesend = bool(an)
+        self.abwesend_bis = bis if an and bis else None
+        if an:
+            self.boost.clear()
+        self.sofort()
+        self.c.save()
+
+    # ------------------------------------------------------------ Raumklima
+    def _aussen_feuchte(self) -> tuple[float | None, float | None]:
+        w = getattr(self.c, "wetter", None)
+        cur = ((w and w.daten) or {}).get("current") or {}
+        t = cur.get("temperature_2m")
+        rh = cur.get("relative_humidity_2m")
+        if t is None:
+            t = self.c.aussen()
+        return (float(t) if t is not None else None, float(rh) if rh is not None else None)
+
+    def klima(self, r: dict[str, Any]) -> dict[str, Any] | None:
+        """Feuchte, Taupunkt, Schimmelgefahr an der kältesten Wand und ob Lüften gerade hilft."""
+        from .haushalt import abs_feuchte, taupunkt, wand_rh
+
+        rh = self._num(r.get("feuchte", ""))
+        co2 = self._num(r.get("co2", ""))
+        if rh is None and co2 is None:
+            return None
+        t = self.ist(r)
+        ta, rha = self._aussen_feuchte()
+        out: dict[str, Any] = {"rh": rh, "co2": co2}
+        if rh is not None and t is not None:
+            out["taupunkt"] = round(taupunkt(t, rh), 1)
+            out["abs"] = round(abs_feuchte(t, rh), 1)
+            if ta is not None:
+                w = wand_rh(t, rh, ta, _f(self.c.cfg("klima_frsi"), 0.7))
+                out["wand_rh"] = round(w, 0)
+                out["schimmel"] = "hoch" if w >= 80 else ("mittel" if w >= 70 else "gering")
+            if ta is not None and rha is not None:
+                out["lueften_hilft"] = abs_feuchte(ta, rha) < out["abs"] - 1.0
+        grenze_rh = _f(self.c.cfg("klima_rh_max"), 65)
+        grenze_co2 = _f(self.c.cfg("klima_co2_max"), 1200)
+        gruende = []
+        if co2 is not None and co2 >= grenze_co2:
+            gruende.append("co2")
+        if rh is not None and (rh >= grenze_rh or out.get("schimmel") == "hoch"):
+            gruende.append("feuchte")
+        out["lueften"] = bool(gruende) and (out.get("lueften_hilft", True) or "co2" in gruende)
+        out["gruende"] = gruende
+        return out
+
+    def klima_tick(self) -> None:
+        if not _f(self.c.cfg("klima_push"), 1):
+            return
+        jetzt = time.monotonic()
+        for r in self.cfg()["liste"]:
+            k = self.klima(r)
+            if not k:
+                continue
+            key = r["id"]
+            if k.get("lueften") and not self.fenster_offen(r):
+                seit = self._klima_seit.setdefault(key, jetzt)
+                if jetzt - seit >= 900 and jetzt - self._klima_push.get(key, -1e9) >= 3 * 3600:
+                    self._klima_push[key] = jetzt
+                    teile = []
+                    if "co2" in k["gruende"]:
+                        teile.append(f"CO₂ {k['co2']:.0f} ppm")
+                    if "feuchte" in k["gruende"]:
+                        teile.append(f"Luftfeuchte {k['rh']:.0f} %" + (f", an der kalten Wand ca. {k['wand_rh']:.0f} % – Schimmelgefahr" if k.get("schimmel") == "hoch" else ""))
+                    n = getattr(self.c, "notifier", None)
+                    if n:
+                        n._send("klima", f"🪟 {r['name']} lüften", " · ".join(teile) + ". 5–10 Minuten Stoßlüften" + (" – draußen ist die Luft trockener." if k.get("lueften_hilft") else "."), [], force=True)
+            else:
+                self._klima_seit.pop(key, None)
+
     # ------------------------------------------------------------ Regeln
     def soll(self, r: dict[str, Any], jetzt: datetime, now_s: float) -> tuple[float | None, str]:
         """Solltemperatur und Grund. None = Thermostat aus."""
         cfg = self.c.cfg
-        frost = _f(cfg("r_frost_temp"), 7)
+        if r["modus"] == "aus":
+            return None, "aus"
+        if self.fenster_offen(r):
+            ft = _f(cfg("r_fenster_temp"), 10)
+            return ft, f"Fenster offen ({ft:.1f} °C)".replace(".0 °C", " °C").replace(".5 °C", ",5 °C")
         b = self.boost.get(r["id"])
         if b and b.get("bis", 0) > time.time():
             return float(b.get("temp") or 24), f"Boost bis {datetime.fromtimestamp(b['bis']).strftime('%H:%M')}"
         if b:
             self.boost.pop(r["id"], None)
-        if self.fenster_offen(r):
-            return frost, "Fenster offen"
         if r["modus"] == "aus":
             return None, "aus"
+        if self.abwesend_aktiv():
+            at = _f(cfg("r_abwesend_temp"), 16)
+            bis = f" bis {datetime.fromtimestamp(self.abwesend_bis).strftime('%d.%m. %H:%M')}" if self.abwesend_bis else ""
+            return at, f"Abwesend ({at:.1f} °C){bis}".replace(".0 °C", " °C").replace(".5 °C", ",5 °C")
         if r["modus"] == "manuell":
             soll, grund = r["manuell"], "manuell"
         else:
@@ -291,6 +453,11 @@ class Raeume:
             st = _f(cfg("r_spar_temp"), 18)
             if soll > st:
                 soll, grund = st, f"Puffer zu kalt – Sparbetrieb ({st:.0f} °C)".replace(".", ",")
+        elif self.voll:
+            vt = _f(cfg("r_voll_temp"), 22)
+            tag = not _f(cfg("r_voll_nur_tag"), 1) or 6 <= jetzt.hour < 22
+            if tag and soll < vt:
+                soll, grund = vt, f"Puffer voll – Wärme nutzen ({vt:.1f} °C)".replace(".0 °C", " °C").replace(".5 °C", ",5 °C")
         return soll, grund
 
     async def _setzen(self, eid: str, ziel: float | None, z: dict[str, Any]) -> None:
@@ -315,6 +482,10 @@ class Raeume:
     async def tick(self) -> None:
         if not self.c.cfg("raeume_aktiv"):
             return
+        try:
+            self.fenster_beobachten()
+        except Exception:  # noqa: BLE001
+            pass
         liste = self.cfg()["liste"]
         if not liste:
             return
@@ -326,6 +497,7 @@ class Raeume:
 
         jetzt = dt_util.now()
         self.puffer_spar()
+        self.puffer_voll()
         korrektur = bool(_f(self.c.cfg("r_korrektur"), 1))
         for r in liste:
             z = self.z.setdefault(r["id"], {})
@@ -333,7 +505,10 @@ class Raeume:
             z["soll"], z["grund"] = soll, grund
             ist = self.ist(r)
             th = self.thermo_ist(r)
-            ziel = None if soll is None else ziel_mit_korrektur(soll, self._num(r.get("sensor", "")), th, korrektur and bool(r.get("sensor")))
+            if soll is None or grund.startswith("Fenster offen"):
+                ziel = soll  # Fenster: genau die Fenster-Temperatur, ohne Raumsensor-Korrektur
+            else:
+                ziel = ziel_mit_korrektur(soll, self._num(r.get("sensor", "")), th, korrektur and bool(r.get("sensor")))
             z["ziel"] = ziel
             for eid in r["thermostate"]:
                 try:
@@ -434,7 +609,7 @@ class Raeume:
     def anzeige(self) -> dict[str, Any]:
         liste = self.cfg()["liste"]
         if not liste:
-            return {"anzahl": 0, "aktiv": bool(self.c.cfg("raeume_aktiv"))}
+            return {"anzahl": 0, "aktiv": bool(self.c.cfg("raeume_aktiv")), "abwesend": self.abwesend_aktiv()}
         out = []
         for r in liste:
             z = self.z.get(r["id"]) or {}
@@ -445,7 +620,8 @@ class Raeume:
                 "id": r["id"], "name": r["name"], "modus": r["modus"], "ist": self.ist(r), "soll": z.get("soll"), "ziel": z.get("ziel"),
                 "grund": z.get("grund", ""), "fenster": self.fenster_offen(r), "heizt": self.heizt(r),
                 "boost_bis": b.get("bis") if b and b.get("bis", 0) > time.time() else None,
-                "rate": le.get("rate"), "lern_n": le.get("n", 0), "feuchte": None,
+                "manuell": r["manuell"], "eco": r["eco"], "plan": r["plan"],
+                "rate": le.get("rate"), "lern_n": le.get("n", 0), "klima": self.klima(r),
                 "offline": bool(th) and all(s is None or s.state == "unavailable" for s in th),
                 "batterie": min([s.attributes.get("battery") or s.attributes.get("battery_level") for s in th if s and isinstance(s.attributes.get("battery") or s.attributes.get("battery_level"), (int, float))] or [None]) if th else None,
             })
@@ -454,6 +630,10 @@ class Raeume:
             "anzahl": len(liste),
             "aktiv": bool(self.c.cfg("raeume_aktiv")),
             "spar": self.spar,
+            "voll": self.voll,
+            "puffer_pct": self.c.puffer_pct(),
+            "abwesend": self.abwesend_aktiv(),
+            "abwesend_bis": self.abwesend_bis,
             "liste": out,
             "hinweise": self.hinweise,
             "heizkurve": {**k, "punkte": self.hk_punkte[-120:], "puffer_soll": self.puffer_soll()} if k else {"punkte": self.hk_punkte[-120:], "n": len(self.hk_punkte)},

@@ -652,13 +652,13 @@ export function installSolar(cls, h) {
       return;
     }
     const zeilen = keys.map((t) => ({ t, ...this._solarSumme({ [t]: e.daten[t] }) }));
-    const max = Math.max(0.1, ...zeilen.map((z) => Math.max(z.pv, z.verb)));
+    const max = Math.max(0.1, ...zeilen.map((z) => Math.max(z.pv || 0, z.verb || 0, z.einsp || 0, z.bezug || 0)));
     const lbl = (t) => {
       const d = new Date(t);
       return monate ? d.toLocaleDateString(loc(), { month: "short" }) : tab === "7" ? d.toLocaleDateString(loc(), { weekday: "short", day: "numeric" }) : `${d.getDate()}.`;
     };
     const bars = zeilen
-      .map((z) => `<div class="d" title="${lbl(z.t)}: PV ${kwh(z.pv)} · Verbrauch ${kwh(z.verb)} · Einspeisung ${kwh(z.einsp)} · Bezug ${kwh(z.bezug)}">${[[z.pv, FARBEN.pv], [z.verb, FARBEN.verb], [z.einsp, FARBEN.einsp], [z.bezug, FARBEN.bezug]].map(([v, c]) => `<i style="height:${(v / max) * 100}%;background:${c}"></i>`).join("")}</div>`)
+      .map((z) => `<div class="d" title="${lbl(z.t)}: PV ${kwh(z.pv)} · Verbrauch ${kwh(z.verb)} · Einspeisung ${kwh(z.einsp)} · Bezug ${kwh(z.bezug)}">${[[z.pv, FARBEN.pv], [z.verb, FARBEN.verb], [z.einsp, FARBEN.einsp], [z.bezug, FARBEN.bezug]].map(([v, c]) => `<i style="height:${Math.max(0, Math.min(100, ((v || 0) / max) * 100))}%;background:${c}"></i>`).join("")}</div>`)
       .join("");
     const ges = this._solarSumme(Object.fromEntries(keys.map((t) => [t, e.daten[t]])));
     const s = this._settings || {};
