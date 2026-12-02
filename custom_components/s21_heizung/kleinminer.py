@@ -25,6 +25,8 @@ _LOGGER = logging.getLogger(__name__)
 
 MAX_KM = 30
 MODI = ("frei", "aus", "sonne", "immer")
+PROFILE = ("standard", "eco", "turbo", "getunt")
+TUNE_BOOT_S = 150  # nach Neustart warten, bis die Hashrate stabil ist
 TAKT_S = 30
 ABRUF_S = 30
 DIFF_S = 6 * 3600
@@ -126,6 +128,61 @@ def stufen_zuteilen(budget: float, kandidaten: list[tuple[str, float, str, float
     return out
 
 
+def _naechste(opts: list[float], ziel: float, unten: bool = True) -> float | None:
+    """Nächste erlaubte Option unter (unten=True) bzw. über dem Ziel."""
+    if not opts:
+        return None
+    if unten:
+        k = [o for o in opts if o <= ziel + 0.5]
+        return max(k) if k else min(opts)
+    k = [o for o in opts if o >= ziel - 0.5]
+    return min(k) if k else max(opts)
+
+
+def profil_werte(asic: dict[str, Any], profil: str, getunt: dict[str, Any] | None = None) -> tuple[float, float | None] | None:
+    """(Takt MHz, Kernspannung mV oder None) für ein Profil – nur aus den Optionen, die der Miner selbst anbietet."""
+    df = asic.get("f_default")
+    fopts = asic.get("opts") or []
+    vopts = asic.get("v_opts") or []
+    dv = asic.get("v_default")
+    if not df and fopts:
+        df = fopts[len(fopts) // 2]
+    if not df:
+        return None
+    if profil == "getunt":
+        if getunt and getunt.get("f"):
+            return float(getunt["f"]), getunt.get("v")
+        profil = "standard"
+    if profil == "standard":
+        return df, dv
+    if profil == "eco":
+        f = _naechste(fopts, df * 0.8, True) if fopts else round(df * 0.8)
+        v = _naechste(vopts, dv - 50, True) if (vopts and dv) else dv
+        return f, v
+    if profil == "turbo":
+        f = _naechste(fopts, df * 1.15, True) if fopts else round(df * 1.15)
+        f = max(f, df)
+        v = _naechste(vopts, dv + 40, False) if (vopts and dv) else dv
+        return f, v
+    return df, dv
+
+
+def tune_kandidaten(asic: dict[str, Any]) -> tuple[list[float], list[float | None]]:
+    """Takt-Stufen (aufsteigend) und Spannungs-Stufen für den Auto-Tune."""
+    df = asic.get("f_default") or (asic.get("opts") or [None])[len(asic.get("opts") or [0]) // 2]
+    if not df:
+        return [], [None]
+    fopts = [o for o in (asic.get("opts") or []) if df * 0.7 <= o <= df * 1.25]
+    if not fopts:
+        fopts = sorted({round(df * x) for x in (0.8, 0.9, 1.0, 1.1, 1.2)})
+    if len(fopts) > 7:
+        schritt = (len(fopts) - 1) / 6
+        fopts = sorted({fopts[round(i * schritt)] for i in range(7)})
+    dv = asic.get("v_default")
+    vopts = [v for v in (asic.get("v_opts") or []) if dv and dv - 100 <= v <= dv + 60]
+    return sorted(fopts), (sorted(vopts) if vopts else [dv])
+
+
 def pool_zerlegen(url: str) -> tuple[str, int] | None:
     """„stratum+tcp://solo.ckpool.org:3333“ → („solo.ckpool.org“, 3333)."""
     m = re.match(r"^\s*(?:stratum\+(?:tcp|ssl)://)?([A-Za-z0-9.\-]+):(\d{2,5})\s*$", str(url or ""))
@@ -165,6 +222,9 @@ class Kleinminer:
         self.stats: dict[str, dict[str, dict[str, float]]] = {}
         self.block_zahl: dict[str, int] = {}
         self._stat_t = 0.0
+        self.profil: dict[str, str] = {}
+        self.getunt: dict[str, dict[str, Any]] = {}
+        self.tune: dict[str, dict[str, Any]] = {}
 
     # ------------------------------------------------------------ Speicher
     def laden(self, daten: dict[str, Any] | None) -> None:
@@ -176,9 +236,14 @@ class Kleinminer:
         self.f_voll = {str(k): float(v) for k, v in (d.get("f_voll") or {}).items() if isinstance(v, (int, float))}
         self.stats = {str(k): dict(v) for k, v in (d.get("stats") or {}).items() if isinstance(v, dict)}
         self.block_zahl = {str(k): int(v) for k, v in (d.get("block_zahl") or {}).items() if isinstance(v, (int, float))}
+        self.profil = {str(k): str(v) for k, v in (d.get("profil") or {}).items() if v in PROFILE}
+        self.getunt = {str(k): dict(v) for k, v in (d.get("getunt") or {}).items() if isinstance(v, dict)}
+        # ein abgebrochener Tune (Neustart von HA) wird nicht fortgesetzt
+        self.tune = {str(k): {**v, "status": "abgebrochen", "grund": "Home Assistant neu gestartet"} if v.get("status") == "laeuft" else dict(v) for k, v in (d.get("tune") or {}).items() if isinstance(v, dict)}
 
     def daten(self) -> dict[str, Any]:
-        return {"best": self.best, "bloecke": self.bloecke[-10:], "difficulty": self.difficulty, "f_voll": self.f_voll, "stats": self.stats, "block_zahl": self.block_zahl}
+        return {"best": self.best, "bloecke": self.bloecke[-10:], "difficulty": self.difficulty, "f_voll": self.f_voll, "stats": self.stats, "block_zahl": self.block_zahl,
+                "profil": self.profil, "getunt": self.getunt, "tune": {k: {**v, "verlauf": v.get("verlauf", [])[-40:]} for k, v in self.tune.items()}}
 
     def cfg(self) -> dict[str, Any]:
         try:
@@ -308,6 +373,8 @@ class Kleinminer:
             "pause_ok": "miningPaused" in d,
             "paused": bool(d.get("miningPaused")),
             "freq": freq,
+            "volt": _f(d.get("coreVoltage"), 0) or None,
+            "volt_ist": _f(d.get("coreVoltageActual"), 0) or None,
             "netz_diff": _f(d.get("networkDifficulty"), 0) or None,
             "version": str(d.get("version") or "")[:20],
             "fehler": None,
@@ -345,7 +412,12 @@ class Kleinminer:
         except Exception:  # noqa: BLE001 – ältere Firmware ohne /asic
             d = {}
         opts = [float(x) for x in (d.get("frequencyOptions") or []) if isinstance(x, (int, float)) and x > 0]
-        self.asic[m["id"]] = {"f_min": min(opts) if opts else None, "f_default": _f(d.get("defaultFrequency"), 0) or None, "opts": sorted(opts)}
+        vopts = [float(x) for x in (d.get("voltageOptions") or []) if isinstance(x, (int, float)) and x > 0]
+        self.asic[m["id"]] = {
+            "f_min": min(opts) if opts else None, "f_default": _f(d.get("defaultFrequency"), 0) or None, "opts": sorted(opts),
+            "v_opts": sorted(vopts), "v_default": _f(d.get("defaultVoltage"), 0) or None,
+            "kerne": int(_f(d.get("smallCoreCount"), 0)) * max(1, int(_f(d.get("asicCount"), 1))) or None,
+        }
 
     async def _api(self, m: dict[str, Any], methode: str, pfad: str, json: Any = None) -> bool:
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -388,6 +460,188 @@ class Kleinminer:
             z = self.z.setdefault(m["id"], {})
             z["takt_at"] = time.monotonic()
         return ok
+
+    # ------------------------------------------------------------ Profile (Eco / Standard / Turbo / Getunt)
+    async def _takt_spannung(self, m: dict[str, Any], f: float, v: float | None) -> bool:
+        daten: dict[str, Any] = {"frequency": int(round(f))}
+        if v:
+            daten["coreVoltage"] = int(round(v))
+        ok = await self._api(m, "PATCH", "/api/system", daten)
+        if ok:
+            await self._api(m, "POST", "/api/system/restart")
+            a = self.api.setdefault(m["id"], {})
+            a["freq"] = f
+            if v:
+                a["volt"] = v
+            self.z.setdefault(m["id"], {})["takt_at"] = time.monotonic()
+        return ok
+
+    async def profil_setzen(self, kid: str, profil: str) -> str | None:
+        """Profil anwenden. Gibt einen Fehlertext zurück oder None."""
+        m = next((x for x in self.cfg()["liste"] if x["id"] == kid), None)
+        if not m or not m.get("ip"):
+            return "Profile gehen nur mit IP-Adresse (AxeOS)."
+        if profil not in PROFILE:
+            return "Unbekanntes Profil"
+        if (self.tune.get(kid) or {}).get("status") == "laeuft":
+            return "Auto-Tune läuft – erst abbrechen."
+        if profil == "getunt" and not self.getunt.get(kid):
+            return "Noch kein Auto-Tune-Ergebnis."
+        asic = self.asic.get(kid) or {}
+        if not asic:
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+            await self._asic_holen(async_get_clientsession(self.c.hass), m)
+            asic = self.asic.get(kid) or {}
+        werte = profil_werte(asic, profil, self.getunt.get(kid))
+        if not werte:
+            return "Der Miner meldet keine Takt-Optionen (AxeOS zu alt?)."
+        f, v = werte
+        if not await self._takt_spannung(m, f, v):
+            return "Miner nicht erreichbar"
+        self.profil[kid] = profil
+        self.f_voll[kid] = f  # „voll“ = Takt des gewählten Profils (Drosselung geht davon aus)
+        self.c.save()
+        return None
+
+    # ------------------------------------------------------------ Auto-Tune
+    def tune_starten(self, kid: str, ziel: str) -> str | None:
+        m = next((x for x in self.cfg()["liste"] if x["id"] == kid), None)
+        if not m or not m.get("ip"):
+            return "Auto-Tune geht nur mit IP-Adresse (AxeOS)."
+        if any(t.get("status") == "laeuft" for t in self.tune.values()):
+            return "Es läuft schon ein Auto-Tune – immer nur ein Miner gleichzeitig."
+        asic = self.asic.get(kid) or {}
+        freqs, volts = tune_kandidaten(asic)
+        if not freqs:
+            return "Der Miner meldet keine Takt-Optionen – Auto-Tune nicht möglich (AxeOS aktualisieren)."
+        self.tune[kid] = {
+            "status": "laeuft", "ziel": "hashrate" if ziel == "hashrate" else "effizienz", "start": time.time(),
+            "freqs": freqs, "volts": volts, "fi": 0, "vi": 0, "phase": "setzen", "t": 0.0,
+            "proben": [], "ergebnisse": [], "verlauf": [], "grund": "", "profil_vorher": self.profil.get(kid, "standard"),
+            "schritte_max": len(freqs) * max(1, min(3, len(volts))),
+        }
+        self.c.save()
+        return None
+
+    async def tune_abbrechen(self, kid: str, grund: str = "abgebrochen") -> None:
+        t = self.tune.get(kid)
+        if not t or t.get("status") != "laeuft":
+            return
+        t["status"], t["grund"] = "abgebrochen", grund
+        await self.profil_setzen(kid, t.get("profil_vorher") if t.get("profil_vorher") in ("standard", "eco", "getunt") else "standard")
+        self.c.save()
+
+    def _tune_bewerten(self, t: dict[str, Any], kid: str, f: float) -> dict[str, Any]:
+        pr = t["proben"]
+        n = len(pr)
+        gh = sum(p["gh"] for p in pr) / n
+        w = sum(p["w"] for p in pr) / n if all(p["w"] for p in pr) else None
+        temp = max(p["temp"] or 0 for p in pr)
+        vr = max(p["vr"] or 0 for p in pr)
+        sh = max(1, pr[-1]["shares"] - pr[0]["shares"] + pr[-1]["rej"] - pr[0]["rej"])
+        rej = (pr[-1]["rej"] - pr[0]["rej"]) / sh * 100
+        kerne = (self.asic.get(kid) or {}).get("kerne")
+        if kerne:
+            soll = f * kerne / 1000
+        else:
+            basis = next((e for e in t["ergebnisse"] if e.get("stabil")), None)
+            soll = basis["gh"] / basis["f"] * f if basis else gh
+        quote = gh / soll * 100 if soll else 100
+        stabil = quote >= _f(self.c.cfg("km_tune_min_pct"), 94) and rej <= 3.0
+        return {"gh": round(gh, 1), "w": round(w, 2) if w else None, "jth": round(w / (gh / 1000), 2) if w and gh else None,
+                "temp": round(temp, 1), "vr": round(vr, 1), "rej": round(rej, 2), "quote": round(quote, 1), "stabil": stabil}
+
+    async def _tune_tick(self, m: dict[str, Any]) -> None:
+        kid = m["id"]
+        t = self.tune.get(kid)
+        if not t or t.get("status") != "laeuft":
+            return
+        jetzt = time.monotonic()
+        freqs, volts = t["freqs"], t["volts"]
+        if t["fi"] >= len(freqs):
+            await self._tune_fertig(m, t)
+            return
+        f = freqs[t["fi"]]
+        v = volts[min(t["vi"], len(volts) - 1)]
+        a = self.api.get(kid) or {}
+        tmax = _f(self.c.cfg("km_tune_temp"), 65)
+        vrmax = _f(self.c.cfg("km_tune_vr"), 80)
+        if t["phase"] == "setzen":
+            if not await self._takt_spannung(m, f, v):
+                await self.tune_abbrechen(kid, "Miner nicht erreichbar")
+                return
+            t.update(phase="startet", t=jetzt, proben=[], grund=f"{f:.0f} MHz" + (f" / {v:.0f} mV" if v else ""))
+            return
+        if t["phase"] == "startet":
+            if jetzt - t["t"] >= TUNE_BOOT_S and a.get("ok"):
+                t.update(phase="misst", t=jetzt, proben=[])
+            elif jetzt - t["t"] >= TUNE_BOOT_S + 240:
+                await self._tune_schritt(m, t, f, v, {"stabil": False, "grund": "startet nicht mehr"})
+            return
+        # misst
+        if not a.get("ok"):
+            if jetzt - float(a.get("at") or 0) > 240:
+                await self._tune_schritt(m, t, f, v, {"stabil": False, "grund": "abgestürzt"})
+            return
+        if (a.get("temp") or 0) >= tmax or (a.get("vr_temp") or 0) >= vrmax:
+            await self._tune_schritt(m, t, f, v, {"stabil": False, "zu_heiss": True, "grund": f"zu heiß ({a.get('temp') or 0:.0f} °C / VR {a.get('vr_temp') or 0:.0f} °C)"})
+            return
+        if not t["proben"] or a.get("at") != t["proben"][-1].get("at"):
+            t["proben"].append({"at": a.get("at"), "gh": a.get("hash_gh") or 0.0, "w": a.get("power"), "temp": a.get("temp"), "vr": a.get("vr_temp"), "shares": a.get("shares") or 0, "rej": a.get("abgelehnt") or 0})
+        if jetzt - t["t"] >= _f(self.c.cfg("km_tune_min"), 10) * 60 and len(t["proben"]) >= 5:
+            await self._tune_schritt(m, t, f, v, self._tune_bewerten(t, kid, f))
+
+    async def _tune_schritt(self, m: dict[str, Any], t: dict[str, Any], f: float, v: float | None, erg: dict[str, Any]) -> None:
+        erg = {"f": f, "v": v, **erg}
+        t["ergebnisse"].append(erg)
+        t["verlauf"].append(erg)
+        if erg.get("zu_heiss"):
+            await self._tune_fertig(m, t)  # höherer Takt würde nur heißer
+            return
+        if erg.get("stabil"):
+            t["fi"] += 1  # nächster Takt, Spannung bleibt mindestens auf der stabilen Stufe
+        else:
+            t["vi"] += 1
+            if t["vi"] >= len(t["volts"]) or t["volts"] == [None]:
+                await self._tune_fertig(m, t)  # dieser Takt läuft mit keiner Spannung stabil
+                return
+        t["phase"] = "setzen"
+        self.c.save()
+
+    async def _tune_fertig(self, m: dict[str, Any], t: dict[str, Any]) -> None:
+        kid = m["id"]
+        ok = [e for e in t["ergebnisse"] if e.get("stabil") and e.get("gh")]
+        if not ok:
+            t["status"], t["grund"] = "abgebrochen", "keine stabile Einstellung gefunden"
+            await self.profil_setzen(kid, "standard")
+            self.c.save()
+            return
+        if t["ziel"] == "hashrate":
+            best = max(ok, key=lambda e: e["gh"])
+        else:
+            best = min(ok, key=lambda e: e["jth"] if e.get("jth") else 1e9)
+        self.getunt[kid] = {"f": best["f"], "v": best["v"], "gh": best["gh"], "w": best.get("w"), "jth": best.get("jth"), "ziel": t["ziel"], "datum": time.strftime("%Y-%m-%d")}
+        t["status"], t["best"], t["grund"] = "fertig", best, ""
+        await self.profil_setzen(kid, "getunt")
+        self.c.notifier._send(
+            "km_tune", f"🎯 Auto-Tune fertig: {m['name']}",
+            f"{best['f']:.0f} MHz" + (f" / {best['v']:.0f} mV" if best.get("v") else "") + f" → {best['gh']:.0f} GH/s" + (f", {best['w']:.1f} W, {best['jth']:.1f} J/TH" if best.get("jth") else "") + ". Profil „Getunt“ ist aktiv.",
+            [], force=True,
+        )
+        self.c.save()
+
+    def tune_anzeige(self, kid: str) -> dict[str, Any] | None:
+        t = self.tune.get(kid)
+        if not t:
+            return None
+        n = len(t.get("ergebnisse") or [])
+        rest_s = None
+        if t.get("status") == "laeuft":
+            pro = TUNE_BOOT_S + _f(self.c.cfg("km_tune_min"), 10) * 60
+            rest_s = max(0, (t.get("schritte_max", n + 1) - n)) * pro
+        return {"status": t.get("status"), "ziel": t.get("ziel"), "phase": t.get("phase"), "grund": t.get("grund"), "schritt": n + (1 if t.get("status") == "laeuft" else 0),
+                "schritte_max": t.get("schritte_max"), "ergebnisse": (t.get("ergebnisse") or [])[-20:], "best": t.get("best"), "rest_min": round(rest_s / 60) if rest_s is not None else None}
 
     async def pool_setzen(self, m: dict[str, Any], host: str, port: int, user: str, passwort: str = "x") -> str | None:
         """Solo-Pool und Adresse in AxeOS eintragen (alte flache Felder oder neue Pool-Liste) und neu starten."""
@@ -605,6 +859,13 @@ class Kleinminer:
             self._diff_at = jetzt
             self.c.hass.async_create_task(self.difficulty_holen())
         self.statistik_zaehlen(liste)
+        for m in liste:
+            if (self.tune.get(m["id"]) or {}).get("status") == "laeuft":
+                try:
+                    await self._tune_tick(m)
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("Auto-Tune %s fehlgeschlagen", m.get("name"), exc_info=True)
+                    await self.tune_abbrechen(m["id"], "interner Fehler")
         if jetzt - self._last < TAKT_S:
             return
         self._last = jetzt
@@ -635,6 +896,14 @@ class Kleinminer:
             if a.get("ok") and (temp >= max_temp or vr >= max_temp + 15) and self.steuerbar(m):
                 z["heiss_bis"] = jetzt + 600
             heiss = jetzt < float(z.get("heiss_bis") or 0)
+            if (self.tune.get(m["id"]) or {}).get("status") == "laeuft":
+                z["grund"] = "🎯 Auto-Tune läuft"
+                if an is False:
+                    await self._schalten(m, True)
+                continue
+            if self.profil.get(m["id"]) == "turbo" and a.get("ok") and (temp >= _f(cfg("km_tune_temp"), 65) or vr >= _f(cfg("km_tune_vr"), 80)):
+                if await self.profil_setzen(m["id"], "standard") is None:
+                    self.c.notifier._send("km_turbo", f"🚀 {m['name']}: Turbo zu heiß", f"{temp:.0f} °C / VR {vr:.0f} °C – zurück auf Standard.", [], force=True)
             if m["modus"] == "frei" or not self.steuerbar(m):
                 z["grund"] = "nicht gesteuert" if m["modus"] == "frei" else "nur Anzeige"
                 continue
@@ -702,6 +971,10 @@ class Kleinminer:
                 "schalter": bool(m.get("schalter")), "steuerbar": self.steuerbar(m), "grund": (self.z.get(m["id"]) or {}).get("grund", ""),
                 "stufe": self.stufe(m), "drosselbar": self.watt_drossel(m) is not None, "pool_ok": self.pool_passt(m),
                 "pool": a.get("pool"), "bloecke": self.block_zahl.get(m["id"], 0),
+                "profil": self.profil.get(m["id"], "standard"), "freq": a.get("freq"), "volt": a.get("volt"),
+                "vr_temp": a.get("vr_temp"), "profile_ok": bool(m.get("ip")) and bool((self.asic.get(m["id"]) or {}).get("f_default") or (self.asic.get(m["id"]) or {}).get("opts")),
+                "getunt": self.getunt.get(m["id"]), "tune": self.tune_anzeige(m["id"]),
+                "jth": round(w / (gh / 1000), 1) if w and gh else None,
             })
         chance = chance_tag(summe_gh, self.difficulty)
         return {

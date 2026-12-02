@@ -9,7 +9,12 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
-### Neu in 3.6
+### Neu in 3.7
+
+- **Profile für kleine Miner** (AxeOS mit IP): 🌱 Eco, ⚖️ Standard, 🚀 Turbo, 🎯 Getunt – je Miner oder für alle. Turbo fällt bei Hitze automatisch auf Standard zurück.
+- **🎯 Auto-Tune:** probiert Takt und Kernspannung in Stufen (nur Werte, die der Miner anbietet), Ziel wählbar: beste Effizienz oder höchste Hashrate. Grenzen für Chip- und Spannungsregler-Temperatur, Abbruch bei Absturz/Fehlern. Das Ergebnis wird als Profil „Getunt“ gespeichert.
+
+## Neu in 3.6
 
 - **Funktionen wählen** (⚙ Einstellungen › ✅ Funktionen): nicht angehakte Seiten verschwinden aus der Leiste und den Einstellungen.
 - **Negative Strompreise** ausnutzen: Miner, Heizstab, Speicher, Wallbox, kleine Miner fahren hoch – mit Push.

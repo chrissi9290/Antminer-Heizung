@@ -100,12 +100,24 @@ export const HAND_HTML = `
 export const KM_HTML = `
     <section class="card" data-k="km-card">
       <div class="card-head"><h3>🎰 Kleine Miner (Lotto / Solo)</h3>
-        <div class="chips km-alle"><span class="dim small">Alle:</span><button data-km-alle="sonne">☀️ Sonne</button><button data-km-alle="immer">🔁 Immer</button><button data-km-alle="aus">⏹ Aus</button><button class="ghost" data-k="km-pool">🎯 Solo-Pool</button><button class="ghost" data-k="km-stat-btn">📊 Statistik</button><button class="ghost" data-k="km-edit">✎ Bearbeiten</button></div>
+        <div class="chips km-alle"><span class="dim small">Alle:</span><button data-km-alle="sonne">☀️ Sonne</button><button data-km-alle="immer">🔁 Immer</button><button data-km-alle="aus">⏹ Aus</button><span class="km-sep"></span><span class="dim small">Profil:</span><button data-km-prof-alle="eco" title="Eco für alle">🌱</button><button data-km-prof-alle="standard" title="Standard für alle">⚖️</button><button data-km-prof-alle="turbo" title="Turbo für alle">🚀</button><button data-km-prof-alle="getunt" title="Getunt für alle (wo vorhanden)">🎯</button><span class="km-sep"></span><button class="ghost" data-k="km-pool">🎯 Solo-Pool</button><button class="ghost" data-k="km-stat-btn">📊 Statistik</button><button class="ghost" data-k="km-edit">✎ Bearbeiten</button></div>
       </div>
       <div class="km-kopf" data-k="km-kopf"></div>
       <div class="km-grid" data-k="km-grid"></div>
       <div class="km-stat" data-k="km-stat" hidden></div>
     </section>
+    <div class="modal" data-k="km-tmodal" hidden>
+      <div class="modal-box">
+        <h3>🎯 Auto-Tune: <span data-k="km-t-name"></span></h3>
+        <p class="dim">Der Tuner probiert Takt und Kernspannung in kleinen Schritten aus – nur Werte, die der Miner selbst anbietet. Jede Stufe läuft ca. 12 Minuten (Neustart + Messung). Ein Durchlauf dauert einige Stunden; der Miner startet dabei mehrmals neu.</p>
+        <div class="km-ziel">
+          <label><input type="radio" name="km-ziel" value="effizienz" checked> <b>Beste Effizienz</b> – möglichst wenig Watt je TH (leise, kühl, ideal für Sonnenstrom)</label>
+          <label><input type="radio" name="km-ziel" value="hashrate"> <b>Höchste Hashrate</b> – so schnell wie es innerhalb der Grenzen stabil läuft</label>
+        </div>
+        <p class="dim small">Sicherheit: Abbruch der Stufe ab Chip <span data-k="km-t-tmax">65</span> °C oder Spannungsregler <span data-k="km-t-vrmax">80</span> °C, bei Absturz oder zu vielen Fehlern. Am Ende wird die beste stabile Einstellung als Profil „🎯 Getunt“ gespeichert und aktiviert. Abbrechen jederzeit – dann geht der Miner zurück auf sein vorheriges Profil.</p>
+        <div class="ed-actions static"><button class="primary" data-k="km-t-go">Auto-Tune starten</button><button class="ghost" data-k="km-t-cancel">Abbrechen</button></div>
+      </div>
+    </div>
     <div class="modal" data-k="km-pmodal" hidden>
       <div class="modal-box">
         <div class="card-head"><h3>Solo-Pool für alle kleinen Miner</h3><button class="ghost small" data-k="km-p-close">✕</button></div>
@@ -198,6 +210,19 @@ export const HAND_CSS = `
 .km-t .w { display: flex; gap: 10px; flex-wrap: wrap; }
 .km-t .g { color: var(--secondary-text-color); font-size: 12px; min-height: 15px; }
 .km-modi { display: flex; gap: 4px; flex-wrap: wrap; }
+.km-sep { width: 1px; height: 18px; background: var(--divider-color, #ccc); margin: 0 4px; }
+.km-prof { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.km-prof button { padding: 3px 8px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 12px; cursor: pointer; }
+.km-prof button.on { background: #1e88e5; border-color: #1e88e5; color: #fff; font-weight: 600; }
+.km-prof button:disabled { opacity: .35; cursor: default; }
+.km-prof .tune { margin-left: auto; }
+.km-tz { font-size: 11.5px; color: var(--secondary-text-color); margin-top: 3px; line-height: 1.35; }
+.km-tz b { color: var(--primary-text-color); }
+.km-tl { margin-top: 4px; padding: 6px 8px; border-radius: 10px; background: rgba(30,136,229,.1); font-size: 12px; }
+.km-tl .bar { height: 5px; border-radius: 3px; background: rgba(127,127,127,.2); overflow: hidden; margin: 4px 0; } .km-tl .bar i { display: block; height: 100%; background: #1e88e5; }
+.km-tl table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 4px; } .km-tl td { padding: 1px 3px; border-bottom: 1px solid rgba(127,127,127,.15); }
+.km-tl button { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 11.5px; cursor: pointer; }
+.km-ziel { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; } .km-ziel label { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
 .km-modi button { padding: 3px 8px; font-size: 12px; }
 .km-modi button.on { background: var(--s21-orange, #f7931a); border-color: var(--s21-orange, #f7931a); color: #fff; font-weight: 600; }
 .km-such { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
@@ -525,6 +550,30 @@ export function installHand(cls, h) {
     }
   };
 
+  P._kmProfil = function (l) {
+    if (!l.api) return "";
+    const PR = [["eco", "🌱 Eco", "sparsam: weniger Takt und Spannung"], ["standard", "⚖️ Std", "Werkseinstellung"], ["turbo", "🚀 Turbo", "mehr Takt – fällt bei Hitze auf Standard zurück"], ["getunt", "🎯 Getunt", "Ergebnis des Auto-Tunes"]];
+    const t = l.tune;
+    const lauf = t && t.status === "laeuft";
+    const g = l.getunt;
+    const jth = Number.isFinite(l.jth) && l.jth ? ` · ${fmt(l.jth, 1)} J/TH` : "";
+    const ist = l.freq ? `${fmt(l.freq)} MHz${l.volt ? ` · ${fmt(l.volt)} mV` : ""}${jth}${Number.isFinite(l.vr_temp) && l.vr_temp ? ` · VR ${fmt(l.vr_temp)} °C` : ""}` : "";
+    let tz = "";
+    if (lauf) {
+      const pct = t.schritte_max ? Math.min(100, ((t.schritt - 1) / t.schritte_max) * 100) : 0;
+      const ph = { setzen: "stellt ein", startet: "startet neu", misst: "misst" }[t.phase] || "";
+      tz = `<div class="km-tl"><b>🎯 Auto-Tune (${t.ziel === "hashrate" ? "Hashrate" : "Effizienz"})</b> – Stufe ${fmt(t.schritt)}${t.schritte_max ? ` von max. ${fmt(t.schritte_max)}` : ""}${t.grund ? `: ${escapeHtml(t.grund)}` : ""} ${ph ? `– ${ph}` : ""}
+        <div class="bar"><i style="width:${pct}%"></i></div>${t.rest_min != null ? `noch höchstens ca. ${t.rest_min >= 60 ? `${fmt(t.rest_min / 60, 1)} h` : `${fmt(t.rest_min)} min`} · ` : ""}<button data-km-tune-stop="1">Abbrechen</button> <button data-km-tune-tab="${escapeHtml(l.id)}">Messwerte</button></div>`;
+    } else if (t && t.status === "abgebrochen") {
+      tz = `<div class="km-tz">🎯 Letzter Auto-Tune abgebrochen: ${escapeHtml(t.grund || "")}</div>`;
+    }
+    const tab = this._kmTuneTab === l.id && t && (t.ergebnisse || []).length
+      ? `<div class="km-tl"><table>${t.ergebnisse.map((e) => `<tr><td>${fmt(e.f)} MHz${e.v ? ` / ${fmt(e.v)} mV` : ""}</td><td>${e.gh ? `${fmt(e.gh)} GH/s` : ""}</td><td>${e.jth ? `${fmt(e.jth, 1)} J/TH` : ""}</td><td>${e.temp ? `${fmt(e.temp)} °C` : ""}</td><td>${e.stabil ? "✓" : `✗ ${escapeHtml(e.grund || (e.quote ? `${fmt(e.quote)} %` : ""))}`}</td></tr>`).join("")}</table></div>`
+      : "";
+    return `<div class="km-prof">${PR.map(([k, txt, tip]) => `<button data-km-prof="${k}" class="${l.profil === k ? "on" : ""}" title="${tip}" ${lauf || !l.profile_ok || (k === "getunt" && !g) ? "disabled" : ""}>${txt}</button>`).join("")}<button class="tune" data-km-tune="1" ${lauf || !l.profile_ok ? "disabled" : ""} title="Beste Einstellung automatisch suchen">🎯 Tune</button>${!lauf && t && (t.ergebnisse || []).length ? `<button data-km-tune-tab="${escapeHtml(l.id)}" title="Messwerte des letzten Tunes">📋</button>` : ""}</div>
+      ${ist ? `<div class="km-tz">${ist}${g && l.profil === "getunt" ? ` · getunt ${escapeHtml(g.datum || "")} (${g.ziel === "hashrate" ? "Hashrate" : "Effizienz"})` : ""}</div>` : ""}${!l.profile_ok && l.api_ok ? `<div class="km-tz">Profile/Tune: AxeOS meldet keine Takt-Optionen (Firmware aktualisieren).</div>` : ""}${tz}${tab}`;
+  };
+
   P._kmSetup = function () {
     const card = this.$("km-card");
     if (!card || card._ok) return;
@@ -533,6 +582,33 @@ export function installHand(cls, h) {
       const b = ev.target.closest("button");
       if (!b) return;
       if (b.dataset.kmAlle) return this._kmWs({ aktion: "alle", modus: b.dataset.kmAlle });
+      if (b.dataset.kmProfAlle) {
+        if (!confirm("Profil für alle kleinen Miner mit IP setzen? Sie starten dabei neu.")) return;
+        return this._kmWs({ aktion: "profil_alle", profil: b.dataset.kmProfAlle });
+      }
+      if (b.dataset.kmProf) return this._kmWs({ aktion: "profil", ziel: b.closest("[data-kmid]").dataset.kmid, profil: b.dataset.kmProf });
+      if (b.dataset.kmTune) {
+        const id = b.closest("[data-kmid]").dataset.kmid;
+        const m = ((((this._settings || {}).km || {}).liste) || []).find((x) => x.id === id) || {};
+        this._kmTuneId = id;
+        this.$("km-t-name").textContent = m.name || id;
+        const st = this._settings || {};
+        this.$("km-t-tmax").textContent = fmt(Number(st.km_tune_temp) || 65);
+        this.$("km-t-vrmax").textContent = fmt(Number(st.km_tune_vr) || 80);
+        const z = st.km_tune_ziel === "hashrate" ? "hashrate" : "effizienz";
+        this.shadowRoot.querySelectorAll('input[name="km-ziel"]').forEach((r) => (r.checked = r.value === z));
+        this.$("km-tmodal").hidden = false;
+        return;
+      }
+      if (b.dataset.kmTuneStop) {
+        if (!confirm("Auto-Tune abbrechen? Der Miner geht zurück auf sein vorheriges Profil.")) return;
+        return this._kmWs({ aktion: "tune_abbruch", ziel: b.closest("[data-kmid]").dataset.kmid });
+      }
+      if (b.dataset.kmTuneTab) {
+        this._kmTuneTab = this._kmTuneTab === b.dataset.kmTuneTab ? null : b.dataset.kmTuneTab;
+        this._kmSig = null;
+        return this._renderKm();
+      }
       if (b.dataset.kmModus) return this._kmWs({ aktion: "modus", ziel: b.closest("[data-kmid]").dataset.kmid, modus: b.dataset.kmModus });
       if (b.dataset.kmNeu) {
         if (confirm("Diesen Miner neu starten?")) this._kmWs({ aktion: "neustart", ziel: b.closest("[data-kmid]").dataset.kmid });
@@ -554,6 +630,12 @@ export function installHand(cls, h) {
       }
     });
     ["km-p-close", "km-p-cancel"].forEach((k) => this.$(k).addEventListener("click", () => (this.$("km-pmodal").hidden = true)));
+    this.$("km-t-cancel").addEventListener("click", () => (this.$("km-tmodal").hidden = true));
+    this.$("km-t-go").addEventListener("click", async () => {
+      const r = this.shadowRoot.querySelector('input[name="km-ziel"]:checked');
+      const ok = await this._kmWs({ aktion: "tune_start", ziel: this._kmTuneId, tune_ziel: r ? r.value : "effizienz" });
+      if (ok) this.$("km-tmodal").hidden = true;
+    });
     this.$("km-p-go").addEventListener("click", async () => {
       const n = ((((this._settings || {}).km || {}).liste) || []).filter((m) => m.ip).length;
       if (!n) return (this.$("km-p-msg").textContent = "Kein kleiner Miner mit IP-Adresse eingetragen.");
@@ -676,6 +758,7 @@ export function installHand(cls, h) {
           <div class="n"><span>${escapeHtml(m.name)}</span><small>${escapeHtml(l.modell || "")}</small></div>
           <div class="w">${werte.map((x) => `<span>${x}</span>`).join("")}</div>
           <div class="g">${escapeHtml(info)}${l.stufe === "drossel" ? " ⬇" : ""}</div>${warn ? `<div class="warn">${escapeHtml(warn)}</div>` : ""}
+          ${this._kmProfil(l)}
           <div class="km-modi">${m.schalter || l.steuerbar ? MOD.map(([k, t]) => `<button data-km-modus="${k}" class="${m.modus === k ? "on" : ""}" title="${k === "frei" ? "nicht steuern, nur anzeigen" : ""}">${t}</button>`).join("") : `<span class="dim small">nur Anzeige – kein Schalter${m.ip ? " (Pause braucht AxeOS ab 2.14)" : ""}</span>`}${m.ip ? `<button data-km-neu="1" title="neu starten">↻</button>` : ""}</div>
         </div>`;
       })

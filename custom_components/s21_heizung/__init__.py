@@ -735,7 +735,9 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/kleinminer",
-        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste", "suchen", "pool_alle"]),
+        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste", "suchen", "pool_alle", "profil", "profil_alle", "tune_start", "tune_abbruch"]),
+        vol.Optional("profil", default=""): str,
+        vol.Optional("tune_ziel", default=""): str,
         vol.Optional("ziel", default=""): str,
         vol.Optional("modus", default=""): str,
         vol.Optional("liste"): list,
@@ -759,6 +761,27 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     cfg = _settings(entry)
     km = km_pruefen(cfg.get("km") or {})
     err = None
+    if aktion in ("profil", "profil_alle", "tune_start", "tune_abbruch"):
+        if aktion == "profil":
+            err = await ctrl.km.profil_setzen(msg["ziel"], msg.get("profil") or "standard")
+        elif aktion == "profil_alle":
+            fehler = []
+            for m in km["liste"]:
+                if m.get("ip"):
+                    e = await ctrl.km.profil_setzen(m["id"], msg.get("profil") or "standard")
+                    if e and not (msg.get("profil") == "getunt" and "Noch kein" in e):
+                        fehler.append(f"{m['name']}: {e}")
+            err = "; ".join(fehler) or None
+        elif aktion == "tune_start":
+            err = ctrl.km.tune_starten(msg["ziel"], msg.get("tune_ziel") or str(cfg.get("km_tune_ziel") or "effizienz"))
+        else:
+            await ctrl.km.tune_abbrechen(msg["ziel"])
+        if err:
+            connection.send_error(msg["id"], "fehler", err)
+            return
+        ctrl.publish()
+        connection.send_result(msg["id"], {"kleinminer": ctrl.km.anzeige()})
+        return
     if aktion == "suchen":
         subnetz = msg.get("subnetz") or ""
         if not subnetz:

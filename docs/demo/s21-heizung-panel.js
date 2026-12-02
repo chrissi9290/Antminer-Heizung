@@ -2,17 +2,21 @@
  * Energiezentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.6.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.6.1";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.6.1";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.6.1";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=3.6.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.7.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.7.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.7.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.7.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=3.7.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "3.6.1";
+const PANEL_VERSION = "3.7.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["3.7.0", [
+    ["<b>Kleine Miner – Profile:</b> 🌱 Eco, ⚖️ Standard, 🚀 Turbo und 🎯 Getunt je Miner oder für alle (AxeOS mit IP). Turbo fällt bei Hitze automatisch auf Standard zurück.", "<b>Small miners – profiles:</b> Eco, Standard, Turbo, Tuned."],
+    ["<b>🎯 Auto-Tune:</b> sucht Takt und Kernspannung für beste Effizienz oder höchste Hashrate (wählbar) – mit Temperatur-, Spannungs- und Stabilitätsgrenzen; Ergebnis wird Profil „Getunt“.", "<b>🎯 Auto-tune:</b> best efficiency or highest hashrate."],
+  ]],
   ["3.6.1", [
     ["Neuinstallation: Es werden nur noch Sensoren vorbelegt, die es in der eigenen Anlage wirklich gibt.", "Fresh install: only existing sensors are pre-assigned."],
   ]],
@@ -303,6 +307,11 @@ const SETTINGS_DEFAULT = {
   kamin_stoppt_miner: 0,
   kamin_an_temp: 45,
   kamin_assist: 1,
+  km_tune_ziel: "effizienz",
+  km_tune_min: 10,
+  km_tune_temp: 65,
+  km_tune_vr: 80,
+  km_tune_min_pct: 94,
   neg_aktiv: 1,
   neg_schwelle_ct: 0,
   neg_push: 1,
@@ -499,6 +508,11 @@ const SETTINGS_FIELDS = [
   ["Kleine Miner (Lotto / Solo)", "km_stopp_s", "Ausschalten nach … ohne Überschuss", "s", 10],
   ["Kleine Miner (Lotto / Solo)", "km_drosseln", "Bei wenig Überschuss im Takt drosseln statt ausschalten (Bitaxe/AxeOS mit IP)", "", 1, "bool"],
   ["Kleine Miner (Lotto / Solo)", "km_max_temp", "Pause, wenn ein Miner heißer ist als (laut AxeOS)", "°C", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_tune_ziel", "Auto-Tune: Ziel (voreingestellt)", "", 0, "sel", [["effizienz", "Beste Effizienz (J/TH)"], ["hashrate", "Höchste Hashrate"]]],
+  ["Kleine Miner (Lotto / Solo)", "km_tune_min", "Auto-Tune: Messdauer je Stufe", "min", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_tune_temp", "Auto-Tune & Turbo: Chip höchstens", "°C", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_tune_vr", "Auto-Tune & Turbo: Spannungsregler höchstens", "°C", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_tune_min_pct", "Stabil, wenn die Hashrate mindestens … der erwarteten erreicht", "%", 1],
   ["Anlagen-Baukasten", "puffer_anzahl", "Anzahl Pufferspeicher", "", 0, "sel", [["1", "1"], ["2", "2"], ["3", "3"]]],
   ["Anlagen-Baukasten", "hk_anzahl", "Anzahl Heizkreise", "", 0, "sel", [["1", "1"], ["2", "2"], ["3", "3"]]],
   ["Anlagen-Baukasten", "hk1_art", "Heizkreis 1", "", 0, "sel", [["heizkoerper", "Heizkörper"], ["fussboden", "Fußbodenheizung"]]],

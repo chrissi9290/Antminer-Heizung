@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "3.6.1"
+VERSION = "3.7.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -224,6 +224,11 @@ SETTINGS: dict[str, Any] = {
     "raeume": {"liste": []},
     "haushalt": {"geraete": [], "zaehler": [], "wartung": []},
     "woche_anzeige": "beides",
+    "km_tune_ziel": "effizienz",  # effizienz / hashrate
+    "km_tune_min": 10.0,  # Messdauer je Stufe
+    "km_tune_temp": 65.0,  # Chip max. beim Tunen/Turbo
+    "km_tune_vr": 80.0,  # Spannungsregler max.
+    "km_tune_min_pct": 94.0,  # stabil, wenn ≥ … % der erwarteten Hashrate
     "neg_aktiv": 1.0,  # negative Strompreise ausnutzen
     "neg_schwelle_ct": 0.0,
     "neg_push": 1.0,
@@ -548,7 +553,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"km_tune_ziel", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
