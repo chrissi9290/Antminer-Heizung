@@ -100,15 +100,17 @@ export const HAND_HTML = `
 export const KM_HTML = `
     <section class="card" data-k="km-card">
       <div class="card-head"><h3>🎰 Kleine Miner (Lotto / Solo)</h3>
-        <div class="chips km-alle"><span class="dim small">Alle:</span><button data-km-alle="sonne">☀️ Sonne</button><button data-km-alle="immer">🔁 Immer</button><button data-km-alle="aus">⏹ Aus</button><span class="km-sep"></span><span class="dim small">Profil:</span><button data-km-prof-alle="eco" title="Eco für alle">🌱</button><button data-km-prof-alle="standard" title="Standard für alle">⚖️</button><button data-km-prof-alle="turbo" title="Turbo für alle">🚀</button><button data-km-prof-alle="getunt" title="Getunt für alle (wo vorhanden)">🎯</button><span class="km-sep"></span><button class="ghost" data-k="km-pool">🎯 Solo-Pool</button><button class="ghost" data-k="km-stat-btn">📊 Statistik</button><button class="ghost" data-k="km-edit">✎ Bearbeiten</button></div>
+        <div class="chips km-alle"><span class="dim small">Alle:</span><button data-km-alle="sonne">☀️ Sonne</button><button data-km-alle="immer">🔁 Immer</button><button data-km-alle="aus">⏹ Aus</button><span class="km-sep"></span><span class="dim small">Profil:</span><button data-km-prof-alle="eco" title="Eco für alle">🌱</button><button data-km-prof-alle="standard" title="Standard für alle">⚖️</button><button data-km-prof-alle="turbo" title="Turbo für alle">🚀</button><button data-km-prof-alle="getunt" title="Getunt für alle (wo vorhanden)">🎯</button><button class="ghost" data-k="km-tune-alle" title="Alle nacheinander tunen">🎯 Alle tunen</button><span class="km-sep"></span><button class="ghost" data-k="km-pool">🎯 Solo-Pool</button><button class="ghost" data-k="km-stat-btn">📊 Statistik</button><button class="ghost" data-k="km-edit">✎ Bearbeiten</button></div>
       </div>
       <div class="km-kopf" data-k="km-kopf"></div>
+      <div class="km-hinw" data-k="km-hinw"></div>
       <div class="km-grid" data-k="km-grid"></div>
       <div class="km-stat" data-k="km-stat" hidden></div>
     </section>
     <div class="modal" data-k="km-tmodal" hidden>
       <div class="modal-box">
         <h3>🎯 Auto-Tune: <span data-k="km-t-name"></span></h3>
+        <p class="dim small" data-k="km-t-alle" hidden>Die Miner werden <b>nacheinander</b> getunt – immer nur einer, die anderen laufen normal weiter. Gut für die Nacht.</p>
         <p class="dim">Der Tuner probiert Takt und Kernspannung in kleinen Schritten aus – nur Werte, die der Miner selbst anbietet. Jede Stufe läuft ca. 12 Minuten (Neustart + Messung). Ein Durchlauf dauert einige Stunden; der Miner startet dabei mehrmals neu.</p>
         <div class="km-ziel">
           <label><input type="radio" name="km-ziel" value="effizienz" checked> <b>Beste Effizienz</b> – möglichst wenig Watt je TH (leise, kühl, ideal für Sonnenstrom)</label>
@@ -128,6 +130,11 @@ export const KM_HTML = `
         </div>
         <div class="ed-actions static"><button class="primary" data-k="km-p-go">An alle senden</button><button class="ghost" data-k="km-p-cancel">Schließen</button><span class="ed-msg" data-k="km-p-msg"></span></div>
         <div data-k="km-p-erg"></div>
+        <h4>🛟 Ersatz-Pool</h4>
+        <p class="dim small">Springt automatisch ein, wenn der Solo-Pool ausfällt (AxeOS „Fallback“). Gleiche Adresse und Worker wie oben.</p>
+        <div class="lo-form km-pform"><label>Ersatz-Pool<input data-k="km-p-ers" placeholder="stratum+tcp://public-pool.io:21496"></label></div>
+        <div class="ed-actions static"><button class="ghost" data-k="km-p-ers-go">Ersatz-Pool an alle senden</button><span class="ed-msg" data-k="km-p-ers-msg"></span></div>
+        <div data-k="km-p-ers-erg"></div>
       </div>
     </div>
     <div class="modal" data-k="km-modal" hidden>
@@ -233,6 +240,8 @@ export const HAND_CSS = `
 .km-pform label { display: grid; gap: 4px; font-size: 13px; }
 .km-pform input { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
 .km-stat { margin-top: 12px; }
+.km-stat h4 { margin: 14px 0 6px; }
+.km-hinw p { margin: 4px 0 8px; }
 .km-stat table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .km-stat th, .km-stat td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--divider-color, #eee); white-space: nowrap; }
 .km-stat th:first-child, .km-stat td:first-child, .km-stat th:nth-child(2), .km-stat td:nth-child(2) { text-align: left; }
@@ -559,13 +568,21 @@ export function installHand(cls, h) {
     const jth = Number.isFinite(l.jth) && l.jth ? ` · ${fmt(l.jth, 1)} J/TH` : "";
     const ist = l.freq ? `${fmt(l.freq)} MHz${l.volt ? ` · ${fmt(l.volt)} mV` : ""}${jth}${Number.isFinite(l.vr_temp) && l.vr_temp ? ` · VR ${fmt(l.vr_temp)} °C` : ""}` : "";
     let tz = "";
+    const PN = { eco: "🌱 Eco", standard: "⚖️ Standard", turbo: "🚀 Turbo", getunt: "🎯 Getunt" };
+    const extra = [];
+    if (l.auto_grund) extra.push(`⚙️ ${escapeHtml(l.auto_grund)} → ${PN[l.profil] || l.profil}${l.basis && l.basis !== l.profil ? ` (gewählt: ${PN[l.basis] || l.basis})` : ""}`);
+    if (l.tune_wartet) extra.push("🎯 wartet auf Auto-Tune");
+    if (l.fallback) extra.push("🛟 läuft auf dem Ersatz-Pool");
+    if (l.pool_still) extra.push(`⛏️ seit ${fmt(l.pool_still)} min keine Shares`);
+    if (l.fw_neu) extra.push(`⬆️ AxeOS ${escapeHtml(l.fw_neu)} verfügbar${l.version ? ` (hat ${escapeHtml(l.version)})` : ""}`);
+    if (extra.length) tz += `<div class="km-tz">${extra.join("<br>")}</div>`;
     if (lauf) {
       const pct = t.schritte_max ? Math.min(100, ((t.schritt - 1) / t.schritte_max) * 100) : 0;
       const ph = { setzen: "stellt ein", startet: "startet neu", misst: "misst" }[t.phase] || "";
-      tz = `<div class="km-tl"><b>🎯 Auto-Tune (${t.ziel === "hashrate" ? "Hashrate" : "Effizienz"})</b> – Stufe ${fmt(t.schritt)}${t.schritte_max ? ` von max. ${fmt(t.schritte_max)}` : ""}${t.grund ? `: ${escapeHtml(t.grund)}` : ""} ${ph ? `– ${ph}` : ""}
+      tz += `<div class="km-tl"><b>🎯 Auto-Tune (${t.ziel === "hashrate" ? "Hashrate" : "Effizienz"})</b> – Stufe ${fmt(t.schritt)}${t.schritte_max ? ` von max. ${fmt(t.schritte_max)}` : ""}${t.grund ? `: ${escapeHtml(t.grund)}` : ""} ${ph ? `– ${ph}` : ""}
         <div class="bar"><i style="width:${pct}%"></i></div>${t.rest_min != null ? `noch höchstens ca. ${t.rest_min >= 60 ? `${fmt(t.rest_min / 60, 1)} h` : `${fmt(t.rest_min)} min`} · ` : ""}<button data-km-tune-stop="1">Abbrechen</button> <button data-km-tune-tab="${escapeHtml(l.id)}">Messwerte</button></div>`;
     } else if (t && t.status === "abgebrochen") {
-      tz = `<div class="km-tz">🎯 Letzter Auto-Tune abgebrochen: ${escapeHtml(t.grund || "")}</div>`;
+      tz += `<div class="km-tz">🎯 Letzter Auto-Tune abgebrochen: ${escapeHtml(t.grund || "")}</div>`;
     }
     const tab = this._kmTuneTab === l.id && t && (t.ergebnisse || []).length
       ? `<div class="km-tl"><table>${t.ergebnisse.map((e) => `<tr><td>${fmt(e.f)} MHz${e.v ? ` / ${fmt(e.v)} mV` : ""}</td><td>${e.gh ? `${fmt(e.gh)} GH/s` : ""}</td><td>${e.jth ? `${fmt(e.jth, 1)} J/TH` : ""}</td><td>${e.temp ? `${fmt(e.temp)} °C` : ""}</td><td>${e.stabil ? "✓" : `✗ ${escapeHtml(e.grund || (e.quote ? `${fmt(e.quote)} %` : ""))}`}</td></tr>`).join("")}</table></div>`
@@ -592,6 +609,7 @@ export function installHand(cls, h) {
         const m = ((((this._settings || {}).km || {}).liste) || []).find((x) => x.id === id) || {};
         this._kmTuneId = id;
         this.$("km-t-name").textContent = m.name || id;
+        this.$("km-t-alle").hidden = true;
         const st = this._settings || {};
         this.$("km-t-tmax").textContent = fmt(Number(st.km_tune_temp) || 65);
         this.$("km-t-vrmax").textContent = fmt(Number(st.km_tune_vr) || 80);
@@ -614,6 +632,22 @@ export function installHand(cls, h) {
         if (confirm("Diesen Miner neu starten?")) this._kmWs({ aktion: "neustart", ziel: b.closest("[data-kmid]").dataset.kmid });
         return;
       }
+      if (b.dataset.k === "km-tune-alle") {
+        const st = this._settings || {};
+        this._kmTuneId = "__alle";
+        this.$("km-t-name").textContent = "alle kleinen Miner";
+        this.$("km-t-alle").hidden = false;
+        this.$("km-t-tmax").textContent = fmt(Number(st.km_tune_temp) || 65);
+        this.$("km-t-vrmax").textContent = fmt(Number(st.km_tune_vr) || 80);
+        const z = st.km_tune_ziel === "hashrate" ? "hashrate" : "effizienz";
+        this.shadowRoot.querySelectorAll('input[name="km-ziel"]').forEach((r) => (r.checked = r.value === z));
+        this.$("km-tmodal").hidden = false;
+        return;
+      }
+      if (b.dataset.kmPstatReset) {
+        if (confirm("Profil-Vergleich zurücksetzen?")) this._kmWs({ aktion: "pstat_reset" });
+        return;
+      }
       if (b.dataset.k === "km-edit" || b.dataset.kmLeer) this._kmEdit();
       if (b.dataset.k === "km-stat-btn") {
         this._kmStatAuf = !this._kmStatAuf;
@@ -624,6 +658,9 @@ export function installHand(cls, h) {
         const st = this._settings || {};
         this.$("km-p-url").value = st.solo_pool || "stratum+tcp://solo.ckpool.org:3333";
         this.$("km-p-adr").value = st.solo_adresse || "";
+        this.$("km-p-ers").value = st.km_ersatz_pool || "stratum+tcp://public-pool.io:21496";
+        this.$("km-p-ers-msg").textContent = "";
+        this.$("km-p-ers-erg").innerHTML = "";
         this.$("km-p-msg").textContent = "";
         this.$("km-p-erg").innerHTML = "";
         this.$("km-pmodal").hidden = false;
@@ -633,7 +670,8 @@ export function installHand(cls, h) {
     this.$("km-t-cancel").addEventListener("click", () => (this.$("km-tmodal").hidden = true));
     this.$("km-t-go").addEventListener("click", async () => {
       const r = this.shadowRoot.querySelector('input[name="km-ziel"]:checked');
-      const ok = await this._kmWs({ aktion: "tune_start", ziel: this._kmTuneId, tune_ziel: r ? r.value : "effizienz" });
+      const alle = this._kmTuneId === "__alle";
+      const ok = await this._kmWs(alle ? { aktion: "tune_alle", tune_ziel: r ? r.value : "effizienz" } : { aktion: "tune_start", ziel: this._kmTuneId, tune_ziel: r ? r.value : "effizienz" });
       if (ok) this.$("km-tmodal").hidden = true;
     });
     this.$("km-p-go").addEventListener("click", async () => {
@@ -649,6 +687,21 @@ export function installHand(cls, h) {
         this.$("km-p-erg").innerHTML = `<ul class="dim small">${r.ergebnis.map((x) => `<li>${x.fehler ? "⚠" : "✓"} ${escapeHtml(x.name)}${x.fehler ? ` – ${escapeHtml(x.fehler)}` : ""}</li>`).join("")}</ul>`;
       } catch (e) {
         this.$("km-p-msg").textContent = e.message || String(e);
+      }
+    });
+    this.$("km-p-ers-go").addEventListener("click", async () => {
+      const n = ((((this._settings || {}).km || {}).liste) || []).filter((m) => m.ip).length;
+      if (!n) return (this.$("km-p-ers-msg").textContent = "Kein kleiner Miner mit IP-Adresse eingetragen.");
+      if (!confirm(`Ersatz-Pool an ${n} Miner senden? Sie starten dabei neu.`)) return;
+      this.$("km-p-ers-msg").textContent = "Sendet …";
+      try {
+        const r = await this._hass.callWS({ type: "s21_heizung/kleinminer", aktion: "ersatz_alle", pool: this.$("km-p-ers").value.trim() });
+        if (r.settings) this._settings = { ...this._settings, ...r.settings };
+        const ok = r.ergebnis.filter((x) => !x.fehler).length;
+        this.$("km-p-ers-msg").textContent = `${ok} von ${r.ergebnis.length} eingetragen.`;
+        this.$("km-p-ers-erg").innerHTML = `<ul class="dim small">${r.ergebnis.map((x) => `<li>${x.fehler ? "⚠" : "✓"} ${escapeHtml(x.name)}${x.fehler ? ` – ${escapeHtml(x.fehler)}` : ""}</li>`).join("")}</ul>`;
+      } catch (e) {
+        this.$("km-p-ers-msg").textContent = e.message || String(e);
       }
     });
     this.$("km-such").addEventListener("click", async () => {
@@ -763,6 +816,15 @@ export function installHand(cls, h) {
         </div>`;
       })
       .join("");
+    const hw = this.$("km-hinw");
+    if (hw) {
+      const st = this._settings || {};
+      const h = [];
+      if ((A.tune_warte || []).length) h.push(`🎯 Auto-Tune-Warteschlange: ${A.tune_warte.map(escapeHtml).join(", ")}`);
+      if (Number(st.km_auto_profil)) h.push("⚙️ Profil folgt dem Überschuss");
+      if (Number(st.km_nacht_aktiv)) h.push(`🌙 Nachts ${fmt(Number(st.km_nacht_von) || 0)}–${fmt(Number(st.km_nacht_bis) || 0)} Uhr: ${escapeHtml(st.km_nacht_profil || "eco")}`);
+      hw.innerHTML = h.length ? `<p class="dim small">${h.join(" · ")}</p>` : "";
+    }
     const sb = this.$("km-stat");
     sb.hidden = !this._kmStatAuf;
     if (this._kmStatAuf) {
@@ -774,6 +836,14 @@ export function installHand(cls, h) {
             .map((x, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(x.name)}</td><td>${diffTxt(x.best)}</td><td>${kwhT(x.monat.kwh)}</td><td>${x.monat.kwh ? fmt((x.monat.pv_kwh / x.monat.kwh) * 100) + " %" : "–"}</td><td>${ct(x.monat.eur)}</td><td>${fmt(x.monat.h, 0)} h</td><td>${fmt(x.monat.shares)}</td><td>${kwhT(x.jahr.kwh)}</td><td>${ct(x.jahr.eur)}</td><td>${x.bloecke ? "🎉 " + fmt(x.bloecke) : "–"}</td></tr>`)
             .join("")}</tbody></table></div><p class="dim small">Rangliste nach bester Difficulty. Kosten = Strom aus dem Netz zum aktuellen Preis (im Modus Sonne zählt alles als PV). Gezählt wird ab Version 2.11.</p>`
         : `<p class="dim">Noch keine Daten.</p>`;
+      const ps = A.profil_stats || [];
+      const PN = { eco: "🌱 Eco", standard: "⚖️ Standard", turbo: "🚀 Turbo", getunt: "🎯 Getunt" };
+      const best = ps.filter((x) => x.jth).sort((x, y) => x.jth - y.jth)[0];
+      sb.innerHTML += `<h4>Profil-Vergleich</h4>${ps.length
+        ? `<div class="table-wrap"><table><thead><tr><th>Profil</th><th></th><th>Laufzeit</th><th>Ø Leistung</th><th>Ø Hashrate</th><th>J/TH</th><th>Strom</th><th>Shares je kWh</th></tr></thead><tbody>${ps
+            .map((x) => `<tr><td>${PN[x.profil] || x.profil}</td><td>${best && best.profil === x.profil ? "🏅 effizientestes" : ""}</td><td>${fmt(x.h, x.h < 10 ? 1 : 0)} h</td><td>${fmt(x.w, 1)} W</td><td>${fmt(x.gh)} GH/s</td><td>${x.jth ? fmt(x.jth, 1) : "–"}</td><td>${fmt(x.kwh, x.kwh < 10 ? 2 : 1)} kWh</td><td>${x.shares_kwh != null ? fmt(x.shares_kwh) : "–"}</td></tr>`)
+            .join("")}</tbody></table></div><p class="dim small">Summe aller kleinen Miner mit IP. Je mehr Hashes pro kWh, desto mehr Lose für dasselbe Geld. <button class="ghost small" data-km-pstat-reset="1">Zurücksetzen</button></p>`
+        : `<p class="dim small">Noch keine Daten – wird ab jetzt je Profil gezählt.</p>`}`;
     }
   };
 }

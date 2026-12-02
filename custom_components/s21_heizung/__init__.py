@@ -350,6 +350,12 @@ class Notifier:
     @callback
     def _on_action(self, event: Event) -> None:
         action = event.data.get("action")
+        if isinstance(action, str) and action.startswith("S21_KM|"):
+            teile = action.split("|", 2)
+            ctrl_km = self.hass.data.get(DOMAIN, {}).get("controller")
+            if ctrl_km and len(teile) == 3 and teile[1] != "ok":
+                self.hass.async_create_task(ctrl_km.km.push_aktion(teile[1], teile[2]))
+            return
         ents = _entities(self.entry)
         ctrl0 = self.hass.data.get(DOMAIN, {}).get("controller")
         pump_role = ctrl0.main_pump() if ctrl0 else "kuehlpumpe"
@@ -735,7 +741,7 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/kleinminer",
-        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste", "suchen", "pool_alle", "profil", "profil_alle", "tune_start", "tune_abbruch"]),
+        vol.Required("aktion"): vol.In(["modus", "alle", "neustart", "liste", "suchen", "pool_alle", "profil", "profil_alle", "tune_start", "tune_abbruch", "tune_alle", "ersatz_alle", "pstat_reset"]),
         vol.Optional("profil", default=""): str,
         vol.Optional("tune_ziel", default=""): str,
         vol.Optional("ziel", default=""): str,
@@ -761,8 +767,29 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     cfg = _settings(entry)
     km = km_pruefen(cfg.get("km") or {})
     err = None
-    if aktion in ("profil", "profil_alle", "tune_start", "tune_abbruch"):
-        if aktion == "profil":
+    if aktion == "ersatz_alle":
+        from .kleinminer import pool_zerlegen
+
+        url = (msg.get("pool") or str(cfg.get("km_ersatz_pool") or "")).strip()
+        ziel = pool_zerlegen(url)
+        if not ziel:
+            connection.send_error(msg["id"], "invalid", "Ersatz-Pool bitte als stratum+tcp://host:port eintragen")
+            return
+        stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+        hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "km_ersatz_pool": url}})
+        ergebnis = []
+        for m in km["liste"]:
+            if m.get("ip"):
+                ergebnis.append({"name": m["name"], "fehler": await ctrl.km.ersatz_setzen(m, ziel[0], ziel[1])})
+        connection.send_result(msg["id"], {"ergebnis": ergebnis, "settings": _settings(entry)})
+        return
+    if aktion in ("profil", "profil_alle", "tune_start", "tune_abbruch", "tune_alle", "pstat_reset"):
+        if aktion == "pstat_reset":
+            ctrl.km.pstat = {}
+            ctrl.save()
+        elif aktion == "tune_alle":
+            err = ctrl.km.tune_alle(msg.get("tune_ziel") or str(cfg.get("km_tune_ziel") or "effizienz"))
+        elif aktion == "profil":
             err = await ctrl.km.profil_setzen(msg["ziel"], msg.get("profil") or "standard")
         elif aktion == "profil_alle":
             fehler = []
@@ -774,7 +801,8 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
             err = "; ".join(fehler) or None
         elif aktion == "tune_start":
             err = ctrl.km.tune_starten(msg["ziel"], msg.get("tune_ziel") or str(cfg.get("km_tune_ziel") or "effizienz"))
-        else:
+        elif aktion == "tune_abbruch":
+            ctrl.km.tune_warte = []
             await ctrl.km.tune_abbrechen(msg["ziel"])
         if err:
             connection.send_error(msg["id"], "fehler", err)
@@ -1073,7 +1101,40 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     if entry is None:
         connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
         return
-    connection.send_result(msg["id"], sammeln(hass, entry))
+    from .extras import bericht_anonym
+    from .protokoll import protokoll
+
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    d = bericht_anonym(sammeln(hass, entry))
+    d["fehlerprotokoll"] = bericht_anonym(protokoll().liste())
+    if ctrl is not None:
+        try:
+            km = ctrl.km.anzeige()
+            d["kleine_miner"] = bericht_anonym({
+                "liste": [{k: x.get(k) for k in ("modell", "version", "api_ok", "fehler", "profil", "basis", "profile_ok", "freq", "volt", "temp", "vr_temp", "gh", "w", "tune", "fallback", "pool_still", "modus", "grund")} for x in km.get("liste", [])],
+                "asic": list(ctrl.km.asic.values()),
+                "profil_stats": km.get("profil_stats"),
+            })
+        except Exception as err:  # noqa: BLE001
+            d["kleine_miner"] = {"fehler": str(err)}
+    connection.send_result(msg["id"], d)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/protokoll", vol.Optional("leeren", default=False): bool}
+)
+@callback
+def ws_protokoll(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Fehlerprotokoll (letzte 50 Warnungen/Fehler) lesen oder leeren."""
+    from .protokoll import protokoll
+
+    p = protokoll()
+    if msg["leeren"]:
+        if not connection.user.is_admin:
+            connection.send_error(msg["id"], "unauthorized", "Nur für Administratoren")
+            return
+        p.leeren()
+    connection.send_result(msg["id"], {"eintraege": p.liste()})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ertraege", vol.Optional("pool_neu"): bool})
@@ -1325,6 +1386,9 @@ async def ws_miner_suchen(hass: HomeAssistant, connection: websocket_api.ActiveC
 # ---------------------------------------------------------------- Einrichtung
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Seite, Schnittstelle und Push-Nachrichten einrichten."""
+    from .protokoll import protokoll
+
+    protokoll()
     store = hass.data.setdefault(DOMAIN, {})
     if not store.get("static_registered"):
         await hass.http.async_register_static_paths(
@@ -1336,7 +1400,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

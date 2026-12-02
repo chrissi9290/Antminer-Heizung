@@ -32,6 +32,28 @@ ABRUF_S = 30
 DIFF_S = 6 * 3600
 SUFFIX = {"k": 1e3, "m": 1e6, "g": 1e9, "t": 1e12, "p": 1e15, "e": 1e18}
 IP_RE = re.compile(r"^[A-Za-z0-9.\-:]{3,80}$")
+FW_S = 12 * 3600
+FW_URL = "https://api.github.com/repos/bitaxeorg/ESP-Miner/releases/latest"
+PROFIL_WECHSEL_S = 900  # Profil höchstens alle 15 min automatisch wechseln (jeder Wechsel = Neustart)
+VER_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+
+
+def version_tupel(s: Any) -> tuple[int, int, int] | None:
+    m = VER_RE.search(str(s or ""))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+
+def fw_veraltet(installiert: Any, neueste: Any) -> bool:
+    """Neuere AxeOS-Version verfügbar? Nur bei gleicher Hauptversion (Forks wie NerdQAxe zählen anders)."""
+    a, b = version_tupel(installiert), version_tupel(neueste)
+    return bool(a and b and a[0] == b[0] and b > a)
+
+
+def in_fenster(stunde: float, von: float, bis: float) -> bool:
+    """Liegt die Uhrzeit im Fenster von–bis (auch über Mitternacht)?"""
+    if von == bis:
+        return False
+    return von <= stunde < bis if von < bis else (stunde >= von or stunde < bis)
 
 
 def _id(s: Any) -> str:
@@ -225,6 +247,15 @@ class Kleinminer:
         self.profil: dict[str, str] = {}
         self.getunt: dict[str, dict[str, Any]] = {}
         self.tune: dict[str, dict[str, Any]] = {}
+        self.aktiv: dict[str, str] = {}  # gerade angewendetes Profil (Automatik/Nacht kann vom gewählten abweichen)
+        self.auto_grund: dict[str, str] = {}
+        self.prof_at: dict[str, float] = {}
+        self.tune_warte: list[str] = []
+        self.tune_warte_ziel = "effizienz"
+        self.pstat: dict[str, dict[str, dict[str, float]]] = {}
+        self.fw: dict[str, Any] = {}
+        self.fw_gemeldet = ""
+        self._fw_at = -1e9
 
     # ------------------------------------------------------------ Speicher
     def laden(self, daten: dict[str, Any] | None) -> None:
@@ -239,11 +270,14 @@ class Kleinminer:
         self.profil = {str(k): str(v) for k, v in (d.get("profil") or {}).items() if v in PROFILE}
         self.getunt = {str(k): dict(v) for k, v in (d.get("getunt") or {}).items() if isinstance(v, dict)}
         # ein abgebrochener Tune (Neustart von HA) wird nicht fortgesetzt
+        self.pstat = {str(k): {str(p): dict(x) for p, x in v.items() if isinstance(x, dict)} for k, v in (d.get("pstat") or {}).items() if isinstance(v, dict)}
+        self.fw = dict(d.get("fw") or {})
+        self.fw_gemeldet = str(d.get("fw_gemeldet") or "")
         self.tune = {str(k): {**v, "status": "abgebrochen", "grund": "Home Assistant neu gestartet"} if v.get("status") == "laeuft" else dict(v) for k, v in (d.get("tune") or {}).items() if isinstance(v, dict)}
 
     def daten(self) -> dict[str, Any]:
         return {"best": self.best, "bloecke": self.bloecke[-10:], "difficulty": self.difficulty, "f_voll": self.f_voll, "stats": self.stats, "block_zahl": self.block_zahl,
-                "profil": self.profil, "getunt": self.getunt, "tune": {k: {**v, "verlauf": v.get("verlauf", [])[-40:]} for k, v in self.tune.items()}}
+                "profil": self.profil, "getunt": self.getunt, "pstat": self.pstat, "fw": self.fw, "fw_gemeldet": self.fw_gemeldet, "tune": {k: {**v, "verlauf": v.get("verlauf", [])[-40:]} for k, v in self.tune.items()}}
 
     def cfg(self) -> dict[str, Any]:
         try:
@@ -376,7 +410,9 @@ class Kleinminer:
             "volt": _f(d.get("coreVoltage"), 0) or None,
             "volt_ist": _f(d.get("coreVoltageActual"), 0) or None,
             "netz_diff": _f(d.get("networkDifficulty"), 0) or None,
-            "version": str(d.get("version") or "")[:20],
+            "version": str(d.get("axeOSVersion") or d.get("version") or "")[:20],
+            "fallback": bool(d.get("isUsingFallbackStratum")),
+            "ersatz_ok": bool(d.get("fallbackStratumURL")) or (len(pools) > 1 and any(str(v) for p in pools[1:] if isinstance(p, dict) for k, v in p.items() if "url" in k.lower())),
             "fehler": None,
         }
         if best is not None and best > self.best.get(m["id"], 0):
@@ -476,7 +512,14 @@ class Kleinminer:
             self.z.setdefault(m["id"], {})["takt_at"] = time.monotonic()
         return ok
 
-    async def profil_setzen(self, kid: str, profil: str) -> str | None:
+    def akt_profil(self, kid: str) -> str:
+        return self.aktiv.get(kid) or self.profil.get(kid, "standard")
+
+    def profile_ok(self, m: dict[str, Any]) -> bool:
+        asic = self.asic.get(m["id"]) or {}
+        return bool(m.get("ip")) and bool(asic.get("f_default") or asic.get("opts"))
+
+    async def profil_setzen(self, kid: str, profil: str, merken: bool = True) -> str | None:
         """Profil anwenden. Gibt einen Fehlertext zurück oder None."""
         m = next((x for x in self.cfg()["liste"] if x["id"] == kid), None)
         if not m or not m.get("ip"):
@@ -499,7 +542,11 @@ class Kleinminer:
         f, v = werte
         if not await self._takt_spannung(m, f, v):
             return "Miner nicht erreichbar"
-        self.profil[kid] = profil
+        if merken:
+            self.profil[kid] = profil
+            self.auto_grund.pop(kid, None)
+        self.aktiv[kid] = profil
+        self.prof_at[kid] = time.monotonic()
         self.f_voll[kid] = f  # „voll“ = Takt des gewählten Profils (Drosselung geht davon aus)
         self.c.save()
         return None
@@ -523,6 +570,29 @@ class Kleinminer:
         }
         self.c.save()
         return None
+
+    def tune_alle(self, ziel: str) -> str | None:
+        """Alle Miner mit Takt-Optionen nacheinander tunen."""
+        if any(t.get("status") == "laeuft" for t in self.tune.values()):
+            return "Es läuft schon ein Auto-Tune."
+        kids = [m["id"] for m in self.cfg()["liste"] if self.profile_ok(m) and m["modus"] != "frei"]
+        if not kids:
+            return "Kein Miner mit IP-Adresse und Takt-Optionen (AxeOS) gefunden."
+        self.tune_warte_ziel = "hashrate" if ziel == "hashrate" else "effizienz"
+        err = self.tune_starten(kids[0], self.tune_warte_ziel)
+        if err:
+            return err
+        self.tune_warte = kids[1:]
+        return None
+
+    def _tune_weiter(self) -> None:
+        if not self.tune_warte or any(t.get("status") == "laeuft" for t in self.tune.values()):
+            return
+        while self.tune_warte:
+            kid = self.tune_warte.pop(0)
+            if self.tune_starten(kid, self.tune_warte_ziel) is None:
+                return
+        self.c.notifier._send("km_tune_alle", "🎯 Auto-Tune: alle fertig", "Alle kleinen Miner sind getunt – Ergebnisse auf der Mining-Seite.", [], force=True)
 
     async def tune_abbrechen(self, kid: str, grund: str = "abgebrochen") -> None:
         t = self.tune.get(kid)
@@ -624,10 +694,10 @@ class Kleinminer:
         self.getunt[kid] = {"f": best["f"], "v": best["v"], "gh": best["gh"], "w": best.get("w"), "jth": best.get("jth"), "ziel": t["ziel"], "datum": time.strftime("%Y-%m-%d")}
         t["status"], t["best"], t["grund"] = "fertig", best, ""
         await self.profil_setzen(kid, "getunt")
-        self.c.notifier._send(
-            "km_tune", f"🎯 Auto-Tune fertig: {m['name']}",
+        self.push(
+            f"km_tune_{kid}", f"🎯 Auto-Tune fertig: {m['name']}",
             f"{best['f']:.0f} MHz" + (f" / {best['v']:.0f} mV" if best.get("v") else "") + f" → {best['gh']:.0f} GH/s" + (f", {best['w']:.1f} W, {best['jth']:.1f} J/TH" if best.get("jth") else "") + ". Profil „Getunt“ ist aktiv.",
-            [], force=True,
+            kid, [("ok", "👍 Behalten"), ("zurueck", "↩️ Vorheriges Profil")],
         )
         self.c.save()
 
@@ -642,6 +712,156 @@ class Kleinminer:
             rest_s = max(0, (t.get("schritte_max", n + 1) - n)) * pro
         return {"status": t.get("status"), "ziel": t.get("ziel"), "phase": t.get("phase"), "grund": t.get("grund"), "schritt": n + (1 if t.get("status") == "laeuft" else 0),
                 "schritte_max": t.get("schritte_max"), "ergebnisse": (t.get("ergebnisse") or [])[-20:], "best": t.get("best"), "rest_min": round(rest_s / 60) if rest_s is not None else None}
+
+    # ------------------------------------------------------------ Push mit Knöpfen
+    def push(self, kind: str, titel: str, text: str, kid: str, knoepfe: list[tuple[str, str]] | None = None) -> None:
+        aktionen = [{"action": f"S21_KM|{code}|{kid}", "title": t} for code, t in (knoepfe or [])]
+        self.c.notifier._send(kind, titel, text, aktionen, force=True)
+
+    async def push_aktion(self, code: str, kid: str) -> None:
+        """Knopf aus einer Push-Nachricht."""
+        if code in ("standard", "eco", "turbo", "getunt"):
+            await self.profil_setzen(kid, code)
+        elif code == "neustart":
+            await self.neustart(kid)
+        elif code == "zurueck":
+            vorher = (self.tune.get(kid) or {}).get("profil_vorher") or "standard"
+            await self.profil_setzen(kid, vorher if vorher in PROFILE and vorher != "getunt" else "standard")
+        self.c.save()
+        self.c.publish()
+
+    # ------------------------------------------------------------ Pool-Wächter
+    async def pool_waechter(self, liste: list[dict[str, Any]], jetzt: float) -> None:
+        still_s = _f(self.c.cfg("km_pool_still_min"), 30) * 60
+        if still_s <= 0:
+            return
+        for m in liste:
+            kid = m["id"]
+            a = self.api.get(kid) or {}
+            z = self.z.setdefault(kid, {})
+            if not m.get("ip") or not a.get("ok") or not self.laeuft(m) or (self.tune.get(kid) or {}).get("status") == "laeuft":
+                z.pop("pw_t", None)
+                continue
+            if a.get("fallback"):
+                if not z.get("fb_gemeldet"):
+                    z["fb_gemeldet"] = True
+                    self.push(f"km_fb_{kid}", f"🛟 {m['name']}: Ersatz-Pool aktiv", "Der Haupt-Pool ist nicht erreichbar – der Miner arbeitet auf dem Ersatz-Pool weiter.", kid, [("neustart", "🔄 Neu verbinden"), ("ok", "OK")])
+            else:
+                z.pop("fb_gemeldet", None)
+            sh = a.get("shares")
+            if sh is None:
+                continue
+            if z.get("pw_t") is None or sh != z.get("pw_sh") or jetzt - float(z.get("takt_at") or -1e9) < 600:
+                z["pw_sh"], z["pw_t"] = sh, jetzt
+                z.pop("pw_gemeldet", None)
+                continue
+            if jetzt - z["pw_t"] >= still_s and not z.get("pw_gemeldet"):
+                z["pw_gemeldet"] = True
+                minuten = (jetzt - z["pw_t"]) / 60
+                if self.c.cfg("km_pool_neustart"):
+                    await self.neustart(kid)
+                    z["takt_at"] = jetzt
+                    self.push(f"km_pool_{kid}", f"⛏️ {m['name']}: keine Shares", f"Seit {minuten:.0f} min keine neuen Shares – Pool weg oder Miner hängt. Ich habe ihn neu gestartet.", kid, [("ok", "OK")])
+                else:
+                    self.push(f"km_pool_{kid}", f"⛏️ {m['name']}: keine Shares", f"Seit {minuten:.0f} min keine neuen Shares – Pool weg oder Miner hängt.", kid, [("neustart", "🔄 Neu starten"), ("ok", "Ignorieren")])
+
+    def pool_still_min(self, kid: str) -> int | None:
+        z = self.z.get(kid) or {}
+        if z.get("pw_t") is None:
+            return None
+        mi = (time.monotonic() - z["pw_t"]) / 60
+        return round(mi) if mi >= 10 else None
+
+    async def ersatz_setzen(self, m: dict[str, Any], host: str, port: int) -> str | None:
+        """Ersatz-Pool (Fallback) in AxeOS eintragen – Benutzer wie beim Haupt-Pool."""
+        if not m.get("ip"):
+            return "keine IP-Adresse"
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        try:
+            async with asyncio.timeout(6):
+                async with async_get_clientsession(self.c.hass).get(f"http://{m['ip']}/api/system/info") as r:
+                    d = await r.json(content_type=None)
+        except Exception as err:  # noqa: BLE001
+            return f"nicht erreichbar ({err or 'Zeitüberschreitung'})"
+        if not isinstance(d, dict):
+            return "unerwartete Antwort"
+        user = str(d.get("stratumUser") or (self.api.get(m["id"]) or {}).get("pool_user") or "")
+        if "fallbackStratumURL" in d:
+            body: dict[str, Any] = {"fallbackStratumURL": host, "fallbackStratumPort": port, "fallbackStratumUser": user, "fallbackStratumPassword": "x"}
+        elif isinstance(d.get("pools"), list) and len(d["pools"]) > 1:
+            pools = [dict(p) for p in d["pools"] if isinstance(p, dict)]
+            idx = d.get("primaryPoolIndex", 0)
+            prim = next((x for x in pools if x.get("id") == idx), pools[0])
+            user = user or next((str(v) for k, v in prim.items() if "user" in k.lower()), "")
+            p = next(x for x in pools if x is not prim)
+            treffer = 0
+            for k in list(p):
+                kl = k.lower()
+                if "url" in kl:
+                    p[k], treffer = host, treffer + 1
+                elif "port" in kl:
+                    p[k], treffer = port, treffer + 1
+                elif "user" in kl:
+                    p[k], treffer = user, treffer + 1
+                elif "pass" in kl:
+                    p[k] = "x"
+            if treffer < 3:
+                return "Ersatz-Pool-Felder nicht erkannt – bitte in AxeOS eintragen"
+            body = {"pools": pools}
+        else:
+            return "Firmware kennt keinen Ersatz-Pool – AxeOS aktualisieren"
+        if not await self._api(m, "PATCH", "/api/system", body):
+            return "Speichern abgelehnt"
+        await self._api(m, "POST", "/api/system/restart")
+        self.z.setdefault(m["id"], {})["takt_at"] = time.monotonic()
+        return None
+
+    # ------------------------------------------------------------ Firmware-Hinweis
+    async def fw_pruefen(self, liste: list[dict[str, Any]]) -> None:
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        try:
+            async with asyncio.timeout(10):
+                async with async_get_clientsession(self.c.hass).get(FW_URL, headers={"Accept": "application/vnd.github+json"}) as r:
+                    d = await r.json(content_type=None) if r.status == 200 else {}
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Kleine Miner: AxeOS-Version nicht abrufbar", exc_info=True)
+            return
+        tag = str((d or {}).get("tag_name") or "")
+        if not version_tupel(tag):
+            return
+        self.fw = {"tag": tag, "url": str(d.get("html_url") or "https://github.com/bitaxeorg/ESP-Miner/releases")[:200]}
+        alt = [m["name"] for m in liste if fw_veraltet((self.api.get(m["id"]) or {}).get("version"), tag)]
+        if alt and tag != self.fw_gemeldet:
+            self.fw_gemeldet = tag
+            self.c.notifier._send("km_fw", f"⬆️ AxeOS {tag} verfügbar", f"Neue Firmware für: {', '.join(alt[:8])}{' …' if len(alt) > 8 else ''}. Update in der AxeOS-Weboberfläche (System → Update).", [], force=True)
+        self.c.save()
+
+    def fw_neu(self, kid: str) -> str | None:
+        tag = self.fw.get("tag")
+        return tag if tag and fw_veraltet((self.api.get(kid) or {}).get("version"), tag) else None
+
+    # ------------------------------------------------------------ Profil-Vergleich
+    def profil_vergleich(self) -> list[dict[str, Any]]:
+        summe: dict[str, dict[str, float]] = {}
+        for prof in self.pstat.values():
+            for p, x in prof.items():
+                s = summe.setdefault(p, {"h": 0.0, "kwh": 0.0, "ghh": 0.0, "shares": 0.0})
+                for k in s:
+                    s[k] += float(x.get(k, 0) or 0)
+        out = []
+        for p in PROFILE:
+            s = summe.get(p)
+            if not s or s["h"] < 0.05:
+                continue
+            out.append({
+                "profil": p, "h": round(s["h"], 1), "kwh": round(s["kwh"], 3),
+                "w": round(s["kwh"] * 1000 / s["h"], 1), "gh": round(s["ghh"] / s["h"], 1),
+                "jth": round(s["kwh"] * 1e6 / s["ghh"], 1) if s["ghh"] > 0 else None,
+                "shares_kwh": round(s["shares"] / s["kwh"]) if s["kwh"] > 0.001 else None,
+            })
+        return out
 
     async def pool_setzen(self, m: dict[str, Any], host: str, port: int, user: str, passwort: str = "x") -> str | None:
         """Solo-Pool und Adresse in AxeOS eintragen (alte flache Felder oder neue Pool-Liste) und neu starten."""
@@ -758,10 +978,18 @@ class Kleinminer:
             a = self.api.get(m["id"]) or {}
             z = self.z.setdefault(m["id"], {})
             sh = a.get("shares")
+            neu_sh = 0.0
             if a.get("ok") and sh is not None:
                 if z.get("shares_alt") is not None and sh >= z["shares_alt"]:
-                    st["shares"] = st.get("shares", 0.0) + (sh - z["shares_alt"])
+                    neu_sh = float(sh - z["shares_alt"])
+                    st["shares"] = st.get("shares", 0.0) + neu_sh
                 z["shares_alt"] = sh
+            if m.get("ip") and a.get("ok"):
+                ps = self.pstat.setdefault(m["id"], {}).setdefault(self.akt_profil(m["id"]), {"h": 0.0, "kwh": 0.0, "ghh": 0.0, "shares": 0.0})
+                ps["h"] = ps.get("h", 0.0) + dt / 3600
+                ps["kwh"] = ps.get("kwh", 0.0) + kwh
+                ps["ghh"] = ps.get("ghh", 0.0) + self.hash_gh(m) * dt / 3600
+                ps["shares"] = ps.get("shares", 0.0) + neu_sh
         # nur die letzten 13 Monate behalten
         for kid in list(self.stats):
             for mo in sorted(self.stats[kid])[:-13]:
@@ -859,6 +1087,14 @@ class Kleinminer:
             self._diff_at = jetzt
             self.c.hass.async_create_task(self.difficulty_holen())
         self.statistik_zaehlen(liste)
+        if self.c.cfg("km_fw_hinweis") and jetzt - self._fw_at >= FW_S and any(m.get("ip") for m in liste) and self.api:
+            self._fw_at = jetzt
+            self.c.hass.async_create_task(self.fw_pruefen(liste))
+        try:
+            await self.pool_waechter(liste, jetzt)
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Kleine Miner: Pool-Wächter fehlgeschlagen", exc_info=True)
+        self._tune_weiter()
         for m in liste:
             if (self.tune.get(m["id"]) or {}).get("status") == "laeuft":
                 try:
@@ -878,14 +1114,26 @@ class Kleinminer:
         max_temp = _f(cfg("km_max_temp"), 75)
         reserve = _f(cfg("km_reserve_w"), 30)
         drosseln = bool(cfg("km_drosseln"))
+        auto = bool(cfg("km_auto_profil"))
         sonne = [m for m in liste if m["modus"] == "sonne" and self.steuerbar(m)]
         self.budget = self._budget(sonne)
+
+        def dw(m: dict[str, Any]) -> float | None:
+            if auto and self.profile_ok(m):
+                return m["watt"] * 0.75  # Eco statt Drossel
+            return self.watt_drossel(m) if drosseln else None
+
         wunsch = stufen_zuteilen(
             self.budget or 0.0,
-            [(m["id"], m["watt"], self.stufe(m), self.watt_drossel(m) if drosseln else None) for m in sonne],
+            [(m["id"], m["watt"], ("drossel" if self.akt_profil(m["id"]) == "eco" else "voll") if auto and self.profile_ok(m) and self.laeuft(m) else self.stufe(m), dw(m)) for m in sonne],
             reserve,
             min(reserve, 20.0),
         )
+        rest = (self.budget or 0.0) - sum((m["watt"] if wunsch.get(m["id"]) == "voll" else (dw(m) or 0.0)) for m in sonne if wunsch.get(m["id"], "aus") != "aus")
+        from homeassistant.util import dt as dt_util
+
+        jt = dt_util.now()
+        nacht = bool(cfg("km_nacht_aktiv")) and in_fenster(jt.hour + jt.minute / 60, _f(cfg("km_nacht_von"), 22), _f(cfg("km_nacht_bis"), 7))
         gestartet = 0
         for m in liste:
             z = self.z.setdefault(m["id"], {})
@@ -901,9 +1149,10 @@ class Kleinminer:
                 if an is False:
                     await self._schalten(m, True)
                 continue
-            if self.profil.get(m["id"]) == "turbo" and a.get("ok") and (temp >= _f(cfg("km_tune_temp"), 65) or vr >= _f(cfg("km_tune_vr"), 80)):
-                if await self.profil_setzen(m["id"], "standard") is None:
-                    self.c.notifier._send("km_turbo", f"🚀 {m['name']}: Turbo zu heiß", f"{temp:.0f} °C / VR {vr:.0f} °C – zurück auf Standard.", [], force=True)
+            if self.akt_profil(m["id"]) == "turbo" and a.get("ok") and (temp >= _f(cfg("km_tune_temp"), 65) or vr >= _f(cfg("km_tune_vr"), 80)):
+                z["turbo_sperre"] = jetzt + 3600
+                if await self.profil_setzen(m["id"], "standard", merken=self.profil.get(m["id"]) == "turbo") is None:
+                    self.push(f"km_turbo_{m['id']}", f"🚀 {m['name']}: Turbo zu heiß", f"{temp:.0f} °C / VR {vr:.0f} °C – zurück auf Standard.", m["id"], [("eco", "🌱 Eco"), ("ok", "OK")])
             if m["modus"] == "frei" or not self.steuerbar(m):
                 z["grund"] = "nicht gesteuert" if m["modus"] == "frei" else "nur Anzeige"
                 continue
@@ -931,6 +1180,32 @@ class Kleinminer:
                     z["grund"] = f"zu wenig Überschuss – Stopp in {stopp_s - (jetzt - z['zuwenig_seit']):.0f} s"
                     continue
                 z["grund"] = ("Überschuss – gedrosselt" if ziel_stufe == "drossel" else "Überschuss") if soll else ("wartet auf Überschuss" if self.budget is not None else "kein PV-Sensor")
+            # Profil-Automatik (Überschuss) und Nacht-Profil
+            gesteuert = (auto and m["modus"] == "sonne" or nacht) and self.profile_ok(m)
+            if gesteuert and soll and an and a.get("ok"):
+                basis = self.profil.get(m["id"], "standard")
+                ziel_p, grund = basis, ""
+                if nacht:
+                    ziel_p, grund = str(cfg("km_nacht_profil") or "eco"), "🌙 Nacht-Profil"
+                elif ziel_stufe == "drossel":
+                    ziel_p, grund = "eco", "Auto: wenig Überschuss"
+                elif jetzt >= float(z.get("turbo_sperre") or 0):
+                    extra = max(_f(cfg("km_turbo_rest"), 40), m["watt"] * 0.3)
+                    if rest >= extra:
+                        ziel_p, grund = "turbo", "Auto: viel Überschuss"
+                        rest -= extra
+                if ziel_p == "getunt" and not self.getunt.get(m["id"]):
+                    ziel_p = "standard"
+                if ziel_p == "turbo" and jetzt < float(z.get("turbo_sperre") or 0):
+                    ziel_p = "standard"
+                self.auto_grund[m["id"]] = grund
+                if ziel_p != self.akt_profil(m["id"]) and jetzt - float(self.prof_at.get(m["id"]) or -1e9) >= PROFIL_WECHSEL_S:
+                    if await self.profil_setzen(m["id"], ziel_p, merken=False) is None:
+                        z["grund"] += f" – Profil {ziel_p}"
+                continue
+            if not gesteuert and self.aktiv.get(m["id"]) and self.aktiv[m["id"]] != self.profil.get(m["id"], "standard") and a.get("ok") and jetzt - float(self.prof_at.get(m["id"]) or -1e9) >= 60:
+                self.auto_grund.pop(m["id"], None)
+                await self.profil_setzen(m["id"], self.profil.get(m["id"], "standard"))  # Automatik aus → zurück aufs gewählte Profil
             # Takt: gedrosselt nur im Modus Sonne, sonst wieder voll (höchstens alle 15 min umstellen)
             if an and a.get("ok") and m.get("ip"):
                 jetzt_stufe = self.stufe(m)
@@ -971,8 +1246,11 @@ class Kleinminer:
                 "schalter": bool(m.get("schalter")), "steuerbar": self.steuerbar(m), "grund": (self.z.get(m["id"]) or {}).get("grund", ""),
                 "stufe": self.stufe(m), "drosselbar": self.watt_drossel(m) is not None, "pool_ok": self.pool_passt(m),
                 "pool": a.get("pool"), "bloecke": self.block_zahl.get(m["id"], 0),
-                "profil": self.profil.get(m["id"], "standard"), "freq": a.get("freq"), "volt": a.get("volt"),
-                "vr_temp": a.get("vr_temp"), "profile_ok": bool(m.get("ip")) and bool((self.asic.get(m["id"]) or {}).get("f_default") or (self.asic.get(m["id"]) or {}).get("opts")),
+                "profil": self.akt_profil(m["id"]), "basis": self.profil.get(m["id"], "standard"), "auto_grund": self.auto_grund.get(m["id"], ""),
+                "freq": a.get("freq"), "volt": a.get("volt"),
+                "vr_temp": a.get("vr_temp"), "profile_ok": self.profile_ok(m),
+                "version": a.get("version"), "fw_neu": self.fw_neu(m["id"]), "fallback": bool(a.get("fallback")), "ersatz_ok": a.get("ersatz_ok"),
+                "pool_still": self.pool_still_min(m["id"]), "tune_wartet": m["id"] in self.tune_warte,
                 "getunt": self.getunt.get(m["id"]), "tune": self.tune_anzeige(m["id"]),
                 "jth": round(w / (gh / 1000), 1) if w and gh else None,
             })
@@ -991,6 +1269,9 @@ class Kleinminer:
             "bloecke": self.bloecke[-5:],
             "liste": out,
             "stats": self.statistik(liste),
+            "profil_stats": self.profil_vergleich(),
+            "tune_warte": [m["name"] for m in liste if m["id"] in self.tune_warte],
+            "fw": self.fw or None,
         }
 
     def statistik(self, liste: list[dict[str, Any]]) -> list[dict[str, Any]]:

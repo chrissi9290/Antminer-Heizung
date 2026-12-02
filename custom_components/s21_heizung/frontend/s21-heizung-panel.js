@@ -2,17 +2,26 @@
  * Energiezentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.7.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.7.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.7.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.7.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=3.7.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.8.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.8.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.8.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.8.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=3.8.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "3.7.0";
+const PANEL_VERSION = "3.8.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["3.8.0", [
+    ["<b>⚙️ Profil folgt dem Überschuss:</b> kleine Miner laufen bei viel Sonne im Turbo, bei wenig im Eco statt auszugehen.", "<b>Profile follows surplus.</b>"],
+    ["<b>🌙 Nacht-Profil:</b> nachts automatisch leise (Eco) – Zeiten frei wählbar.", "<b>Night profile.</b>"],
+    ["<b>🎯 Alle tunen:</b> alle Bitaxe nacheinander, z. B. über Nacht.", "<b>Tune all, one after another.</b>"],
+    ["<b>⛏️ Pool-Wächter & 🛟 Ersatz-Pool:</b> keine Shares mehr → Push und Neustart; Ersatz-Pool für alle mit einem Klick.", "<b>Pool watchdog & fallback pool.</b>"],
+    ["<b>🔔 Push mit Knöpfen:</b> z. B. „Turbo zu heiß → Eco“, „Tune fertig → Vorheriges Profil“, „Keine Shares → Neu starten“.", "<b>Actionable notifications.</b>"],
+    ["<b>📊 Profil-Vergleich</b> in der Statistik, <b>⬆️ Hinweis auf neue AxeOS-Versionen</b>.", "<b>Profile comparison, firmware hint.</b>"],
+    ["<b>🩺 Diagnose-Datei</b> jetzt anonymisiert (IP, Adressen, Standort), dazu ein <b>Fehlerprotokoll</b> unter ⚙ Einstellungen › Check & Hilfe.", "<b>Anonymous diagnostics, error log.</b>"],
+  ]],
   ["3.7.0", [
     ["<b>Kleine Miner – Profile:</b> 🌱 Eco, ⚖️ Standard, 🚀 Turbo und 🎯 Getunt je Miner oder für alle (AxeOS mit IP). Turbo fällt bei Hitze automatisch auf Standard zurück.", "<b>Small miners – profiles:</b> Eco, Standard, Turbo, Tuned."],
     ["<b>🎯 Auto-Tune:</b> sucht Takt und Kernspannung für beste Effizienz oder höchste Hashrate (wählbar) – mit Temperatur-, Spannungs- und Stabilitätsgrenzen; Ergebnis wird Profil „Getunt“.", "<b>🎯 Auto-tune:</b> best efficiency or highest hashrate."],
@@ -312,6 +321,16 @@ const SETTINGS_DEFAULT = {
   km_tune_temp: 65,
   km_tune_vr: 80,
   km_tune_min_pct: 94,
+  km_auto_profil: 0,
+  km_turbo_rest: 40,
+  km_nacht_aktiv: 0,
+  km_nacht_von: 22,
+  km_nacht_bis: 7,
+  km_nacht_profil: "eco",
+  km_pool_still_min: 30,
+  km_pool_neustart: 1,
+  km_ersatz_pool: "stratum+tcp://public-pool.io:21496",
+  km_fw_hinweis: 1,
   neg_aktiv: 1,
   neg_schwelle_ct: 0,
   neg_push: 1,
@@ -513,6 +532,15 @@ const SETTINGS_FIELDS = [
   ["Kleine Miner (Lotto / Solo)", "km_tune_temp", "Auto-Tune & Turbo: Chip höchstens", "°C", 1],
   ["Kleine Miner (Lotto / Solo)", "km_tune_vr", "Auto-Tune & Turbo: Spannungsregler höchstens", "°C", 1],
   ["Kleine Miner (Lotto / Solo)", "km_tune_min_pct", "Stabil, wenn die Hashrate mindestens … der erwarteten erreicht", "%", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_auto_profil", "Profil folgt dem Überschuss (viel Sonne → Turbo, wenig → Eco, sonst gewähltes Profil)", "", 1, "bool"],
+  ["Kleine Miner (Lotto / Solo)", "km_turbo_rest", "Turbo erst ab so viel freiem Überschuss je Miner", "W", 5],
+  ["Kleine Miner (Lotto / Solo)", "km_nacht_aktiv", "Zeitplan: nachts ein anderes Profil (z. B. leise)", "", 1, "bool"],
+  ["Kleine Miner (Lotto / Solo)", "km_nacht_von", "Nacht von", "Uhr", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_nacht_bis", "Nacht bis", "Uhr", 1],
+  ["Kleine Miner (Lotto / Solo)", "km_nacht_profil", "Profil in der Nacht", "", 0, "sel", [["eco", "🌱 Eco (leise, sparsam)"], ["standard", "⚖️ Standard"], ["getunt", "🎯 Getunt"]]],
+  ["Kleine Miner (Lotto / Solo)", "km_pool_still_min", "Pool-Wächter: Alarm, wenn so lange keine Shares (0 = aus)", "min", 5],
+  ["Kleine Miner (Lotto / Solo)", "km_pool_neustart", "Pool-Wächter: Miner dann automatisch neu starten", "", 1, "bool"],
+  ["Kleine Miner (Lotto / Solo)", "km_fw_hinweis", "Hinweis, wenn eine neue AxeOS-Version erscheint", "", 1, "bool"],
   ["Anlagen-Baukasten", "puffer_anzahl", "Anzahl Pufferspeicher", "", 0, "sel", [["1", "1"], ["2", "2"], ["3", "3"]]],
   ["Anlagen-Baukasten", "hk_anzahl", "Anzahl Heizkreise", "", 0, "sel", [["1", "1"], ["2", "2"], ["3", "3"]]],
   ["Anlagen-Baukasten", "hk1_art", "Heizkreis 1", "", 0, "sel", [["heizkoerper", "Heizkörper"], ["fussboden", "Fußbodenheizung"]]],
@@ -1516,6 +1544,8 @@ class S21HeizungPanel extends HTMLElement {
     this.$("demo-open").addEventListener("click", () => this._demoStart());
     this.$("demo-stop").addEventListener("click", () => this._demoStop());
     this.$("diag-btn").addEventListener("click", () => this._diagnose());
+    this.$("pk-neu").addEventListener("click", () => this._protokoll());
+    this.$("pk-leer").addEventListener("click", () => this._protokoll(true));
     this.$("pv-neu").addEventListener("click", () => this._renderPool(true));
     this.$("jb-btn").addEventListener("click", () => this._jahresbericht());
     this.$("st-csv").addEventListener("click", () => this._steuerCsv());
@@ -2730,6 +2760,7 @@ class S21HeizungPanel extends HTMLElement {
     } catch (e) {}
     v.querySelectorAll("section[data-stab]").forEach((sec) => (sec.hidden = sec.dataset.stab !== this._stabAkt));
     v.querySelectorAll("[data-stab-btn]").forEach((b) => b.classList.toggle("sel", b.dataset.stabBtn === this._stabAkt));
+    if (this._stabAkt === "check" && this._hass) this._protokoll();
   }
 
   _buildSettingsForm() {
@@ -4051,13 +4082,29 @@ class S21HeizungPanel extends HTMLElement {
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `antminer-heizung-diagnose-${new Date().toISOString().slice(0, 16).replace(":", "")}.json`;
+      a.download = `energiezentrale-diagnose-${new Date().toISOString().slice(0, 16).replace(":", "")}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     } catch (e) {
       alert(`Diagnose fehlgeschlagen: ${e.message || e.code || e}`);
+    }
+  }
+
+  async _protokoll(leeren = false) {
+    const box = this.$("pk-liste");
+    if (!box) return;
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/protokoll", leeren });
+      const l = r.eintraege || [];
+      box.innerHTML = l.length
+        ? `<div class="pk">${l
+            .map((e) => `<div class="pk-e ${e.stufe === "WARNING" ? "w" : "e"}"><span class="pk-z">${new Date(e.zeit * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> <b>${e.stufe === "WARNING" ? "⚠ Warnung" : "⛔ Fehler"}</b> <span class="dim">${escapeHtml(e.quelle)}</span>${e.anzahl > 1 ? ` <span class="pill">${e.anzahl}×</span>` : ""}<div>${escapeHtml(e.text)}</div></div>`)
+            .join("")}</div>`
+        : `<p class="dim">✅ Keine Warnungen oder Fehler seit dem letzten Start.</p>`;
+    } catch (e) {
+      box.innerHTML = `<p class="dim">${escapeHtml(e.message || String(e))}</p>`;
     }
   }
 
@@ -6958,7 +7005,13 @@ ${KB_HTML}
       <button class="ghost" data-k="diag-btn">🩺 Diagnose herunterladen</button>
       <label class="lang-sel">Sprache / Language <select data-k="lang-sel"><option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="nl">Nederlands</option><option value="es">Español</option></select></label>
     </div>
-    <p class="dim small">Bei Problemen die Diagnose-Datei an den Fehlerbericht hängen (GitHub → Issues). Passwörter, Bitcoin-Adresse und Benutzernamen sind darin geschwärzt.</p>
+    <p class="dim small">Bei Problemen die Diagnose-Datei mitschicken. Passwörter, Bitcoin-Adressen, IP-Adressen, Benutzernamen, E-Mails und Standort sind darin unkenntlich gemacht.</p>
+  </section>
+
+  <section data-stab="check" class="card">
+    <div class="card-head"><h3>Fehlerprotokoll</h3><div class="chips"><button class="ghost" data-k="pk-neu">↻ Aktualisieren</button><button class="ghost" data-k="pk-leer">Leeren</button></div></div>
+    <div data-k="pk-liste"><p class="dim">Lädt …</p></div>
+    <p class="dim small">Die letzten 50 Warnungen und Fehler der Energiezentrale – ohne in die Home-Assistant-Logs zu müssen. Gleiche Meldungen werden zusammengefasst. Nach einem Neustart von Home Assistant beginnt die Liste neu.</p>
   </section>
 
   <section data-stab="check" class="card">
@@ -7141,6 +7194,11 @@ b.pos, td.pos { color: #2e7d32; } b.neg, td.neg { color: #d84336; }
 input.vorgabe-fehlt { color: var(--secondary-text-color) !important; opacity: .55; border-color: var(--divider-color, #ccc) !important; }
 .h1 { font-size: 22px; font-weight: 700; letter-spacing: .2px; }
 .sub { font-size: 13px; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
+.pk-e { padding: 6px 10px; border-radius: 8px; font-size: 13px; border-left: 4px solid #e5534b; background: rgba(229,83,75,.08); }
+.pk-e.w { border-left-color: #d29922; background: rgba(210,153,34,.08); }
+.pk-e .pk-z { font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
+.pk-e .pill { display: inline; padding: 0 6px; font-size: 11px; background: rgba(127,127,127,.2); }
 .pill { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: rgba(255,255,255,.18); font-weight: 600; font-size: 14px; backdrop-filter: blur(6px); }
 .pill .dot { width: 10px; height: 10px; border-radius: 50%; background: #ccc; }
 .pill.ok .dot { background: #7dffb0; box-shadow: 0 0 10px #7dffb0; animation: pulse 2s infinite; }

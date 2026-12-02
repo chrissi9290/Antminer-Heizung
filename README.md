@@ -9,7 +9,18 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
-### Neu in 3.7
+### Neu in 3.8
+
+- **Profil folgt dem Überschuss:** kleine Miner (AxeOS) laufen bei viel Sonne im 🚀 Turbo, bei wenig im 🌱 Eco statt auszugehen, sonst im gewählten Profil. Höchstens ein Wechsel alle 15 min.
+- **Nacht-Profil:** zu frei wählbaren Zeiten automatisch Eco (leise) oder ein anderes Profil.
+- **Alle tunen:** alle Bitaxe nacheinander automatisch tunen.
+- **Pool-Wächter:** keine neuen Shares seit 30 min → Push und automatischer Neustart. **Ersatz-Pool** (Fallback) mit einem Klick an alle Miner.
+- **Push-Nachrichten mit Knöpfen** (HA-App): Eco, Neu starten, Vorheriges Profil …
+- **Profil-Vergleich** (Laufzeit, Ø Watt, Ø Hashrate, J/TH, Shares je kWh) in der Statistik der kleinen Miner.
+- **Hinweis auf neue AxeOS-Firmware** (Kachel + einmal Push).
+- **Diagnose-Datei anonymisiert** und **Fehlerprotokoll** im Panel (⚙ Einstellungen › Check & Hilfe).
+
+## Neu in 3.7
 
 - **Profile für kleine Miner** (AxeOS mit IP): 🌱 Eco, ⚖️ Standard, 🚀 Turbo, 🎯 Getunt – je Miner oder für alle. Turbo fällt bei Hitze automatisch auf Standard zurück.
 - **🎯 Auto-Tune:** probiert Takt und Kernspannung in Stufen (nur Werte, die der Miner anbietet), Ziel wählbar: beste Effizienz oder höchste Hashrate. Grenzen für Chip- und Spannungsregler-Temperatur, Abbruch bei Absturz/Fehlern. Das Ergebnis wird als Profil „Getunt“ gespeichert.
