@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "3.8.0"
+VERSION = "3.8.1"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -121,6 +121,9 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("wp_sg1", "", ["switch", "input_boolean"], "Wärmepumpe SG-Ready Kontakt 1 (optional)", "Heat pump SG-Ready contact 1"),
         ("wp_sg2", "", ["switch", "input_boolean"], "Wärmepumpe SG-Ready Kontakt 2 (optional)", "Heat pump SG-Ready contact 2"),
         ("wp_leistung", "", ["sensor"], "Wärmepumpe Leistung (W, optional)", "Heat pump power (W)"),
+        ("wp_betrieb", "", ANY_ONOFF, "Wärmepumpe läuft (optional, z. B. Verdichter/Betriebsmeldung)", "Heat pump running"),
+        ("wp_vorlauf", "", ["sensor"], "Wärmepumpe Vorlauf in den Puffer (optional)", "Heat pump flow to buffer"),
+        ("wp_ruecklauf", "", ["sensor"], "Wärmepumpe Rücklauf aus dem Puffer (optional)", "Heat pump return from buffer"),
         ("st_kollektor", "", ["sensor"], "Solarthermie Kollektortemperatur (optional)", "Solar thermal collector temperature"),
         ("st_pumpe", "", ANY_ONOFF, "Solarthermie Pumpe (optional)", "Solar thermal pump"),
         ("hk2_pumpe", "", ["switch", "binary_sensor", "input_boolean"], "Heizkreis 2 Pumpe (optional, z. B. Fußbodenheizung)", "Heating circuit 2 pump"),
@@ -330,6 +333,7 @@ SETTINGS: dict[str, Any] = {
     "spar_ziel_sats": 0.0,
     "spar_push": 1.0,
     # 3.0: Wärmepumpe SG-Ready, Solarthermie, Frostschutz, Baukasten
+    "wp_puffer": 0.0,  # Wärmepumpe lädt den Puffer (eigene Einheit in der Anlage)
     "wp_sg_aktiv": 0.0,
     "wp_vorrang": "auto",
     "wp_sg_ab_w": 1500.0,

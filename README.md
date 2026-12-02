@@ -9,7 +9,11 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
-### Neu in 3.8
+### Neu in 3.8.1
+
+- **Wärmepumpe am Puffer** als eigene Einheit in der Anlage (Ausstattung › „Wärmepumpe lädt den Puffer“): Stromaufnahme, geschätzte Wärme über die JAZ, Vor-/Rücklauf, Betriebsmeldung und SG-Ready-Stufe. Neue optionale Sensoren: Wärmepumpe läuft, Vorlauf, Rücklauf.
+
+## Neu in 3.8
 
 - **Profil folgt dem Überschuss:** kleine Miner (AxeOS) laufen bei viel Sonne im 🚀 Turbo, bei wenig im 🌱 Eco statt auszugehen, sonst im gewählten Profil. Höchstens ein Wechsel alle 15 min.
 - **Nacht-Profil:** zu frei wählbaren Zeiten automatisch Eco (leise) oder ein anderes Profil.
