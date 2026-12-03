@@ -9,7 +9,46 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
-### Neu in 3.8.1
+### Neu in 4.0
+
+- **Statistiken zurücksetzen** (⚙ › Check & Hilfe) mit Bestätigungsdialog; optional auch alles Gelernte. Einstellungen und Zuordnung bleiben.
+- **Nur beobachten:** rechnet und entscheidet wie immer, schaltet aber nichts (Dienste, Miner-API, AxeOS). Liste „hätte geschaltet“; Sicherheitsabschaltungen gelten weiter.
+- **Selbsttest:** fehlende/offline Sensoren, falsche Einheiten (W/kWh/°C), unplausible Werte, Vorzeichen am Netzsensor, vertauschte Fühler, widersprüchliche Einstellungen – nach dem Start, alle 6 h, im Anlagen-Check; Push bei Fehlern.
+- **Einfach/Experte:** Einstellungen zeigen standardmäßig nur die wichtigen Werte.
+- **Assistent:** neue Schritte für Wärmepumpe, PV-Erzeugung, Akku, Räume und „Erst nur beobachten“. **Demo** um Strategie/Wärmepumpe erweitert.
+- **Energiefluss live** (Übersicht) und als Dashboard-Karte `type: custom:energiezentrale-fluss-card` (Optionen: `title`, `kompakt: true`).
+- **48-Stunden-Plan für alles** (Seite Strategie): stündlich PV-Prognose, Preis, Außentemperatur, Wärmebedarf; Verteilung auf Akku, E-Auto, Wärmepumpe, Miner in der Reihenfolge des Energiemanagers; Puffer als Wärmespeicher; Rest-Wärme in den günstigsten Stunden (die Wärmepumpe folgt dem Plan).
+- **Mehr Miner-Typen** über pyasic: WhatsMiner (API-/RPC-Passwort), Avalon Nano/Mini/Q (Arbeitsmodus Eco/Standard/Super statt Leistungsziel), LuxOS, VNish, IceRiver; Anzeige von Hersteller/Firmware mit Hinweisen.
+- **Wärmepumpe lädt Puffer 1, 2 oder 3** (mit eigenem Inhalt) – Strategie und Schaubild richten sich danach.
+- **Tests:** `python3 tests/run_all.py` (läuft auch automatisch bei jedem Push).
+
+## Neu in 3.11
+
+- **Heizkurven-Berater:** sammelt alle 30 min Außentemperatur, Heizkreis-Vorlauf und die Abweichung des kältesten Raums; empfiehlt eine flachere/niedrigere Heizkurve mit COP-Gewinn und € pro Jahr. Optional: Puffer-Solltemperatur der Wärmepumpe automatisch auf den heute nötigen Vorlauf (+3 K) setzen.
+- **Kälte-Vorsorge:** Frost unter X °C, Temperatursturz oder Unwetter in den nächsten zwei Tagen → Puffer vorher mit Sonne oder in günstigen Stunden laden, Push.
+- **Gesundheit der Wärmepumpe:** Abtau-Erkennung (Vorlauf unter Rücklauf; Anzahl, Dauer, Energie), Spreizung zu groß/klein, Vorlauf zu hoch, COP 20 % unter dem gelernten Wert – Push (höchstens alle 12 h je Art).
+- **Rückblick:** je Tag Plan (vom Vorabend) gegen Wirklichkeit und die Alternativen „nur Wärmepumpe“ / „nur Miner“ mit derselben Sonne; Summen für 7 und 30 Tage.
+- **Monats- und Jahresbericht** (Wärme je Quelle, Arbeitszahl, Mining, Einspeisung, Ersparnis, CO₂) zum Drucken/als PDF; Push am Monatsende.
+- **Was wäre, wenn:** rechnet mit Außentemperatur und PV-Erzeugung aus der Home-Assistant-Statistik (bis 1 Jahr) durch, was mehr PV, weitere Miner, ein größerer Puffer, eine andere Wärmepumpe oder eine andere Einspeisevergütung gebracht hätten – mit Amortisation.
+- Die Wärme der Wärmepumpe zählt jetzt beim gelernten Wärmebedarf des Hauses mit.
+
+## Neu in 3.10
+
+- **Günstige Stunden (dynamischer Tarif):** Rest-Wärme lädt die Wärmepumpe in den billigsten Stunden der nächsten 24 h in den Puffer vor; die Strategie rechnet mit diesem Preis.
+- **Puffer überladen:** bei Sonne über die normale Grenze hinaus (bis einstellbar 60 °C) – per SG-Ready Stufe 4 und/oder Solltemperatur-Entität, nur wenn der COP ≥ 2 ist und es sich gegenüber dem Miner lohnt.
+- **Warmwasser zur besten Zeit:** Einmal-Ladung und Legionellenschaltung der Wärmepumpe zur sonnigsten Stunde (10–16 Uhr).
+- **Takt-Wächter:** Starts je Stunde/Tag, Ø Laufzeit, Kurzläufe, Push bei Takten.
+- **Energiemanager:** Wärmepumpe bekommt einen festen Platz in der Reihenfolge; die Strategie tauscht Wärmepumpe und Miner je Tag. E-Autos vor der Wärme werden im 3-Tage-Plan abgezogen; Wallbox-Modus „Ziel“ lädt mit dynamischem Tarif in den günstigsten Stunden vor der Abfahrt.
+
+## Neu in 3.9
+
+- **Neue Seite „Strategie“ (Miner oder Wärmepumpe?)** für heute, morgen und übermorgen: PV-Prognose, Überschuss, Wärmebedarf nach Außentemperatur, COP tagsüber/nachts. Der Überschuss wird so verteilt, dass möglichst viel Wärme aus der Sonne kommt, nichts unnötig eingespeist wird und unterm Strich das meiste Geld bleibt (Mining-Ertrag + Einspeisung − Kosten der Restwärme). Vergleich mit „nur Wärmepumpe“ und „nur Miner“.
+- **Wärmepumpe als aktive Heizung:** Strategie steuert per SG-Ready oder Freigabe-Schalter; der Miner hält so lange Überschuss für die Wärmepumpe frei. Springt sie nicht an, übernimmt der Miner.
+- **Modus:** automatisch (empfohlen), eigene Schwelle („Miner ab X kWh PV-Prognose“, mit Empfehlung), immer Wärmepumpe oder immer Miner zuerst.
+- **COP:** aus Datenblatt (A2/A7, Vorlauf) und selbst gemessen – Wärme aus Wärmeleistungs-Sensor, Wärmemengenzähler oder Durchfluss × Spreizung. Gemessene JAZ (7/30/365 Tage).
+- **Wärmepreis-Vergleich** je Tag: Wärmepumpe/Miner mit Sonnen- oder Netzstrom, Zusatzheizung.
+
+## Neu in 3.8.1
 
 - **Wärmepumpe am Puffer** als eigene Einheit in der Anlage (Ausstattung › „Wärmepumpe lädt den Puffer“): Stromaufnahme, geschätzte Wärme über die JAZ, Vor-/Rücklauf, Betriebsmeldung und SG-Ready-Stufe. Neue optionale Sensoren: Wärmepumpe läuft, Vorlauf, Rücklauf.
 
