@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -345,6 +345,17 @@ SETTINGS: dict[str, Any] = {
     "ki_lernen": 1.0,  # Strategie lernt selbst nach (Überschuss-Korrektur, Vorliebe WP/Miner)
     "hashmarkt": 1.0,  # Hashrate-Verkauf (NiceHash) mit dem eigenen Mining vergleichen
     "hashmarkt_push_pct": 15.0,
+    "hashmarkt_th": 0.0,  # eigene Hashrate für € je Tag (0 = aus den Minern)
+    "hashmarkt_jth": 0.0,  # Effizienz für ct je kWh (0 = gemessen)
+    "hashmarkt_gebuehr": 2.0,  # NiceHash-Gebühr für Verkäufer in %
+    "hashmarkt_btc_ph": 0.0,
+    "notbetrieb": 1.0,  # Ersatzregel bei Sensor-Ausfall
+    "ziel_sats": 0.0,  # Sats-Ziel (0 = aus)
+    "ziel_sats_bis": "",
+    "ziel_sats_ab": "",
+    "ziel_netz_eur": 0.0,  # Netzstrom-Budget der Miner je Monat (0 = aus)
+    "ziel_autopilot": 0.0,
+    "ziel_max_ct": 15.0,  # Aufholen mit Netzstrom nur unter diesem Preis  # eigener Preis in BTC je PH/s und Tag (0 = NiceHash-Markt)
     "saison_assistent": 1.0,
     "experte": 0.0,  # alle Einstellungen zeigen
     "wp_puffer": 0.0,  # Wärmepumpe lädt den Puffer (eigene Einheit in der Anlage)
@@ -612,7 +623,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

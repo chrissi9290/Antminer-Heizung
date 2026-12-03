@@ -1185,6 +1185,43 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     connection.send_result(msg["id"], d)
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/vorschau", vol.Required("aenderung"): dict})
+@callback
+def ws_vorschau(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Was hätte eine Einstellung in den letzten 7 Tagen bewirkt?"""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    try:
+        connection.send_result(msg["id"], ctrl.vorschau.rechnen(msg["aenderung"]))
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Vorschau fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", str(err))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/fluss_rueckblick", vol.Optional("zeitraum", default="tag"): vol.In(["tag", "woche", "monat", "jahr"]), vol.Optional("bis"): str})
+@callback
+def ws_fluss_rueckblick(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Energiefluss-Rückblick (Sankey) für Tag/Woche/Monat/Jahr."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    connection.send_result(msg["id"], ctrl.flussbilanz.zeitraum(msg["zeitraum"], msg.get("bis")))
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ziele"})
+@callback
+def ws_ziele(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Ertrags-Ziele: Fortschritt, Prognose, Autopilot."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    connection.send_result(msg["id"], {**ctrl.ziele.anzeige(), "notbetrieb": ctrl.notbetrieb.anzeige(), "vorschau_h": ctrl.vorschau.stunden()})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/warum"})
 @callback
 def ws_warum(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -1516,7 +1553,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

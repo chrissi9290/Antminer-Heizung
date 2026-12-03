@@ -1,5 +1,5 @@
 /* Energiezentrale – Strategie: Miner oder Wärmepumpe? Plan für heute, morgen, übermorgen */
-import { wmo } from "./s21-heizung-haus.js?v=4.1.0";
+import { wmo } from "./s21-heizung-haus.js?v=4.2.0";
 
 export const STRAT_NAV = `<button data-view="strategie">🧭 Strategie</button>`;
 
@@ -107,7 +107,10 @@ export const STRAT_CSS = `
 .hm-vgl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .hm-vgl > div { background: rgba(127,127,127,.08); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
 .hm-vgl > div.besser { background: rgba(46,157,87,.12); }
-.hm-vgl small { color: var(--secondary-text-color); font-size: 12px; } .hm-vgl b { font-size: 18px; }
+.hm-vgl small { color: var(--secondary-text-color); font-size: 12px; } .hm-vgl b { font-size: 18px; } .hm-vgl small b { font-size: 12px; color: var(--primary-text-color); }
+.hm-fehlt { margin: 4px 0 6px; padding-left: 18px; }
+.hm-form summary { cursor: pointer; font-weight: 600; font-size: 13px; margin: 4px 0; }
+.hm-form .sg-form input { width: 120px; }
 .sg-tage { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
 @media (max-width: 1000px) { .sg-tage { grid-template-columns: 1fr; } }
 .sg-tag { display: flex; flex-direction: column; gap: 10px; }
@@ -222,7 +225,19 @@ export function installStrategie(cls, h) {
     }
     this.$("sg-saison").innerHTML = this._sgSaison(A.saison || {});
     this.$("sg-ki").innerHTML = this._sgKi(A.ki || {});
-    this.$("sg-hm").innerHTML = this._sgHashmarkt(A.hashmarkt || {});
+    {
+      const hmBox = this.$("sg-hm");
+      if (!hmBox.contains(this.shadowRoot.activeElement)) {
+        const offen = !!hmBox.querySelector("details.hm-form[open]");
+        const html = this._sgHashmarkt(A.hashmarkt || {});
+        if (html !== this._hmHtml) {
+          this._hmHtml = html;
+          hmBox.innerHTML = html;
+          const d = hmBox.querySelector("details.hm-form");
+          if (d && offen) d.open = true;
+        }
+      }
+    }
     const schalt = (k, an) => {
       const b = this.$(k);
       if (b) {
@@ -752,17 +767,33 @@ export function installStrategie(cls, h) {
 
   /* ---------- Hashmarkt (NiceHash) ---------- */
   P._sgHashmarkt = function (m) {
-    if (!m.an) return `<p class="dim">Aus. Vergleicht stündlich, was NiceHash für deine Hashrate zahlen würde, mit dem eigenen Mining.</p>`;
-    if (m.fehler && m.verkauf_eur == null) return `<p class="dim">${escapeHtml(m.fehler)} – nächster Versuch in einer Stunde.</p>`;
-    if (m.verkauf_eur == null) return `<p class="dim">Noch keine Daten. Braucht den Marktpreis von NiceHash und den eigenen Hashprice (Mining-Seite).</p>`;
-    if (m.unplausibel) return `<p class="dim">Die Werte passen gerade nicht zusammen (NiceHash ${fmt(m.verkauf_eur, 3)} € gegen eigenes Mining ${fmt(m.eigen_eur, 3)} € je TH/s und Tag) – wird nicht bewertet.</p>`;
+    if (!m.an) return `<p class="dim">Aus. Vergleicht stündlich, was NiceHash für deine Hashrate zahlen würde, mit dem eigenen Mining. Oben rechts einschalten.</p>`;
+    const e = m.einst || {};
+    const val = (k, d = "") => (e[k] == null || Number(e[k]) === 0 ? d : e[k]);
+    const form = `<details class="hm-form"${m.fehlt && m.fehlt.length ? " open" : ""}><summary>✎ Werte anpassen</summary>
+      <div class="sg-form">
+        <span>Deine Hashrate <span class="dim small">(leer = gemessen: ${m.th ? fmt(m.th, 0) + " TH/s" : "–"})</span></span><span><input type="number" min="0" step="1" data-hm="hashmarkt_th" value="${val("hashmarkt_th")}" placeholder="${m.th ? fmt(m.th, 0) : "z. B. 200"}"> TH/s</span>
+        <span>Effizienz <span class="dim small">(leer = gemessen: ${fmt(m.jth, 1)} J/TH)</span></span><span><input type="number" min="0" step="0.1" data-hm="hashmarkt_jth" value="${val("hashmarkt_jth")}" placeholder="${fmt(m.jth, 1)}"> J/TH</span>
+        <span>NiceHash-Gebühr</span><span><input type="number" min="0" step="0.1" data-hm="hashmarkt_gebuehr" value="${e.hashmarkt_gebuehr ?? 2}"> %</span>
+        <span>Eigener Verkaufspreis <span class="dim small">(leer = Marktpreis)</span></span><span><input type="number" min="0" step="0.00001" data-hm="hashmarkt_btc_ph" value="${val("hashmarkt_btc_ph")}" placeholder="${m.verkauf_btc_ph ? m.verkauf_btc_ph : "0.00045"}"> BTC/PH/Tag</span>
+        <span>Nachricht ab</span><span><input type="number" min="0" step="1" data-hm="hashmarkt_push_pct" value="${e.hashmarkt_push_pct ?? 15}"> % mehr</span>
+      </div>
+      <div class="ed-actions static"><button class="primary small" data-k="hm-save">Speichern</button><span class="ed-msg" data-k="hm-msg"></span></div>
+    </details>`;
+    if (m.fehlt && m.fehlt.length) {
+      return `<div class="sg-hinweis"><b>Für den Vergleich fehlt noch:</b><ul class="hm-fehlt">${m.fehlt.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul>${m.fehlt.some((f) => f.startsWith("NiceHash")) ? "Tipp: ↻ drücken, um es sofort neu zu versuchen – oder unten einen eigenen Preis eintragen (z. B. aus einem NiceHash-Angebot)." : ""}</div>${form}`;
+    }
+    if (m.unplausibel) return `<p class="dim">Die Werte passen gerade nicht zusammen (NiceHash ${fmt(m.verkauf_eur, 3)} € gegen eigenes Mining ${fmt(m.eigen_eur, 3)} € je TH/s und Tag) – wird nicht bewertet. Bitte Werte prüfen.</p>${form}`;
     const besser = m.pct > 0;
+    const zeit = m.zeit ? new Date(m.zeit * 1000).toLocaleTimeString(h.locale(), { hour: "2-digit", minute: "2-digit" }) : "";
     return `<div class="hm-vgl">
-        <div class="${besser ? "" : "besser"}"><small>⛏️ Selbst minen</small><b>${fmt(m.eigen_ct_kwh, 1)} ct/kWh</b><small>${fmt(m.eigen_eur, 3)} € je TH/s und Tag</small></div>
-        <div class="${besser ? "besser" : ""}"><small>💱 Bei NiceHash verkaufen</small><b>${fmt(m.verkauf_ct_kwh, 1)} ct/kWh</b><small>${fmt(m.verkauf_eur, 3)} € je TH/s und Tag, nach ${fmt(m.gebuehr_pct, 0)} % Gebühr</small></div>
+        <div class="${besser ? "" : "besser"}"><small>⛏️ Selbst minen</small><b>${fmt(m.eigen_ct_kwh, 1)} ct/kWh</b><small>${fmt(m.eigen_eur, 3)} € je TH/s und Tag</small>${m.eigen_tag != null ? `<small>bei ${fmt(m.th, 0)} TH/s: <b>${fmt(m.eigen_tag, 2)} € am Tag</b></small>` : ""}</div>
+        <div class="${besser ? "besser" : ""}"><small>💱 Bei NiceHash verkaufen</small><b>${fmt(m.verkauf_ct_kwh, 1)} ct/kWh</b><small>${fmt(m.verkauf_eur, 3)} € je TH/s und Tag, nach ${fmt(m.gebuehr_pct, 1)} % Gebühr</small>${m.verkauf_tag != null ? `<small>bei ${fmt(m.th, 0)} TH/s: <b>${fmt(m.verkauf_tag, 2)} € am Tag</b></small>` : ""}</div>
       </div>
       <p><b class="${besser ? "sg-x-ok" : ""}">${besser ? `Verkaufen bringt gerade ${fmt(m.pct, 0)} % mehr.` : `Selbst minen ist gerade ${fmt(-m.pct, 0)} % besser.`}</b></p>
-      <p class="dim small">Nur ein Vergleich – umgestellt wird nichts. Liegt NiceHash 6 Stunden lang mindestens ${fmt(Number((this._settings || {}).hashmarkt_push_pct ?? 15), 0)} % vorn, kommt eine Nachricht mit der Pool-Adresse. Beim Verkaufen gibt es keine Lotto-Chance auf einen eigenen Block, und die Auszahlung schwankt mit dem Markt.</p>`;
+      <div class="sg-kv"><span>Marktpreis${m.quelle === "manuell" ? " (eigene Eingabe)" : " NiceHash"}</span><b>${m.verkauf_btc_ph != null ? m.verkauf_btc_ph.toFixed(6).replace(".", ",") : "–"} BTC/PH/Tag</b><span>Bitcoin-Kurs</span><b>${m.kurs ? fmt(m.kurs, 0) + " €" : "–"}</b><span>Effizienz gerechnet</span><b>${fmt(m.jth, 1)} J/TH</b><span>Stand</span><b>${zeit}</b></div>
+      ${form}
+      <p class="dim small">Nur ein Vergleich – umgestellt wird nichts. Liegt NiceHash 6 Stunden lang mindestens ${fmt(Number(e.hashmarkt_push_pct ?? 15), 0)} % vorn, kommt eine Nachricht mit der Pool-Adresse (<code>${escapeHtml(m.stratum || "")}</code>, Benutzer = BTC-Adresse). Beim Verkaufen gibt es keine Lotto-Chance auf einen eigenen Block, und die Auszahlung schwankt mit dem Markt.</p>`;
   };
 
   /* ---------- „Warum?“ ---------- */
@@ -821,6 +852,13 @@ export function installStrategie(cls, h) {
       if (b.dataset.k === "ki-an") return this._putSettings({ ki_lernen: (this._sg && this._sg.ki && this._sg.ki.sl && this._sg.ki.sl.an) ? 0 : 1 }).then(() => this._sgLaden("neu"));
       if (b.dataset.k === "hm-an") return this._putSettings({ hashmarkt: (this._sg && this._sg.hashmarkt && this._sg.hashmarkt.an) ? 0 : 1 }).then(() => this._sgLaden("hashmarkt_neu"));
       if (b.dataset.k === "hm-neu") return this._sgLaden("hashmarkt_neu");
+      if (b.dataset.k === "hm-save") {
+        const w = {};
+        view.querySelectorAll("[data-hm]").forEach((inp) => (w[inp.dataset.hm] = Number(inp.value) || 0));
+        if (!w.hashmarkt_gebuehr && w.hashmarkt_gebuehr !== 0) w.hashmarkt_gebuehr = 2;
+        if (await this._putSettings(w)) this._sgLaden("hashmarkt_neu");
+        return;
+      }
       if (b.dataset.k === "ki-reset") {
         if (confirm("Alles Gelernte löschen (Hausverbrauch, Preis-Muster, Normalzustand, Strategie-Erfahrung)?")) this._sgLaden("ki_reset");
         return;

@@ -119,6 +119,14 @@ def erklaeren(c: Any) -> list[dict[str, Any]]:
         n_an = sum(1 for x in g if ": an" in x)
         out.append({"geraet": "💧 Pumpen", "zustand": f"{n_an} von {len(g)} an", "gruende": g, "art": "pumpe"})
 
+    # ---------------- Notbetrieb / Ziele
+    nb = getattr(c, "notbetrieb", None)
+    if nb is not None and nb.aktiv:
+        out.insert(0, {"geraet": "🛟 Notbetrieb", "zustand": "Ersatzregel aktiv", "gruende": list(nb.aktiv.values()), "art": "warn"})
+    zi = getattr(c, "ziele", None)
+    if zi is not None and zi.eingriff:
+        out.append({"geraet": "🎯 Ziel-Autopilot", "zustand": "greift ein", "gruende": [zi.eingriff], "art": "info"})
+
     # ---------------- Auffälligkeiten
     ki = getattr(c, "ki", None)
     if ki is not None and ki.auffaellig:

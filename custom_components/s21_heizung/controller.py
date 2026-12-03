@@ -378,10 +378,19 @@ class Controller:
         from .ki import Lernen
         from .hashmarkt import Hashmarkt
         from .saison import Saison
+        from .vorschau import Vorschau
+        from .notbetrieb import Notbetrieb
+        from .flussbilanz import Flussbilanz
+        from .ziele import Ziele
 
         self.ki = Lernen(self)
         self.hashmarkt = Hashmarkt(self)
         self.saison = Saison(self)
+        self.vorschau = Vorschau(self)
+        self.notbetrieb = Notbetrieb(self)
+        self.flussbilanz = Flussbilanz(self)
+        self.ziele = Ziele(self)
+        self._ziele_at = -1e9
         self.warum_daten: dict[str, Any] = {}
         self.miner_will = True
         self.netzladen: dict[str, Any] = {}
@@ -694,6 +703,17 @@ class Controller:
                 self.saison.tick()
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Energiezentrale: Saison-Assistent fehlgeschlagen", exc_info=True)
+            for name, f in (("Vorschau", self.vorschau.tick), ("Flussbilanz", self.flussbilanz.tick)):
+                try:
+                    f()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Energiezentrale: %s fehlgeschlagen", name, exc_info=True)
+            if time.monotonic() - self._ziele_at > 300:
+                self._ziele_at = time.monotonic()
+                try:
+                    self.ziele.tick()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Energiezentrale: Ziele fehlgeschlagen", exc_info=True)
             try:
                 await self.strat.tick()
             except Exception:  # noqa: BLE001
@@ -1160,6 +1180,19 @@ class Controller:
         return float(self.cfg("einspeiseverguetung") or 0) * 100 > float(self.rent.get("mining_ct") or 0)
 
     def inputs(self) -> dict[str, Any]:
+        """Eingangsgrößen der Regel – mit Notbetrieb (Sensor-Ausfall) und Ziel-Autopilot."""
+        i = self._inputs_roh()
+        try:
+            i = self.notbetrieb.anpassen(i)
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Notbetrieb: Fehler", exc_info=True)
+        try:
+            i = self.ziele.anpassen(i)
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Ziele: Fehler", exc_info=True)
+        return i
+
+    def _inputs_roh(self) -> dict[str, Any]:
         cfg = self._settings()
         return {
             "ueberschuss": self.ueberschuss(),
@@ -2293,10 +2326,17 @@ class Controller:
         self.strat.laden(data.get("strat"))
         self.ki.laden(data.get("ki"))
         self.saison.laden(data.get("saison"))
+        self.notbetrieb.laden(data.get("notbetrieb"))
+        self.flussbilanz.laden(data.get("fluss"))
+        self.ziele.laden(data.get("ziele"))
+        try:
+            await self.vorschau.laden()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Vorschau: Laden fehlgeschlagen", exc_info=True)
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten()}, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen
@@ -2376,6 +2416,7 @@ class Controller:
             self.strat.tage, self.strat.meldungen, self.strat._starts = {}, [], []
             self.ex2.zaehler, self.ex2.erreicht = {}, {}
             self.strom.verlauf = []
+            self.flussbilanz.zuruecksetzen()
             self.waechter.pool = {}
             for z in list(self.hass.data.get("s21_heizung", {}).get("zaehler_sensoren") or []):
                 try:
@@ -2394,6 +2435,8 @@ class Controller:
             self.raeume.lern, self.raeume.hk_punkte = {}, []
             self.waechter.jth = {}
             self.ki.zuruecksetzen()
+            self.vorschau.snaps = []
+            self.notbetrieb.schichtung = 6.0
             erledigt.append("gelernt")
         self.save()
         self.publish()
@@ -2477,6 +2520,8 @@ class Controller:
             "wp": {"sg": self.wq.sg, "grund": self.wq.sg_grund} if self.cfg("wp_sg_aktiv") else {},
             "strategie": self.strat.live(),
             "fluss": self.fluss_daten(),
+            "notbetrieb": self.notbetrieb.aktiv,
+            "ziel_eingriff": self.ziele.eingriff,
             "solarthermie": self.wq.st_anzeige(),
             "pv_platz": self.pv_platz,
             "kamin_assist": self.kamin.anzeige(),

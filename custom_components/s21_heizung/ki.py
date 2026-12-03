@@ -104,6 +104,11 @@ class Lernen:
     # ------------------------------------------------------------------ 2 Hausverbrauch
     def _haus_lernen(self, t: Any) -> None:
         f = self.c.fluss_daten() if hasattr(self.c, "fluss_daten") else {}
+        if not (f.get("hat") or {}).get("pv"):
+            # ohne PV-Erzeugungssensor ist der Hausverbrauch nur nachts (kein PV) sicher bekannt
+            prog = self.c.prog("jetzt") if hasattr(self.c, "prog") else None
+            if prog is None or prog > 30 or (f.get("netz") or 0) < 0:
+                return
         w = _f(f.get("haus"))
         if w is None or w < 0 or w > 30000:
             return
