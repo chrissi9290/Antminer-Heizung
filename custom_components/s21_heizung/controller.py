@@ -375,6 +375,14 @@ class Controller:
         from .strategie import Strategie
 
         self.strat = Strategie(self)
+        from .ki import Lernen
+        from .hashmarkt import Hashmarkt
+        from .saison import Saison
+
+        self.ki = Lernen(self)
+        self.hashmarkt = Hashmarkt(self)
+        self.saison = Saison(self)
+        self.warum_daten: dict[str, Any] = {}
         self.miner_will = True
         self.netzladen: dict[str, Any] = {}
         self._netzladen_an: bool | None = None
@@ -444,6 +452,16 @@ class Controller:
 
     def cfg(self, key: str) -> Any:
         return self._settings().get(key)
+
+    async def einstellungen_setzen(self, werte: dict[str, Any]) -> None:
+        """Einzelne Einstellungen ändern (z. B. aus dem Saison-Assistenten)."""
+        entries = self.hass.config_entries.async_entries("s21_heizung")
+        if not entries:
+            return
+        entry = entries[0]
+        stored = {k: v for k, v in entry.options.items() if k != "_settings"} or dict(entry.data)
+        neu = {**entry.options.get("_settings", {}), **werte}
+        self.hass.config_entries.async_update_entry(entry, options={**stored, "_settings": neu})
 
     def mode(self) -> str:
         return self.s("steuerung") or "Hand"
@@ -664,6 +682,18 @@ class Controller:
                 pass
             self.hass.async_create_task(self.update.abrufen())
             self._selbsttest_tick()
+            try:
+                self.ki.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Energiezentrale: Lernen fehlgeschlagen", exc_info=True)
+            try:
+                await self.hashmarkt.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Energiezentrale: Hashmarkt fehlgeschlagen", exc_info=True)
+            try:
+                self.saison.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Energiezentrale: Saison-Assistent fehlgeschlagen", exc_info=True)
             try:
                 await self.strat.tick()
             except Exception:  # noqa: BLE001
@@ -1210,7 +1240,9 @@ class Controller:
         self.update_speicher()
         if self.cfg("em_aktiv"):
             self.em.berechnen()
-        d = decide(self.inputs(), self.heizbedarf, self.ww)
+        i_warum = self.inputs()
+        d = decide(i_warum, self.heizbedarf, self.ww)
+        self.warum_daten = {"i": i_warum, "d": d, "t": time.time()}
         self.miner_will = bool(d.get("bedarf"))
         self.heizbedarf = d["heizbedarf"]
         if d["ww"] != self.ww or (self.ent("ww_ventil") and (self.s("ww_ventil") == "on") != d["ww"]):
@@ -2259,10 +2291,12 @@ class Controller:
         self.urlaub.laden(data.get("urlaub"))
         self.ex2.laden(data.get("ex2"))
         self.strat.laden(data.get("strat"))
+        self.ki.laden(data.get("ki"))
+        self.saison.laden(data.get("saison"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten()}, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen
@@ -2359,6 +2393,7 @@ class Controller:
             self.strat.bins, self.strat.hkb = {}, []
             self.raeume.lern, self.raeume.hk_punkte = {}, []
             self.waechter.jth = {}
+            self.ki.zuruecksetzen()
             erledigt.append("gelernt")
         self.save()
         self.publish()

@@ -363,15 +363,31 @@ class Strategie:
         out = {"i": i, "datum": d.isoformat(), "aussen": aussen, "t_tag": t_tag, "t_nacht": t_nacht, "tmin": tmin, "tmax": tmax,
                "code": e.get("code"), "sonne_h": sonne_h, "q": q, "q_quelle": q_quelle, "pv": pv}
         grund_kw = _f(cfg.get("grundlast_w"), 400) / 1000
+        ki = getattr(c, "ki", None)
+        sf = ki.s_faktor() if ki is not None else 1.0
+
+        def grund(von: float, stunden: float) -> float:
+            """Hausverbrauch in der Sonnenzeit – gelernt je Wochentag/Stunde, sonst Grundlast."""
+            summe, h = 0.0, von
+            while stunden > 0.01:
+                teil = min(1.0, stunden)
+                kw = ki.haus_kw(d.weekday(), int(h) % 24) if ki is not None else None
+                summe += (kw if kw is not None else grund_kw) * teil
+                h += teil
+                stunden -= teil
+            return summe
+
+        mitte = 12.5
         if i == 0:
             rest_h = max(0.0, 24 - jetzt.hour - jetzt.minute / 60)
             sonne_rest = max(0.0, min(sonne_h, 16.5 - jetzt.hour - jetzt.minute / 60))
             pv_rest = c.prog("rest")
             out.update(pv_rest=pv_rest, rest_h=rest_h, sonne_rest=sonne_rest)
-            out["s"] = max(0.0, _f(pv_rest) - grund_kw * sonne_rest) if pv_rest is not None else None
-            out["s_tag"] = max(0.0, _f(pv) - grund_kw * sonne_h) if pv is not None else None
+            out["s"] = max(0.0, (_f(pv_rest) - grund(16.5 - sonne_rest, sonne_rest)) * sf) if pv_rest is not None else None
+            out["s_tag"] = max(0.0, (_f(pv) - grund(mitte - sonne_h / 2, sonne_h)) * sf) if pv is not None else None
         else:
-            out["s"] = out["s_tag"] = max(0.0, _f(pv) - grund_kw * sonne_h) if pv is not None else None
+            out["s"] = out["s_tag"] = max(0.0, (_f(pv) - grund(mitte - sonne_h / 2, sonne_h)) * sf) if pv is not None else None
+        out["s_faktor"] = sf
         return out
 
     def _rechnen(self, td: dict[str, Any], p: dict[str, Any], nur: str | None = None, s_override: float | None = None) -> dict[str, Any] | None:
@@ -422,7 +438,12 @@ class Strategie:
                 backups.append(("Holz", holz))
         backups.append(("Miner (Netz)", miner_netz_ct))
         b_name, w = min(backups, key=lambda x: x[1])
-        o = optimieren(s, h, p["a"], cop_tag, p["m"], w, p["f"], mcap, wcap, nur)
+        bias = c.ki.bias() if getattr(c, "ki", None) is not None and s_override is None else 0.0
+        o = optimieren(s, h, p["a"], cop_tag * (1 + bias), p["m"], w, p["f"], mcap, wcap, nur)
+        if bias:
+            # gelernte Vorliebe nur für die Entscheidung – Wärme und Geld mit dem echten COP rechnen
+            o["waerme"] = min(h, p["a"] * o["x"] + cop_tag * o["y"])
+            o["wert"] = w * o["waerme"] + p["m"] * o["x"] + p["f"] * o["e"]
         rest = max(0.0, q - o["waerme"])
         mining_eur = o["x"] * p["m"] / 100
         einsp_eur = o["e"] * p["f"] / 100
@@ -1063,7 +1084,7 @@ class Strategie:
             if not o:
                 return None
             return {"art": e.get("modus_art") or o["art"], "x": o["x"], "y": o["y"], "e": o["e"], "netto": o["netto_eur"], "q": o["q"], "h": o["h"], "s": o["s"],
-                    "cop": o["cop"], "rest_ct": o["rest_ct"], "pv": e.get("pv"), "nur_wp": (e.get("nur_wp") or {}).get("netto_eur"), "nur_miner": (e.get("nur_miner") or {}).get("netto_eur")}
+                    "cop": o["cop"], "rest_ct": o["rest_ct"], "pv": e.get("pv"), "nur_wp": (e.get("nur_wp") or {}).get("netto_eur"), "nur_miner": (e.get("nur_miner") or {}).get("netto_eur"), "sf": e.get("s_faktor", 1.0)}
         if plan and plan[0].get("opt"):
             t = self.tage.setdefault(plan[0]["datum"], {"el": 0.0, "th": 0.0})
             t.setdefault("plan", kurz(plan[0]))
@@ -1260,9 +1281,19 @@ class Strategie:
         if not pv_st:
             return {"fehlt": "Noch keine stündliche PV-Prognose."}
         # Preise
-        dyn = {k: v for k, v in self.stunden_preise(h0, h0 + timedelta(hours=48))}
+        dyn_liste = self.stunden_preise(h0, h0 + timedelta(hours=48))
+        dyn = dict(dyn_liste)
         fest = c.aktueller_preis() * 100
-        preis = [dyn.get(t, fest) for t in stunden]
+        ki = getattr(c, "ki", None)
+        preis, geschaetzt = [], []
+        for t in stunden:
+            if t in dyn:
+                preis.append(dyn[t])
+                geschaetzt.append(False)
+                continue
+            sch = ki.preis_schaetzung(t, dyn_liste[-24:]) if (ki is not None and dyn_liste) else None
+            preis.append(sch if sch is not None else fest)
+            geschaetzt.append(sch is not None)
         # Außentemperatur je Stunde aus Tages-Min/Max (Minimum ~6 Uhr, Maximum ~15 Uhr)
         tage = {x["datum"]: x for x in self.plan}
         import math
@@ -1287,7 +1318,7 @@ class Strategie:
             return max(0.0, q / 24 * (1 + 0.04 * (mittel - a)))
 
         q_h = [bedarf(t, a) for t, a in zip(stunden, aussen)]
-        grund = _f(cfg.get("grundlast_w"), 400) / 1000
+        grund_fest = _f(cfg.get("grundlast_w"), 400) / 1000
         pr = self._preise()
         a_m = pr["a"]
         # Puffer als Wärmespeicher (kWh oberhalb „nutzbar ab“)
@@ -1322,8 +1353,10 @@ class Strategie:
         for i, t in enumerate(stunden):
             tag = tage.get(t.date().isoformat()) or {}
             art = tag.get("modus_art") or (tag.get("opt") or {}).get("art") or "beide"
+            gk = ki.haus_kw(t.weekday(), t.hour) if ki is not None else None
+            grund = gk if gk is not None else grund_fest
             ueb = pv[i] - grund
-            r = {"t": t.isoformat(), "h": t.hour, "pv": round(pv[i], 2), "preis": round(preis[i], 1), "aussen": round(aussen[i], 1), "q": round(q_h[i], 2),
+            r = {"t": t.isoformat(), "h": t.hour, "pv": round(pv[i], 2), "preis": round(preis[i], 1), "geschaetzt": geschaetzt[i], "haus": round(grund, 2), "aussen": round(aussen[i], 1), "q": round(q_h[i], 2),
                  "akku": 0.0, "auto": 0.0, "wp": 0.0, "wp_netz": 0.0, "miner": 0.0, "einsp": 0.0, "bezug": 0.0}
             cop = self.cop(aussen[i])[0] if wp_da else 0.0
             platz = kap - soc_th + q_h[i]
@@ -1427,7 +1460,7 @@ class Strategie:
         summe["mining_eur"] = round(summe["miner"] * pr["m"] / 100, 2)
         self.p48 = rows
         self.p48_at = time.monotonic()
-        return {"stunden": rows, "summe24": summe, "kap_kwh": round(kap, 1), "dyn": bool(dyn), "_": _dt.now().isoformat()}
+        return {"stunden": rows, "summe24": summe, "kap_kwh": round(kap, 1), "dyn": bool(dyn), "geschaetzt": any(geschaetzt), "haus_gelernt": round(ki.haus_bereit(), 2) if ki is not None else 0, "_": _dt.now().isoformat()}
 
     def _p48_anzeige(self) -> dict[str, Any]:
         try:
@@ -1483,6 +1516,9 @@ class Strategie:
             "rueckblick": self.rueckblick(30),
             "monate": self.monate(),
             "p48": self._p48_anzeige(),
+            "ki": c.ki.anzeige() if getattr(c, "ki", None) is not None else {},
+            "hashmarkt": c.hashmarkt.anzeige() if getattr(c, "hashmarkt", None) is not None else {},
+            "saison": c.saison.anzeige() if getattr(c, "saison", None) is not None else {},
             "autos": self.autos(),
             "em": {"aktiv": bool(c.cfg("em_aktiv")), "rang": c.em.cfg()["rang"] if getattr(c, "em", None) else []},
         }

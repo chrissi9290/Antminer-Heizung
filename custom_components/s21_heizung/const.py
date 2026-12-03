@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "4.0.0"
+VERSION = "4.1.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -342,6 +342,10 @@ SETTINGS: dict[str, Any] = {
     "spar_push": 1.0,
     # 3.0: Wärmepumpe SG-Ready, Solarthermie, Frostschutz, Baukasten
     "beobachten": 0.0,  # Nur beobachten: alles rechnen, nichts schalten
+    "ki_lernen": 1.0,  # Strategie lernt selbst nach (Überschuss-Korrektur, Vorliebe WP/Miner)
+    "hashmarkt": 1.0,  # Hashrate-Verkauf (NiceHash) mit dem eigenen Mining vergleichen
+    "hashmarkt_push_pct": 15.0,
+    "saison_assistent": 1.0,
     "experte": 0.0,  # alle Einstellungen zeigen
     "wp_puffer": 0.0,  # Wärmepumpe lädt den Puffer (eigene Einheit in der Anlage)
     "wp_puffer_nr": 1.0,  # welchen Puffer (1, 2 = Miner-Puffer, 3)

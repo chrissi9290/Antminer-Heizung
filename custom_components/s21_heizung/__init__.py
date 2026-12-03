@@ -950,8 +950,9 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/strategie",
-        vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "cop_reset", "bericht", "sim", "hkb_reset"]),
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "cop_reset", "bericht", "sim", "hkb_reset", "saison_uebernehmen", "saison_ignorieren", "saison_pruefen", "ki_reset", "hashmarkt_neu"]),
         vol.Optional("zeitraum"): str,
+        vol.Optional("key"): str,
         vol.Optional("variante"): dict,
     }
 )
@@ -979,6 +980,24 @@ async def ws_strategie(hass: HomeAssistant, connection: websocket_api.ActiveConn
     if msg["aktion"] == "hkb_reset":
         ctrl.strat.hkb = []
         ctrl.save()
+    if msg["aktion"] in ("saison_uebernehmen", "saison_ignorieren"):
+        try:
+            await ctrl.saison.anwenden(str(msg.get("key") or ""), msg["aktion"] == "saison_uebernehmen")
+        except Exception as err:  # noqa: BLE001
+            connection.send_error(msg["id"], "fehler", str(err))
+            return
+    if msg["aktion"] == "saison_pruefen":
+        ctrl.saison._at = -1e9
+        ctrl.saison.tick()
+    if msg["aktion"] == "ki_reset":
+        ctrl.ki.zuruecksetzen()
+        ctrl.save()
+    if msg["aktion"] == "hashmarkt_neu":
+        ctrl.hashmarkt._at = -1e9
+        try:
+            await ctrl.hashmarkt.tick()
+        except Exception:  # noqa: BLE001
+            pass
     if msg["aktion"] == "cop_reset":
         ctrl.strat.bins = {}
         ctrl.save()
@@ -1164,6 +1183,23 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         except Exception as err:  # noqa: BLE001
             d["kleine_miner"] = {"fehler": str(err)}
     connection.send_result(msg["id"], d)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/warum"})
+@callback
+def ws_warum(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """„Warum?“ – jede aktuelle Entscheidung in Klartext."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    from .warum import erklaeren
+
+    try:
+        connection.send_result(msg["id"], {"punkte": erklaeren(ctrl), "zeit": time.time()})
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Warum: Erklärung fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", str(err))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/selbsttest"})
@@ -1480,7 +1516,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 
