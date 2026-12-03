@@ -246,6 +246,13 @@ class BraiinsClient:
         return {"Authorization": self._token or ""}
 
     async def _req(self, method: str, path: str, data: Any = None, retry: bool = True) -> Any:
+        try:
+            from . import beobachten
+        except ImportError:
+            beobachten = None
+        if beobachten is not None and method.upper() != "GET" and beobachten.aktiv():
+            beobachten.merken(f"Miner {self.base.split('//')[-1]}: {method} {path}" + (f" {data}" if data else ""))
+            return {}
         headers = await self._auth()
         try:
             async with asyncio.timeout(TIMEOUT):

@@ -351,7 +351,7 @@ class Labor:
             if ip:
                 art = "Neustart per IP (miner.reboot)"
                 try:
-                    await c.hass.services.async_call("miner", "reboot", {"ip": ip}, blocking=True)
+                    await c.dienst("miner", "reboot", {"ip": ip}, blocking=True)
                 except Exception as err:  # noqa: BLE001
                     art = f"Neustart per IP fehlgeschlagen ({err})"
             else:

@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "3.8.1"
+VERSION = "4.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -124,6 +124,14 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("wp_betrieb", "", ANY_ONOFF, "Wärmepumpe läuft (optional, z. B. Verdichter/Betriebsmeldung)", "Heat pump running"),
         ("wp_vorlauf", "", ["sensor"], "Wärmepumpe Vorlauf in den Puffer (optional)", "Heat pump flow to buffer"),
         ("wp_ruecklauf", "", ["sensor"], "Wärmepumpe Rücklauf aus dem Puffer (optional)", "Heat pump return from buffer"),
+        ("wp_waerme", "", ["sensor"], "Wärmepumpe Wärmeleistung (W/kW, optional – sonst aus Durchfluss × Spreizung)", "Heat pump thermal power"),
+        ("wp_durchfluss", "", ["sensor"], "Wärmepumpe Durchfluss (l/min, l/h oder m³/h, optional)", "Heat pump flow rate"),
+        ("wp_strom_kwh", "", ["sensor"], "Wärmepumpe Stromzähler (kWh, optional – für genaue JAZ)", "Heat pump electricity meter"),
+        ("wp_waerme_kwh", "", ["sensor"], "Wärmepumpe Wärmemengenzähler (kWh, optional)", "Heat pump heat meter"),
+        ("wp_freigabe", "", ["switch", "input_boolean"], "Wärmepumpe Freigabe-Schalter (optional, wenn kein SG-Ready)", "Heat pump enable switch"),
+        ("wp_soll", "", ["number", "input_number", "climate", "water_heater"], "Wärmepumpe Solltemperatur (optional – zum Überladen des Puffers)", "Heat pump set temperature"),
+        ("wp_ww_laden", "", ["switch", "input_boolean", "button", "input_button", "script"], "Wärmepumpe Warmwasser einmal laden (optional)", "Heat pump one-time hot water"),
+        ("wp_legionellen", "", ["switch", "input_boolean", "button", "input_button", "script"], "Wärmepumpe Legionellenschaltung starten (optional)", "Heat pump legionella run"),
         ("st_kollektor", "", ["sensor"], "Solarthermie Kollektortemperatur (optional)", "Solar thermal collector temperature"),
         ("st_pumpe", "", ANY_ONOFF, "Solarthermie Pumpe (optional)", "Solar thermal pump"),
         ("hk2_pumpe", "", ["switch", "binary_sensor", "input_boolean"], "Heizkreis 2 Pumpe (optional, z. B. Fußbodenheizung)", "Heating circuit 2 pump"),
@@ -333,7 +341,40 @@ SETTINGS: dict[str, Any] = {
     "spar_ziel_sats": 0.0,
     "spar_push": 1.0,
     # 3.0: Wärmepumpe SG-Ready, Solarthermie, Frostschutz, Baukasten
+    "beobachten": 0.0,  # Nur beobachten: alles rechnen, nichts schalten
+    "experte": 0.0,  # alle Einstellungen zeigen
     "wp_puffer": 0.0,  # Wärmepumpe lädt den Puffer (eigene Einheit in der Anlage)
+    "wp_puffer_nr": 1.0,  # welchen Puffer (1, 2 = Miner-Puffer, 3)
+    "wp_puffer_liter": 0.0,  # Liter dieses Puffers (0 = Gesamt ÷ Anzahl)
+    "strat_aktiv": 0.0,  # Strategie steuert Miner und Wärmepumpe (sonst nur Empfehlung)
+    "strat_modus": "auto",  # auto | schwelle | wp | miner
+    "strat_schwelle_kwh": 12.0,  # ab dieser PV-Prognose (kWh/Tag) bekommt der Miner den Vorrang
+    "wp_steuerung": "sg",  # sg | schalter | keine
+    "wp_nenn_kw": 8.0,  # Heizleistung bei A2/W35
+    "wp_el_min_kw": 0.6,
+    "wp_el_max_kw": 2.5,
+    "wp_cop_a2": 3.8,  # COP bei A2/W35 (Datenblatt)
+    "wp_cop_a7": 4.6,  # COP bei A7/W35
+    "wp_vl_puffer": 45.0,  # Vorlauf der Wärmepumpe in den Puffer
+    "wp_grenze_aussen": -20.0,  # Einsatzgrenze
+    "wp_anlauf_min": 10.0,  # so lange auf den Start warten, dann bekommt der Miner den Überschuss
+    "wp_netz_unter": 40.0,  # Freigabe-Schalter: Netzbetrieb erlaubt, wenn Puffer oben darunter
+    "strat_netz_billig": 0.0,  # Rest-Wärme in den günstigsten Stunden mit der Wärmepumpe vorladen (dyn. Tarif)
+    "wp_ueberladen": 0.0,  # Puffer bei Sonne als Speicher überladen
+    "wp_ueberladen_max": 60.0,
+    "wp_ww_beste": 0.0,  # Warmwasser der Wärmepumpe zur sonnigsten Stunde
+    "wp_ww_unter": 45.0,
+    "wp_legio_tag": 7.0,  # 0 = Montag … 6 = Sonntag, 7 = aus
+    "wp_takt_max": 3.0,  # Starts je Stunde, darüber Push (0 = aus)
+    "wp_takt_kurz_min": 10.0,
+    "em_ziel_billig": 1.0,
+    "wp_vl_auto": 0.0,  # Puffer nur so warm laden, wie die Heizkurve braucht (Solltemperatur-Entität)
+    "kv_aktiv": 0.0,  # Kälte-Vorsorge
+    "kv_grenze": -5.0,
+    "kv_sturz": 8.0,
+    "kv_ziel": 60.0,
+    "wp_abtau_max": 3.0,  # Abtauungen je Stunde, darüber Push
+    "wp_spreizung_max": 10.0,  # Wallbox „Ziel“: in den günstigsten Stunden laden (dyn. Tarif)
     "wp_sg_aktiv": 0.0,
     "wp_vorrang": "auto",
     "wp_sg_ab_w": 1500.0,
@@ -567,7 +608,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
+SETTINGS_TEXT = {"strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

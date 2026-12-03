@@ -211,6 +211,9 @@ class PyasicClient:
             self.miner = None
             raise BraiinsError(f"Miner {self.ip} antwortet nicht ({err})") from err
         res = umsetzen(auswerten(d), m)
+        res.update(hersteller(m))
+        if res.get("hersteller") in HINWEISE or res.get("firmware") in HINWEISE:
+            res["hinweis"] = HINWEISE.get(res.get("firmware")) or HINWEISE.get(res.get("hersteller"))
         boards = res.get("boards") or []
         if boards and any(b.get("freq") is None or b.get("volt") is None for b in boards):
             await self._board_extra(m, boards)
@@ -252,7 +255,12 @@ class PyasicClient:
                 boards[i]["volt"] = round(v, 2)
 
     async def _cmd(self, name: str, *args: Any) -> None:
+        from . import beobachten
         from .braiins import BraiinsError
+
+        if beobachten.aktiv():
+            beobachten.merken(f"Miner {self.ip}: {name}{' ' + ', '.join(map(str, args)) if args else ''}")
+            return
 
         m = await self._m()
         fn = getattr(m, name, None)
@@ -289,11 +297,84 @@ class PyasicClient:
 
     async def leistungsziel(self, watt: int) -> None:
         m = await self._m()
+        h = hersteller(m)
+        if h.get("hersteller") == "AvalonMiner":
+            await self._avalon_modus(m, avalon_modus(h.get("modell", ""), watt))
+            return
         if not getattr(m, "supports_set_power_limit", True):
             from .braiins import BraiinsError
 
-            raise BraiinsError("Diese Firmware erlaubt kein Leistungsziel")
+            raise BraiinsError("Diese Firmware erlaubt kein Leistungsziel" + (f" – {HINWEISE[h['hersteller']]}" if h.get("hersteller") in HINWEISE else ""))
         await self._cmd("set_power_limit", int(watt))
+
+    async def _avalon_modus(self, m: Any, modus: int) -> None:
+        """Avalon: Arbeitsmodus über die cgminer-API (ascset 0,workmode,set,N)."""
+        from . import beobachten
+        from .braiins import BraiinsError
+
+        if beobachten.aktiv():
+            beobachten.merken(f"Miner {self.ip}: Avalon-Arbeitsmodus {['Eco', 'Standard', 'Super'][modus]}")
+            return
+        if getattr(self, "_avalon_zuletzt", None) == modus:
+            return
+        rpc = getattr(m, "rpc", None) or getattr(m, "api", None)
+        if rpc is None or not hasattr(rpc, "send_command"):
+            raise BraiinsError("Avalon: keine API-Verbindung für den Arbeitsmodus")
+        try:
+            await rpc.send_command("ascset", parameters=f"0,workmode,set,{modus}")
+        except Exception as err:  # noqa: BLE001
+            raise BraiinsError(f"Avalon-Arbeitsmodus: {err}") from err
+        self._avalon_zuletzt = modus
+
+
+# Avalon (Canaan) kennen kein Leistungsziel, nur Arbeitsmodi – ungefähre Leistung je Modus (W)
+AVALON_MODI: dict[str, list[int]] = {
+    "nano": [70, 100, 140],  # Nano 3/3S: Eco, Standard, Super
+    "mini": [500, 650, 800],  # Mini 3
+    "q": [1000, 1300, 1670],  # Avalon Q
+}
+
+
+def avalon_modus(modell: str, watt: float) -> int:
+    """Arbeitsmodus (0 = Eco, 1 = Standard, 2 = Super), der am besten unter das Leistungsziel passt."""
+    m = (modell or "").lower()
+    stufen = next((v for k, v in AVALON_MODI.items() if k in m), AVALON_MODI["nano"])
+    passend = [i for i, w in enumerate(stufen) if w <= watt + 5]
+    return passend[-1] if passend else 0
+
+
+def hersteller(miner: Any) -> dict[str, str]:
+    """Hersteller und Firmware aus pyasic – für Anzeige und Sonderwege (Avalon-Modi, Whatsminer-API)."""
+    if miner is None:
+        return {}
+    make = str(getattr(miner, "make", "") or "").replace("MinerMake.", "")
+    fw = str(getattr(miner, "firmware", "") or "").replace("MinerFirmware.", "")
+    modell = str(getattr(miner, "model", "") or getattr(miner, "raw_model", "") or "")
+    cls = type(miner).__name__.lower()
+    if not make:
+        for k, n in (("whatsminer", "WhatsMiner"), ("btminer", "WhatsMiner"), ("avalon", "AvalonMiner"), ("antminer", "AntMiner"), ("iceriver", "IceRiver"), ("goldshell", "Goldshell"), ("auradine", "Auradine")):
+            if k in cls:
+                make = n
+                break
+    if not fw:
+        for k, n in (("luxos", "LuxOS"), ("vnish", "VNish"), ("bos", "BraiinsOS"), ("epic", "ePIC"), ("marathon", "MaraFW"), ("hiveon", "Hiveon")):
+            if k in cls:
+                fw = n
+                break
+    norm = {"whatsminer": "WhatsMiner", "avalonminer": "AvalonMiner", "avalon": "AvalonMiner", "antminer": "AntMiner", "iceriver": "IceRiver", "goldshell": "Goldshell", "auradine": "Auradine", "bitaxe": "Bitaxe"}
+    make = norm.get(make.lower().replace(" ", ""), make)
+    fwn = {"luxos": "LuxOS", "vnish": "VNish", "braiinsos": "BraiinsOS", "bos": "BraiinsOS", "stock": "Stock", "epic": "ePIC", "marathon": "MaraFW", "hiveon": "Hiveon"}
+    fw = fwn.get(fw.lower().replace(" ", "").replace("+", ""), fw)
+    return {"hersteller": make or "unbekannt", "firmware": fw or "Stock", "modell": modell}
+
+
+HINWEISE = {
+    "WhatsMiner": "WhatsMiner: In der WhatsMiner-Tools-App bzw. Weboberfläche die API einschalten („API Switch“) und unter „RPC-Passwort“ das Admin-Passwort eintragen (Standard: admin). Leistungsziel nur mit API-Schreibrechten.",
+    "AvalonMiner": "Avalon (Nano/Mini/Q): kein freies Leistungsziel – die Energiezentrale wählt den passenden Arbeitsmodus (Eco/Standard/Super).",
+    "LuxOS": "LuxOS: Leistung über Profile – das Leistungsziel wird dem nächsten Profil zugeordnet.",
+    "VNish": "VNish: Leistungsziel über die Autotune-Presets; ältere Versionen nur Start/Stopp.",
+    "IceRiver": "IceRiver: nur Überwachung und Start/Stopp, kein Leistungsziel.",
+}
 
 
 def umsetzen(d: dict[str, Any], miner: Any = None) -> dict[str, Any]:

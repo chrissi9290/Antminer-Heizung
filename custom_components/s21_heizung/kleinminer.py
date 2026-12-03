@@ -458,6 +458,12 @@ class Kleinminer:
     async def _api(self, m: dict[str, Any], methode: str, pfad: str, json: Any = None) -> bool:
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+        from . import beobachten
+
+        if methode.upper() != "GET" and beobachten.aktiv():
+            beobachten.merken(f"{m.get('name', m.get('ip'))}: {methode} {pfad}" + (f" {json}" if json else ""))
+            return True
+
         try:
             async with asyncio.timeout(6):
                 async with async_get_clientsession(self.c.hass).request(methode, f"http://{m['ip']}{pfad}", json=json) as r:

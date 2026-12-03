@@ -266,7 +266,7 @@ class Muell:
         if kal and self.c.hass.services.has_service("calendar", "get_events"):
             try:
                 start = dt_util.start_of_local_day()
-                resp = await self.c.hass.services.async_call(
+                resp = await self.c.dienst(
                     "calendar", "get_events",
                     {"entity_id": kal, "start_date_time": start.isoformat(), "end_date_time": (start + timedelta(days=90)).isoformat()},
                     blocking=True, return_response=True,

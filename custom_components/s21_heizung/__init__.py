@@ -211,7 +211,7 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
             num = vol.Coerce(float)(val)
-            if key in ("wetter_lat", "wetter_lon"):
+            if key in ("wetter_lat", "wetter_lon", "wp_grenze_aussen", "kv_grenze"):
                 pass
             elif "ausrichtung" in key:
                 num = ((num + 180) % 360) - 180  # −180 … 180, 0 = Süd, −90 = Ost
@@ -949,6 +949,52 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/strategie",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "cop_reset", "bericht", "sim", "hkb_reset"]),
+        vol.Optional("zeitraum"): str,
+        vol.Optional("variante"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_strategie(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Heiz-Strategie: Plan für heute, morgen, übermorgen, COP und Empfehlung."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    if msg["aktion"] != "daten" and not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Nur für Administratoren")
+        return
+    if msg["aktion"] == "bericht":
+        z = str(msg.get("zeitraum") or "")[:7]
+        connection.send_result(msg["id"], {"bericht": ctrl.strat.bericht(z), "zeitraum": z, "monate": ctrl.strat.monate()})
+        return
+    if msg["aktion"] == "sim":
+        erlaubt = {"pv_faktor", "miner_anzahl", "puffer_liter", "wp_cop_a2", "wp_cop_a7", "wp_nenn_kw", "einsp_ct", "mining_ct", "ohne_wp", "datenblatt", "invest"}
+        v = {k: x for k, x in (msg.get("variante") or {}).items() if k in erlaubt and isinstance(x, (int, float, bool))}
+        if "wp_cop_a2" in v or "wp_cop_a7" in v:
+            v["datenblatt"] = True
+        connection.send_result(msg["id"], {"sim": await ctrl.strat.simulation(v)})
+        return
+    if msg["aktion"] == "hkb_reset":
+        ctrl.strat.hkb = []
+        ctrl.save()
+    if msg["aktion"] == "cop_reset":
+        ctrl.strat.bins = {}
+        ctrl.save()
+    if msg["aktion"] in ("neu", "cop_reset"):
+        ctrl.strat._plan_at = -1e9
+    try:
+        d = ctrl.strat.anzeige()
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Strategie: Anzeige fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", str(err))
+        return
+    connection.send_result(msg["id"], {"strategie": d})
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/haushalt",
         vol.Required("aktion"): vol.In(["daten", "speichern", "bereit", "abbrechen", "ablesung", "ablesung_loeschen", "oel", "holz", "erledigt", "hygiene_jetzt", "woche", "urlaub", "bericht_vorschau", "bericht_senden", "update_pruefen", "fehlerbericht"]),
         vol.Optional("an"): bool,
@@ -1120,6 +1166,36 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
     connection.send_result(msg["id"], d)
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/selbsttest"})
+@callback
+def ws_selbsttest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Selbsttest jetzt ausführen."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    connection.send_result(msg["id"], ctrl.selbsttest())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/zuruecksetzen",
+        vol.Optional("statistik", default=True): bool,
+        vol.Optional("gelernt", default=False): bool,
+        vol.Required("bestaetigt"): vol.All(str, vol.In(["JA"])),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_zuruecksetzen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Statistiken (und optional Gelerntes) auf null. Einstellungen bleiben."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    connection.send_result(msg["id"], {"erledigt": ctrl.zuruecksetzen(msg["statistik"], msg["gelernt"])})
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/protokoll", vol.Optional("leeren", default=False): bool}
 )
@@ -1134,7 +1210,11 @@ def ws_protokoll(hass: HomeAssistant, connection: websocket_api.ActiveConnection
             connection.send_error(msg["id"], "unauthorized", "Nur für Administratoren")
             return
         p.leeren()
-    connection.send_result(msg["id"], {"eintraege": p.liste()})
+    from . import beobachten
+
+    if msg["leeren"]:
+        beobachten.STATE["log"].clear()
+    connection.send_result(msg["id"], {"eintraege": p.liste(), "beobachtet": beobachten.liste(), "beobachten": beobachten.aktiv()})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ertraege", vol.Optional("pool_neu"): bool})
@@ -1204,7 +1284,7 @@ def _braiins_info(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "art": c.get("art", "pyasic"),
             "verbunden": bool(conn and conn["coord"].last_update_success and d.get("online")),
             "fehler": str(conn["coord"].last_exception) if conn and not conn["coord"].last_update_success and conn["coord"].last_exception else None,
-            **{k: d.get(k) for k in ("modell", "hostname", "version", "status", "tuner", "pool", "pools", "pt_min", "pt_max", "leistungsziel", "fehler_liste", "locate", "mining")},
+            **{k: d.get(k) for k in ("modell", "hostname", "version", "status", "tuner", "pool", "pools", "pt_min", "pt_max", "leistungsziel", "fehler_liste", "locate", "mining", "hersteller", "firmware", "hinweis")},
         }
     return out
 
@@ -1400,7 +1480,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie):
             websocket_api.async_register_command(hass, command)
         store["static_registered"] = True
 

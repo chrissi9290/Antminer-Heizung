@@ -2,17 +2,54 @@
  * Energiezentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=3.8.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=3.8.1";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=3.8.1";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=3.8.1";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=3.8.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=4.0.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=4.0.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=4.0.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=4.0.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=4.0.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS } from "./s21-heizung-strategie.js?v=4.0.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=4.0.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "3.8.1";
+const PANEL_VERSION = "4.0.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["4.0.0", [
+    ["<b>⚡ Energiefluss live:</b> PV, Netz, Akku, Haus, Miner, Wärmepumpe, E-Auto, kleine Miner und Puffer animiert – auf der Übersicht und als Dashboard-Karte <code>custom:energiezentrale-fluss-card</code>.", "<b>Live energy flow</b> + dashboard card."],
+    ["<b>🗓️ 48-Stunden-Plan für alles:</b> Stunde für Stunde Akku, E-Auto, Wärmepumpe (Sonne/Netz), Miner, Einspeisung und Puffer – die Wärmepumpe lädt nach diesem Plan in den günstigsten Stunden.", "<b>48-hour plan</b> for all consumers."],
+    ["<b>⛏️ Mehr Miner-Typen:</b> WhatsMiner (mit API-Passwort), Avalon Nano/Mini/Q (Arbeitsmodus statt Leistungsziel), LuxOS, VNish, IceRiver – Hersteller/Firmware und Hinweise in der Miner-Liste.", "<b>More miner types.</b>"],
+    ["<b>Puffer je Quelle:</b> Wärmepumpe lädt wahlweise Puffer 1, 2 oder 3 (mit eigenem Inhalt).", "<b>Heat pump buffer selection.</b>"],
+    ["<b>Aufgeräumt:</b> automatische Tests für alle Regeln (41 Testläufe) laufen bei jedem Update mit.", "<b>Automated tests.</b>"],
+    ["<b>🔄 Statistiken zurücksetzen</b> (⚙ › Check &amp; Hilfe): Auswertung, Zähler, Rekorde, Rückblick auf null – mit Bestätigung, optional auch alles Gelernte.", "<b>Reset statistics</b> with confirmation."],
+    ["<b>👁️ Nur beobachten:</b> alles rechnen, nichts schalten – mit Liste, was getan worden wäre. Sicherheitsabschaltungen gelten trotzdem.", "<b>Observe-only mode.</b>"],
+    ["<b>🩺 Selbsttest:</b> Sensoren, Einheiten, Vorzeichen, vertauschte Fühler und Einstellungen – kurz nach dem Start, alle 6 h und im Anlagen-Check; Push bei Fehlern.", "<b>Self-test.</b>"],
+    ["<b>🙂 Wichtige / 🔧 Alle Einstellungen:</b> standardmäßig nur das Nötige, Feineinstellungen per Klick.", "<b>Simple/expert settings.</b>"],
+    ["<b>🧭 Assistent erweitert:</b> Wärmepumpe, PV-Erzeugung, Akku, Räume – und „Erst nur beobachten“. <b>🎬 Demo</b> zeigt jetzt auch Strategie, Wärmepumpe und Selbsttest.", "<b>Wizard & demo extended.</b>"],
+  ]],
+  ["3.11.0", [
+    ["<b>🌡️ Heizkurven-Berater:</b> lernt aus Räumen, Vorlauf und Außentemperatur, wie weit die Heizkurve runter darf – mit COP-Gewinn und € pro Jahr. Puffer auf Wunsch nur so warm laden wie nötig.", "<b>Heating curve advisor.</b>"],
+    ["<b>❄️ Kälte-Vorsorge:</b> vor Frost, Temperatursturz oder Unwetter den Puffer laden.", "<b>Cold-snap preparation.</b>"],
+    ["<b>🩺 Gesundheit der Wärmepumpe:</b> Abtau-Erkennung (Anzahl, Energie), Spreizung, Vorlauf und COP-Abfall – Push, bevor etwas kaputt geht.", "<b>Heat pump health & defrost detection.</b>"],
+    ["<b>📊 Rückblick:</b> jeden Tag Plan gegen Wirklichkeit – und was „nur Wärmepumpe“ oder „nur Miner“ gebracht hätten.", "<b>Review: plan vs. actual.</b>"],
+    ["<b>📄 Monats- und Jahresbericht als PDF</b> und Push am Monatsende.", "<b>Monthly/yearly PDF report.</b>"],
+    ["<b>🔮 Was wäre, wenn:</b> mehr PV, weiterer Miner, größerer Puffer, andere Wärmepumpe – mit deinen echten Tagen aus der HA-Statistik.", "<b>What-if simulator.</b>"],
+    ["Wärmepumpen-Wärme zählt jetzt beim gelernten Wärmebedarf des Hauses mit.", "Heat pump heat counted in house heat demand."],
+  ]],
+  ["3.10.0", [
+    ["<b>💶 Günstige Stunden:</b> Die Wärme, die nicht aus der Sonne kommt, lädt die Wärmepumpe in den billigsten Stunden in den Puffer vor (dynamischer Tarif).", "<b>Cheapest hours</b> for grid heating."],
+    ["<b>🔋 Puffer überladen:</b> Bei Sonne lädt die Wärmepumpe den Puffer höher (SG-Ready 4 oder Solltemperatur) – nur wenn der COP das hergibt.", "<b>Buffer overcharging</b> with PV."],
+    ["<b>🚿 Warmwasser zur besten Zeit</b> und Legionellenschaltung zur sonnigsten Stunde.", "<b>Hot water at the best hour.</b>"],
+    ["<b>🔁 Takt-Wächter:</b> Starts, Laufzeiten, Kurzläufe – Push, wenn die Wärmepumpe taktet.", "<b>Short-cycling watchdog.</b>"],
+    ["<b>♨️ Wärmepumpe im Energiemanager:</b> eigener Platz in der Reihenfolge, die Strategie tauscht Wärmepumpe und Miner je Tag. E-Auto vor der Wärme wird im Plan berücksichtigt; Ziel-Laden nutzt die günstigsten Stunden.", "<b>Heat pump in the energy manager</b>, EV aware."],
+    ["COP-Modell genauer: höherer Vorlauf nach dem Carnot-Verhältnis.", "Better COP model."],
+  ]],
+  ["3.9.0", [
+    ["<b>🧭 Neue Seite „Strategie“:</b> Miner oder Wärmepumpe? Für heute, morgen und übermorgen wird der PV-Überschuss so verteilt, dass möglichst viel Wärme aus der Sonne kommt, nichts verschenkt wird und das meiste Geld bleibt – mit Außentemperatur, Wärmebedarf, COP und Preisen.", "<b>New Strategy page:</b> miner or heat pump, today + 2 days."],
+    ["<b>♨️ Wärmepumpe als aktive Heizung:</b> bekommt den Überschuss zuerst (SG-Ready oder Freigabe-Schalter), der Miner wartet. Startet sie nicht, übernimmt der Miner.", "<b>Heat pump as active heat source.</b>"],
+    ["<b>📈 COP messen und lernen</b> (Wärme ÷ Strom, aus Wärmesensor, Wärmemengenzähler oder Durchfluss × Spreizung), gemessene JAZ, Datenblatt-Kurve.", "<b>COP measured and learned.</b>"],
+    ["<b>🎚️ Schwelle:</b> Miner ab X kWh PV-Prognose – mit Empfehlung und Kurve.", "<b>Threshold with recommendation.</b>"],
+  ]],
   ["3.8.1", [
     ["<b>♨️ Wärmepumpe am Puffer:</b> als eigene Einheit in der Anlage – mit Leistung, geschätzter Wärme (JAZ), Vor- und Rücklauf und SG-Ready-Stufe. Einschalten unter Ausstattung „Wärmepumpe lädt den Puffer“.", "<b>Heat pump at the buffer</b> shown as its own unit."],
   ]],
@@ -150,7 +187,7 @@ const SETTINGS_DEFAULT = {
   km_drosseln: 0,
   hand_zurueck_h: 0,
   puffer_anzahl: 2, hk_anzahl: 1, hk1_art: "heizkoerper", hk2_art: "fussboden", hk3_art: "heizkoerper", st_aktiv: 0,
-  wp_puffer: 0, wp_sg_aktiv: 0, wp_vorrang: "auto", wp_sg_ab_w: 1500, wp_puffer_max: 55, wp_halte_min: 15, wp_sg_p14a: 0,
+  beobachten: 0, experte: 0, wp_puffer: 0, wp_puffer_nr: 1, wp_puffer_liter: 0, strat_aktiv: 0, strat_modus: "auto", strat_schwelle_kwh: 12, wp_steuerung: "sg", wp_nenn_kw: 8, wp_cop_a2: 3.8, wp_cop_a7: 4.6, wp_vl_puffer: 45, wp_el_min_kw: 0.6, wp_el_max_kw: 2.5, wp_grenze_aussen: -20, wp_anlauf_min: 10, wp_netz_unter: 40, strat_netz_billig: 0, wp_ueberladen: 0, wp_ueberladen_max: 60, wp_ww_beste: 0, wp_ww_unter: 45, wp_legio_tag: 7, wp_takt_max: 3, wp_takt_kurz_min: 10, em_ziel_billig: 1, wp_vl_auto: 0, kv_aktiv: 0, kv_grenze: -5, kv_sturz: 8, kv_ziel: 60, wp_abtau_max: 3, wp_spreizung_max: 10, wp_sg_aktiv: 0, wp_vorrang: "auto", wp_sg_ab_w: 1500, wp_puffer_max: 55, wp_halte_min: 15, wp_sg_p14a: 0,
   st_platz_k: 5, st_platz_bis: 12, st_prognose_kwh: 15, frost_aktiv: 0, frost_temp: 3, frost_intervall_min: 60, frost_lauf_min: 3,
   raeume_aktiv: 0, r_korrektur: 1, r_vorheizen: 1, r_vorheiz_max_h: 2, r_frost_temp: 7, r_fenster_temp: 10, r_fenster_verz_s: 30, r_boost_temp: 24, r_boost_min: 60, r_spar_aktiv: 0, r_spar_unter: 35, r_spar_hyst: 3, r_spar_temp: 18, r_voll_aktiv: 0, r_voll_pct: 90, r_voll_hyst: 10, r_voll_temp: 22, r_voll_nur_tag: 1, r_abwesend_temp: 16, pv_platz_aktiv: 0, pv_platz_max_k: 10, pv_platz_ab: 16, hk_auto: 0,
   wetter_push: 1, muell_push: 1, muell_push_uhr: 18, muell_ical: "", muell_kalender: "", spar_adressen: "", spar_ziel_sats: 0, spar_push: 1,
@@ -446,12 +483,26 @@ const BZ_KATEGORIEN = [
   ["funktionen", "✅ Funktionen", ["Funktionen"]],
   ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
   ["strom", "⚡ Strom & Speicher", ["Preise", "Negative Strompreise", "Einspeisegrenze", "Netzbezug", "Hausspeicher", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
-  ["heizung", "🔥 Heizung", ["Anlagen-Baukasten", "Sommer & Winter", "Handbetrieb & Pumpen", "Wärmepumpe (SG-Ready)", "Solarthermie", "Frostschutz", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Tagesplan aus der Prognose", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
+  ["heizung", "🔥 Heizung", ["Anlagen-Baukasten", "Sommer & Winter", "Handbetrieb & Pumpen", "Wärmepumpe (SG-Ready)", "Wärmepumpe – Daten & Strategie", "Solarthermie", "Frostschutz", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Tagesplan aus der Prognose", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
   ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Aufstellraum & Abwärme", "Abzeichen & Ziele", "Pool"]],
   ["haus", "🏡 Räume & Zuhause", ["Räume", "Raumklima", "Haushalt", "Wetter & Müll", "Sats-Spardose"]],
   ["push", "🔔 Push, Berichte & Oberfläche", ["Oberfläche", "Push-Nachrichten", "Tagesbericht", "Fühler-Check & Updates", "Urlaub", "Investition"]],
   ["sonst", "… Sonstiges", []],
 ];
+
+// Einfacher Modus: nur diese Einstellungen (plus alle „… aktiv“-Schalter und Seiten-Schalter)
+const BASIS = new Set([
+  "beobachten", "netz_negativ", "wasseranteil", "grundlast_w",
+  "tarif_art", "tarif_netto", "strompreis", "einspeiseverguetung", "oelpreis", "gaspreis", "wp_strompreis", "holzpreis_rm",
+  "puffer_liter", "puffer_min_nutz", "puffer_min_unten", "puffer_anzahl", "hk_anzahl", "hk1_art", "hk2_art", "hk3_art",
+  "miner_anzahl", "km_reserve_w", "km_auto_profil", "km_nacht_aktiv", "km_tune_ziel",
+  "prog_quelle", "pv_anlagen", "a1_richtungen", "a1_kwp1", "a1_ausrichtung1", "a1_neigung1", "a1_kwp2", "a1_ausrichtung2", "a1_neigung2",
+  "a2_richtungen", "a2_kwp1", "a2_ausrichtung1", "a2_neigung1", "speicher_kwh", "speicher_prio", "speicher_min_soc",
+  "wp_puffer", "wp_sg_aktiv", "wp_puffer_max", "strat_aktiv", "strat_modus", "strat_schwelle_kwh", "wp_steuerung", "wp_nenn_kw", "wp_cop_a2", "wp_cop_a7", "wp_vl_puffer",
+  "strat_netz_billig", "wp_ueberladen", "wp_ww_beste", "wp_vl_auto", "kv_aktiv",
+  "r_fenster_temp", "r_boost_temp", "ww_max", "frost_temp", "leise_von", "leise_bis", "kamin_assist", "kamin_tipp",
+  "notify_dienst", "ansicht", "einspeise_art", "einspeise_limit_w", "netz_max_w", "heizgrenze", "saison_auto",
+]);
 
 const SETTINGS_FIELDS = [
   ["PV-Prognose", "prog_quelle", "Prognose kommt von", "", 0, "sel", [["eigen", "Eigene Berechnung (ohne andere Integration)"], ["extern", "Andere Integration (Forecast.Solar, Solcast …)"]]],
@@ -550,7 +601,37 @@ const SETTINGS_FIELDS = [
   ["Anlagen-Baukasten", "hk2_art", "Heizkreis 2", "", 0, "sel", [["heizkoerper", "Heizkörper"], ["fussboden", "Fußbodenheizung"]]],
   ["Anlagen-Baukasten", "hk3_art", "Heizkreis 3", "", 0, "sel", [["heizkoerper", "Heizkörper"], ["fussboden", "Fußbodenheizung"]]],
   ["Anlagen-Baukasten", "st_aktiv", "Solarthermie vorhanden", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "strat_aktiv", "Strategie steuert Miner und Wärmepumpe (sonst nur Empfehlung auf der Seite „Strategie“)", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "strat_modus", "Wer bekommt den PV-Überschuss?", "", 0, "sel", [["auto", "Automatisch – beste Aufteilung je Tag (empfohlen)"], ["schwelle", "Eigene Schwelle nach PV-Prognose"], ["wp", "Immer Wärmepumpe zuerst"], ["miner", "Immer Miner zuerst"]]],
+  ["Wärmepumpe – Daten & Strategie", "strat_schwelle_kwh", "Miner ab PV-Prognose (darunter Wärmepumpe)", "kWh", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_steuerung", "Wärmepumpe wird gesteuert über", "", 0, "sel", [["sg", "SG-Ready-Kontakte"], ["schalter", "Freigabe-Schalter"], ["keine", "gar nicht – nur Miner zurückhalten"]]],
+  ["Wärmepumpe – Daten & Strategie", "wp_nenn_kw", "Heizleistung bei A2/W35 (Datenblatt)", "kW", 0.5],
+  ["Wärmepumpe – Daten & Strategie", "wp_cop_a2", "COP bei A2/W35 (Datenblatt)", "", 0.1],
+  ["Wärmepumpe – Daten & Strategie", "wp_cop_a7", "COP bei A7/W35 (Datenblatt)", "", 0.1],
+  ["Wärmepumpe – Daten & Strategie", "wp_vl_puffer", "Vorlauf der Wärmepumpe in den Puffer", "°C", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_el_min_kw", "Stromaufnahme kleinste Stufe", "kW", 0.1],
+  ["Wärmepumpe – Daten & Strategie", "wp_el_max_kw", "Stromaufnahme größte Stufe", "kW", 0.1],
+  ["Wärmepumpe – Daten & Strategie", "wp_grenze_aussen", "Einsatzgrenze (darunter heizt sie nicht)", "°C", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_anlauf_min", "Startet sie nicht binnen … bekommt der Miner den Überschuss", "min", 1],
+  ["Wärmepumpe – Daten & Strategie", "strat_netz_billig", "💶 Rest-Wärme in den günstigsten Stunden mit der Wärmepumpe vorladen (dynamischer Tarif)", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "wp_ueberladen", "🔋 Puffer bei Sonne als Speicher überladen (SG-Ready 4 / Solltemperatur)", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "wp_ueberladen_max", "Überladen bis Puffer oben", "°C", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_ww_beste", "🚿 Warmwasser der Wärmepumpe zur sonnigsten Stunde laden", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "wp_ww_unter", "… wenn Warmwasser unter", "°C", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_legio_tag", "Legionellenschaltung zur sonnigsten Stunde am", "", 0, "sel", [["7", "aus"], ["0", "Montag"], ["1", "Dienstag"], ["2", "Mittwoch"], ["3", "Donnerstag"], ["4", "Freitag"], ["5", "Samstag"], ["6", "Sonntag"]]],
+  ["Wärmepumpe – Daten & Strategie", "wp_takt_max", "🔁 Takt-Wächter: Push ab … Starts je Stunde (0 = aus)", "", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_takt_kurz_min", "Als Kurzlauf zählen Läufe unter", "min", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_vl_auto", "🌡️ Puffer nur so warm laden, wie die Heizkurve braucht (über die Solltemperatur)", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "kv_aktiv", "❄️ Kälte-Vorsorge: Puffer vor Frost, Temperatursturz oder Unwetter laden", "", 1, "bool"],
+  ["Wärmepumpe – Daten & Strategie", "kv_grenze", "… bei Frost unter", "°C", 1],
+  ["Wärmepumpe – Daten & Strategie", "kv_sturz", "… oder Temperatursturz um mindestens", "K", 1],
+  ["Wärmepumpe – Daten & Strategie", "kv_ziel", "… Puffer vorher laden bis", "°C", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_abtau_max", "🩺 Push ab … Abtauungen je Stunde (0 = aus)", "", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_spreizung_max", "🩺 Push, wenn die Spreizung im Betrieb größer ist als", "K", 1],
+  ["Wärmepumpe – Daten & Strategie", "wp_netz_unter", "Freigabe-Schalter: mit Netzstrom erlauben, wenn Puffer oben unter", "°C", 1],
   ["Wärmepumpe (SG-Ready)", "wp_puffer", "Wärmepumpe lädt den Pufferspeicher (in der Anlage als eigene Einheit)", "", 1, "bool"],
+  ["Wärmepumpe (SG-Ready)", "wp_puffer_nr", "… und zwar in", "", 0, "sel", [["1", "Puffer 1"], ["2", "Puffer 2 (Miner-Puffer)"], ["3", "Puffer 3"]]],
+  ["Wärmepumpe (SG-Ready)", "wp_puffer_liter", "Inhalt dieses Puffers (0 = Gesamt ÷ Anzahl)", "l", 50],
   ["Wärmepumpe (SG-Ready)", "wp_sg_aktiv", "Wärmepumpe per SG-Ready steuern (Kontakte unter Sensoren zuordnen)", "", 1, "bool"],
   ["Wärmepumpe (SG-Ready)", "wp_vorrang", "PV-Überschuss zuerst für", "", 0, "sel", [["auto", "Automatisch – was mehr bringt"], ["wp", "Wärmepumpe"], ["miner", "Miner"]]],
   ["Wärmepumpe (SG-Ready)", "wp_sg_ab_w", "Wärmepumpe anregen ab Überschuss", "W", 100],
@@ -711,6 +792,7 @@ const SETTINGS_FIELDS = [
   ["Preise", "holzpreis_rm", "Holzpreis", "€/rm", 1],
   ["Preise", "holz_kwh_rm", "Heizwert Holz", "kWh/rm", 50],
   ["Preise", "kamin_wirkungsgrad", "Wirkungsgrad Kamin", "%", 1],
+  ["Anlage", "beobachten", "👁️ Nur beobachten – alles rechnen, nichts schalten (für die ersten Tage)", "", 1, "bool"],
   ["Anlage", "netz_negativ", "Netzsensor: Überschuss/Einspeisung ist negativ", "", 1, "bool"],
   ["Kessel / Brenner (Schätzung über Stromaufnahme)", "oel_watt_an", "Stromaufnahme, wenn der Brenner läuft", "W", 5],
   ["Kessel / Brenner (Schätzung über Stromaufnahme)", "oel_watt_aus", "Stromaufnahme im Stillstand", "W", 1],
@@ -1022,6 +1104,7 @@ class S21HeizungPanel extends HTMLElement {
       this._cfg = r.entities || {};
       this._roles = r.roles || [];
       this._settings = { ...SETTINGS_DEFAULT, ...(r.settings || {}) };
+      if (this._beobBanner) this._beobBanner();
       this._direkt = r.braiins || {};
       this._buildSettingsForm();
       if (this._loFill) this._loFill();
@@ -1547,8 +1630,49 @@ class S21HeizungPanel extends HTMLElement {
     this.$("wz-open").addEventListener("click", () => this._wzOpen());
     this.$("demo-open").addEventListener("click", () => this._demoStart());
     this.$("demo-stop").addEventListener("click", () => this._demoStop());
+    this.$("beob-zeigen").addEventListener("click", () => {
+      this._setView("settings");
+      const b = this.shadowRoot.querySelector('[data-stab-btn="check"]');
+      if (b) b.click();
+    });
     this.$("diag-btn").addEventListener("click", () => this._diagnose());
     this.$("pk-neu").addEventListener("click", () => this._protokoll());
+    const exp = async (an) => {
+      this._settings = { ...this._settings, ...this._settingsEntwurf(), experte: an ? 1 : 0 };
+      this._buildSettingsForm();
+      await this._putSettings({ experte: an ? 1 : 0 });
+    };
+    this.$("bz-einfach").addEventListener("click", () => exp(false));
+    this.$("bz-alle").addEventListener("click", () => exp(true));
+    this.$("rs-open").addEventListener("click", () => {
+      this.$("rs-stat").checked = true;
+      this.$("rs-lern").checked = false;
+      this.$("rs-modal").hidden = false;
+    });
+    this.$("rs-cancel").addEventListener("click", () => (this.$("rs-modal").hidden = true));
+    this.$("rs-go").addEventListener("click", async () => {
+      const statistik = this.$("rs-stat").checked;
+      const gelernt = this.$("rs-lern").checked;
+      if (!statistik && !gelernt) return (this.$("rs-modal").hidden = true);
+      try {
+        await this._hass.callWS({ type: "s21_heizung/zuruecksetzen", statistik, gelernt, bestaetigt: "JA" });
+        this.$("rs-msg").textContent = `✓ Zurückgesetzt${gelernt ? " (inkl. Gelerntem)" : ""}`;
+        this._statsAt = 0;
+        this._histAt = 0;
+        this._sg = null;
+      } catch (e) {
+        this.$("rs-msg").textContent = e.message || String(e);
+      }
+      this.$("rs-modal").hidden = true;
+    });
+    this.$("beob-btn").addEventListener("click", async () => {
+      const an = !Number((this._settings || {}).beobachten);
+      if (an || confirm("„Nur beobachten“ ausschalten? Ab dann schaltet die Energiezentrale wieder selbst.")) {
+        await this._putSettings({ beobachten: an ? 1 : 0 });
+        this._protokoll();
+        this._beobBanner();
+      }
+    });
     this.$("pk-leer").addEventListener("click", () => this._protokoll(true));
     this.$("pv-neu").addEventListener("click", () => this._renderPool(true));
     this.$("jb-btn").addEventListener("click", () => this._jahresbericht());
@@ -1688,7 +1812,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "fahrplan", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "settings"];
+    const valid = ["overview", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -1707,6 +1831,10 @@ class S21HeizungPanel extends HTMLElement {
       if (v === "anlage") this._loadAnlage();
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
+      if (v === "strategie") {
+        this._sgInit();
+        this._sgLaden();
+      }
       if (v === "auswertung") this._renderKb();
       if (v === "settings") this._espSetup();
       if (v === "solar") {
@@ -2025,6 +2153,8 @@ class S21HeizungPanel extends HTMLElement {
     }
     if (this._view === "raeume") this._renderRaeume();
     if (this._view === "haushalt") this._renderHaushalt();
+    if (this._view === "strategie") this._renderStrategie();
+    if (this._view === "overview") this._renderFluss();
     if (this._view === "overview") {
       this._renderWoche();
       this._renderHeizkreis();
@@ -2629,7 +2759,9 @@ class S21HeizungPanel extends HTMLElement {
       const st = this._settings || {};
       if (key.startsWith("wp_sg")) return c.heiz && (!!Number(st.wp_sg_aktiv) || c.kessel === "wp");
       if (["wp_leistung", "wp_betrieb"].includes(key)) return c.heiz && (!!Number(st.wp_sg_aktiv) || !!Number(st.wp_puffer) || c.kessel === "wp");
-      if (["wp_vorlauf", "wp_ruecklauf"].includes(key)) return c.heiz && !!Number(st.wp_puffer);
+      if (["wp_vorlauf", "wp_ruecklauf", "wp_waerme", "wp_durchfluss", "wp_strom_kwh", "wp_waerme_kwh"].includes(key)) return c.heiz && !!Number(st.wp_puffer);
+      if (["wp_soll", "wp_ww_laden", "wp_legionellen"].includes(key)) return c.heiz && !!Number(st.wp_puffer) && c.kessel !== "wp";
+      if (key === "wp_freigabe") return c.heiz && !!Number(st.wp_puffer) && (st.wp_steuerung || "sg") === "schalter";
       if (key.startsWith("st_")) return c.heiz && !!Number(st.st_aktiv);
       const hk = key.match(/^hk([23])_/);
       if (hk) return c.heiz && Number(st.hk_anzahl || 1) >= Number(hk[1]);
@@ -2668,6 +2800,7 @@ class S21HeizungPanel extends HTMLElement {
     const aus = (v) => Number(s[`f_${v}`] ?? 1) === 0;
     const weg = { anlage: e || aus("anlage"), hand: (e && !Number(s.hand_immer)) || aus("hand"), raeume: (e && !Number(s.raeume_aktiv)) || aus("raeume") };
     ["fahrplan", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor"].forEach((v) => (weg[v] = aus(v)));
+    weg.strategie = !Number(s.wp_puffer) || s.kessel === "wp" || this._ueb();
     const sig = JSON.stringify(weg);
     if (sig === this._ansichtSig) return;
     this._ansichtSig = sig;
@@ -2743,6 +2876,17 @@ class S21HeizungPanel extends HTMLElement {
       if (key === "puffer_anzahl" || key === "hk_anzahl" || key === "st_aktiv") return c.heiz;
       if (key.startsWith("st_")) return c.heiz && !!Number(st.st_aktiv);
       if (key === "wp_puffer") return c.heiz && c.puffer;
+      if (key === "wp_puffer_nr" || key === "wp_puffer_liter") return c.heiz && c.puffer && !!Number(st.wp_puffer) && Number(st.puffer_anzahl || 2) > 1 && (key !== "wp_puffer_nr" || true);
+      if (key.startsWith("strat_") || ["wp_steuerung", "wp_nenn_kw", "wp_cop_a2", "wp_cop_a7", "wp_vl_puffer", "wp_el_min_kw", "wp_el_max_kw", "wp_grenze_aussen", "wp_anlauf_min", "wp_netz_unter", "wp_ueberladen", "wp_ueberladen_max", "wp_ww_beste", "wp_ww_unter", "wp_legio_tag", "wp_takt_max", "wp_takt_kurz_min", "wp_vl_auto", "kv_aktiv", "kv_grenze", "kv_sturz", "kv_ziel", "wp_abtau_max", "wp_spreizung_max"].includes(key)) {
+        if (!c.heiz || !Number(st.wp_puffer) || c.kessel === "wp") return false;
+        if (key === "strat_schwelle_kwh") return (st.strat_modus || "auto") === "schwelle";
+        if (key === "wp_netz_unter") return (st.wp_steuerung || "sg") === "schalter";
+        if (key === "wp_ueberladen_max") return !!Number(st.wp_ueberladen);
+        if (key === "wp_ww_unter") return !!Number(st.wp_ww_beste);
+        if (key === "wp_takt_kurz_min") return Number(st.wp_takt_max) > 0;
+        if (["kv_grenze", "kv_sturz", "kv_ziel"].includes(key)) return !!Number(st.kv_aktiv);
+        return true;
+      }
       if (key.startsWith("wp_sg") || ["wp_vorrang", "wp_puffer_max", "wp_halte_min"].includes(key)) return c.heiz && (key === "wp_sg_aktiv" || !!Number(st.wp_sg_aktiv));
       if (key.startsWith("frost_")) return !this._luft() && (key === "frost_aktiv" || !!Number(st.frost_aktiv));
       if (key.startsWith("r_spar_") && key !== "r_spar_aktiv") return !!Number(st.r_spar_aktiv);
@@ -2783,8 +2927,14 @@ class S21HeizungPanel extends HTMLElement {
     let kat = "";
     const katDa = new Set();
     const einfach = this._einfach();
+    const experte = !!Number((this._settings || {}).experte);
+    let versteckt = 0;
     felder.forEach(([section, k, label, unit, step, type, selOpts]) => {
       if (!this._fieldVisible(k)) return;
+      if (!experte && !BASIS.has(k) && !(type === "bool" && /(_aktiv$|^f_)/.test(k))) {
+        versteckt++;
+        return;
+      }
       const kk = katVon(section);
       if (einfach && kk === "heizung") return;
       const MOD = { Räume: "raeume", Raumklima: "raeume", Haushalt: "haushalt", Urlaub: "haushalt", "Wetter & Müll": "zuhause", "Sats-Spardose": "mining", "Kleine Miner (Lotto / Solo)": "mining", "Abzeichen & Ziele": "mining", "Miner-Labor": "labor", "Handbetrieb & Pumpen": "hand" };
@@ -2820,16 +2970,22 @@ class S21HeizungPanel extends HTMLElement {
       } else if (type === "text")
         html += `<label class="wide">${label}<span><input type="text" data-set="${k}" data-type="text" value="${escapeHtml(v || "")}" spellcheck="false"></span></label>`;
       else
-        html += `<label>${label}<span><input type="number" min="0" step="${step}" data-set="${k}" value="${v}"> ${unit}</span></label>`;
+        html += `<label>${label}<span><input type="number" ${["wp_grenze_aussen", "kv_grenze"].includes(k) ? "" : `min="0"`} step="${step}" data-set="${k}" value="${v}"> ${unit}</span></label>`;
     });
     html += (sec ? "</div></div>" : "") + (kat ? "</div>" : "");
     const aktiv = katDa.has(this._bzKat) ? this._bzKat : [...katDa][0];
     this._bzKat = aktiv;
     const tabs = `<div class="bz-tabs">${BZ_KATEGORIEN.filter(([k]) => katDa.has(k)).map(([k, t]) => `<button data-bzkat="${k}" class="${k === aktiv ? "sel" : ""}">${t}</button>`).join("")}</div>`;
     form.innerHTML = tabs + html;
+    const ba = this.$("bz-anzahl");
+    if (ba) ba.textContent = experte ? "" : versteckt ? `${versteckt} Feineinstellungen ausgeblendet` : "";
+    if (this.$("bz-einfach")) {
+      this.$("bz-einfach").classList.toggle("sel", !experte);
+      this.$("bz-alle").classList.toggle("sel", experte);
+    }
     if (this._infoAnbringen) this._infoAnbringen(form);
     form.querySelectorAll(".bz-kat").forEach((d) => (d.hidden = d.dataset.kat !== aktiv));
-    form.querySelectorAll('[data-set="pv_anlagen"], [data-set$="_richtungen"], [data-set="prog_quelle"], [data-set="tarif_art"], [data-set="tarif_netto"], [data-set="ansicht"], [data-set="klappe_aktiv"], [data-set="saison_auto"], [data-set="neg_aktiv"], [data-set="abzeichen_aktiv"], [data-set="f_raeume"], [data-set="f_haushalt"], [data-set="f_zuhause"], [data-set="f_mining"], [data-set="f_hand"], [data-set="f_anlage"], [data-set="einspeise_art"], [data-set="bericht_aktiv"], [data-set="fuehler_check"], [data-set="hk_anzahl"], [data-set="st_aktiv"], [data-set="wp_sg_aktiv"], [data-set="wp_puffer"], [data-set="frost_aktiv"], [data-set="r_spar_aktiv"], [data-set="r_voll_aktiv"], [data-set="pv_platz_aktiv"], [data-set="waechter_aktiv"], [data-set="ww_hyg_aktiv"], [data-set="oel_tank_l"], [data-set="holz_aktiv"]').forEach((sel) =>
+    form.querySelectorAll('[data-set="pv_anlagen"], [data-set$="_richtungen"], [data-set="prog_quelle"], [data-set="tarif_art"], [data-set="tarif_netto"], [data-set="ansicht"], [data-set="klappe_aktiv"], [data-set="saison_auto"], [data-set="neg_aktiv"], [data-set="abzeichen_aktiv"], [data-set="f_raeume"], [data-set="f_haushalt"], [data-set="f_zuhause"], [data-set="f_mining"], [data-set="f_hand"], [data-set="f_anlage"], [data-set="einspeise_art"], [data-set="bericht_aktiv"], [data-set="fuehler_check"], [data-set="hk_anzahl"], [data-set="st_aktiv"], [data-set="wp_sg_aktiv"], [data-set="wp_puffer"], [data-set="strat_modus"], [data-set="wp_steuerung"], [data-set="wp_ueberladen"], [data-set="wp_ww_beste"], [data-set="wp_takt_max"], [data-set="kv_aktiv"], [data-set="frost_aktiv"], [data-set="r_spar_aktiv"], [data-set="r_voll_aktiv"], [data-set="pv_platz_aktiv"], [data-set="waechter_aktiv"], [data-set="ww_hyg_aktiv"], [data-set="oel_tank_l"], [data-set="holz_aktiv"]').forEach((sel) =>
       sel.addEventListener("change", () => {
         this._settings = { ...this._settings, ...this._settingsEntwurf() };
         this._buildSettingsForm();
@@ -2854,6 +3010,7 @@ class S21HeizungPanel extends HTMLElement {
       const ibChanged = "inbetriebnahme" in settings && settings.inbetriebnahme !== this._settings.inbetriebnahme;
       const nChanged = "miner_anzahl" in settings && Number(settings.miner_anzahl) !== Number(this._settings.miner_anzahl);
       this._settings = { ...SETTINGS_DEFAULT, ...r.settings };
+      if (this._beobBanner) this._beobBanner();
       if (nChanged) {
         this._buildEditor();
         this._buildSettingsForm();
@@ -3740,6 +3897,7 @@ class S21HeizungPanel extends HTMLElement {
       try {
         const r = await this._hass.callWS({ type: "s21_heizung/set_settings", settings });
         this._settings = { ...SETTINGS_DEFAULT, ...r.settings };
+        if (this._beobBanner) this._beobBanner();
         this._fsDirty = false;
         this._fsRender();
         m.textContent = "✓ Übernommen – Plan wird neu gerechnet";
@@ -3786,11 +3944,14 @@ class S21HeizungPanel extends HTMLElement {
     return [
       { id: "start", t: "Willkommen" },
       { id: "miner", t: "Miner" },
-      { id: "ausstattung", t: "Deine Heizung", set: [["kessel", "sel", "Zusatzheizung (Kessel)", [["keiner", "Keine"], ["oel", "🛢️ Ölkessel"], ["gas", "🔥 Gaskessel"], ["wp", "♨️ Wärmepumpe"], ["pellets", "🪵 Pelletkessel"], ["fernwaerme", "🏭 Fernwärme"]]], ["hat_puffer", "bool", "Pufferspeicher vorhanden (sonst direkt in den Heizkreis)"], ["kamin_aktiv", "bool", "Kamin / Holzofen vorhanden"], ["ww_vorhanden", "bool", "Warmwasser wird über den Puffer bereitet"], ["hat_speicher", "bool", "Hausspeicher (Batterie) vorhanden"], ["solar_seite", "bool", "PV-Anlage vorhanden – Solar-Seite anzeigen"]], txt: "Was gehört zu deiner Anlage? Danach zeigt die Heizung nur noch die passenden Sensoren, Einstellungen und Auswertungen. Alles lässt sich später unter ⚙ Einstellungen › Anwendung ändern." },
+      { id: "ausstattung", t: "Deine Heizung", set: [["kessel", "sel", "Zusatzheizung (Kessel)", [["keiner", "Keine"], ["oel", "🛢️ Ölkessel"], ["gas", "🔥 Gaskessel"], ["wp", "♨️ Wärmepumpe"], ["pellets", "🪵 Pelletkessel"], ["fernwaerme", "🏭 Fernwärme"]]], ["hat_puffer", "bool", "Pufferspeicher vorhanden (sonst direkt in den Heizkreis)"], ["kamin_aktiv", "bool", "Kamin / Holzofen vorhanden"], ["ww_vorhanden", "bool", "Warmwasser wird über den Puffer bereitet"], ["hat_speicher", "bool", "Hausspeicher (Batterie) vorhanden"], ["solar_seite", "bool", "PV-Anlage vorhanden – Solar-Seite anzeigen"], ["wp_puffer", "bool", "♨️ Wärmepumpe lädt den Puffer (zusätzlich zum Miner)"], ["f_raeume", "bool", "🌡️ Räume / Heizkörper-Thermostate steuern"]], txt: "Was gehört zu deiner Anlage? Danach zeigt die Heizung nur noch die passenden Sensoren, Einstellungen und Auswertungen. Alles lässt sich später unter ⚙ Einstellungen › Anwendung ändern." },
       ohne
         ? { id: "puffer", t: "Heizkreis & Wasser", roles: [["hk_vorlauf", 1], ["hk_ruecklauf", 1], ["zirkpumpe", 0], ["wasser1", 1], ["wasser2", 0]], txt: "Ohne Puffer regelt die Heizung über den Heizkreis: abgeschaltet wird, wenn der Rücklauf die Grenze „Aus bei Puffer unten“ erreicht. Die Heizkreispumpe sollte zugeordnet sein – steht sie, stoppt der Miner sofort." }
         : { id: "puffer", t: "Puffer & Wasser", roles: [["puffer_oben", 1], ["puffer_unten", 1], ["wasser1", 1], ["wasser2", 0]], set: [["puffer_liter", "num", "Puffer gesamt", "l", 50], ["puffer_min_nutz", "num", "Puffer oben mindestens", "°C", 1], ["puffer_min_unten", "num", "Puffer unten mindestens", "°C", 1]], txt: "Temperaturfühler im Pufferspeicher (oben und unten) und im Wasserkreis des Miners (Vorlauf/Rücklauf). Damit regelt die Heizung und schaltet bei zu heißem Wasser sofort ab." },
-      { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. Alles andere ist optional." },
+      { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["pv_erzeugung", 0], ...(Number(w.set && w.set.hat_speicher) ? [["speicher_soc", 0], ["speicher_leistung", 0]] : []), ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01], ["einspeiseverguetung", "num", "Einspeisevergütung", "€/kWh", 0.001]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. PV-Erzeugung (W) braucht die Prognose, die Strategie und der „Was wäre, wenn“-Rechner. Alles andere ist optional." },
+      ...(Number(w.set && w.set.wp_puffer)
+        ? [{ id: "wp", t: "Wärmepumpe", roles: [["wp_leistung", 1], ["aussentemp", 1], ["wp_vorlauf", 0], ["wp_ruecklauf", 0], ["wp_durchfluss", 0], ["wp_waerme", 0], ["wp_sg1", 0], ["wp_sg2", 0]], set: [["wp_nenn_kw", "num", "Heizleistung bei A2/W35 (Datenblatt)", "kW", 0.5], ["wp_cop_a2", "num", "COP bei A2/W35", "", 0.1], ["wp_cop_a7", "num", "COP bei A7/W35", "", 0.1], ["wp_vl_puffer", "num", "Vorlauf in den Puffer", "°C", 1], ["wp_el_min_kw", "num", "Stromaufnahme kleinste Stufe", "kW", 0.1], ["wp_el_max_kw", "num", "Stromaufnahme größte Stufe", "kW", 0.1]], txt: "Für die Strategie „Miner oder Wärmepumpe“: Stromaufnahme und Außentemperatur sind nötig. Mit Vor-/Rücklauf und Durchfluss (oder Wärmeleistung) wird der COP selbst gemessen. Mit SG-Ready-Kontakten kann die Energiezentrale die Wärmepumpe anschieben. Die Datenblatt-Werte findest du im Typenschild/Datenblatt (EN 14511)." }]
+        : []),
       { id: "pumpen", t: "Pumpen & Ventil", roles: [["kuehlpumpe", 1], ...(ohne ? [] : [["pumpe2", 0]]), ["pumpe_kuehler", 0], ...(ohne ? [] : [["ventil", 0]])], txt: "Ohne laufende Miner-Pumpe startet der Miner nie – fällt sie aus, schaltet die Heizung sofort ab (Notaus)." },
       { id: "heizung", t: "Heizung & Wetter", roles: [["aussentemp", 0], ["wetter", 0], ["kamin_temp", 0], ["oel_leistung", 0], ["oel_brenner", 0], ["ww_temp", 0]], txt: "Optional – damit werden Vorheizen, Fahrplan, Wärmebedarf und die Kosten-Vergleiche genauer." },
       { id: "fertig", t: "Fertig" },
@@ -3802,6 +3963,11 @@ class S21HeizungPanel extends HTMLElement {
     const map = {};
     (this._roles || []).forEach((r) => (map[r.key] = (this._cfg || {})[r.key] || (sug[r.key] && sug[r.key].id) || ""));
     this._wz = { i: 0, map, sug, set: { ...this._settings }, anw: this._ueb() ? "ueberschuss" : "heizung", kue: (this._settings || {}).kuehlung || "hydro" };
+    let erstes = true;
+    try {
+      erstes = localStorage.getItem("s21_wz_skip") !== "1";
+    } catch (e) {}
+    if (erstes) this._wz.set.beobachten = 1;
     this.$("wz-modal").hidden = false;
     this._wzRender();
   }
@@ -3850,7 +4016,7 @@ class S21HeizungPanel extends HTMLElement {
       const verb = Object.entries(d).map(([nr, m]) => `<li>✓ Miner ${nr}: ${escapeHtml(m.modell || m.ip || "")} ${m.verbunden ? "" : "(offline)"}</li>`).join("");
       html = `<h2>Miner verbinden</h2>
         ${verb ? `<ul class="wz-ok">${verb}</ul><p class="dim">Weitere Miner kannst du später unter Einstellungen → Miner verbinden hinzufügen.</p>` : `
-        <p>Am einfachsten: direkt per IP-Adresse verbinden (Braiins OS, VNish oder Bitmain-Firmware). Danach werden Schalter, Leistung, Hashrate und Temperaturen automatisch zugeordnet.</p>
+        <p>Am einfachsten: direkt per IP-Adresse verbinden – Antminer (Bitmain, Braiins OS, VNish, LuxOS), WhatsMiner, Avalon und weitere. Danach werden Schalter, Leistung, Hashrate und Temperaturen automatisch zugeordnet.</p>
         <div class="wz-row"><input type="text" data-k="wz-ip" placeholder="IP-Adresse, z. B. 192.168.1.50"><select data-k="wz-art"><option value="pyasic">Automatisch (pyasic)</option><option value="braiins">Braiins OS+ API</option></select><button class="primary" data-wzconnect>Verbinden</button><button class="ghost" data-wzscan>Im Netz suchen</button></div>
         <div data-k="wz-found"></div><p class="ed-msg" data-k="wz-msg"></p>
         <details><summary>Ich nutze hass-miner oder eigene Entitäten</summary>${this._wzRole("miner_switch", 0)}${this._wzRole("power_limit", 0)}${this._wzRole("hashrate", 0)}</details>`}`;
@@ -3863,6 +4029,8 @@ class S21HeizungPanel extends HTMLElement {
       html = `<h2>${ok ? "Alles bereit 🎉" : "Fast fertig"}</h2>
         <ul class="wz-check">${rows.map(([l, v]) => `<li class="${v ? "ok" : "bad"}">${v ? "✓" : "✗"} ${escapeHtml(l)}</li>`).join("")}</ul>
         ${ok ? `<p>Speichern übernimmt die Zuordnung. Danach kannst du direkt auf Automatik schalten – oder erst in Ruhe im Handbetrieb testen.</p>` : `<p class="bad-line">Ohne die rot markierten Sensoren kann die Automatik nicht sicher laufen. Du kannst trotzdem speichern und später ergänzen.</p>`}
+        <label class="chk"><input type="checkbox" data-wzs="beobachten" ${Number(w.set.beobachten ?? 1) ? "checked" : ""}> 👁️ <b>Erst nur beobachten</b> (empfohlen) – die ersten Tage rechnet alles, aber nichts wird geschaltet. Unter ⚙ › Check &amp; Hilfe siehst du, was sie getan hätte.</label>
+        <div data-k="wz-test"></div>
         <div class="wz-big"><button class="primary" data-wzsave="auto" ${ok ? "" : "disabled"}>Speichern &amp; Automatik einschalten</button><button class="ghost" data-wzsave="hand">Speichern (Handbetrieb)</button></div>
         <p class="ed-msg" data-k="wz-msg"></p>`;
     } else {
@@ -3885,6 +4053,16 @@ class S21HeizungPanel extends HTMLElement {
           .join("")}</div>`;
     }
     this.$("wz-body").innerHTML = html;
+    if (st.id === "fertig" && this._hass && !this._demo) {
+      this._hass
+        .callWS({ type: "s21_heizung/selbsttest" })
+        .then((r) => {
+          const box = this.$("wz-test");
+          const p = (r.punkte || []).filter((x) => x.stufe !== "hinweis");
+          if (box && p.length) box.innerHTML = `<p class="dim small">Selbsttest mit den aktuell gespeicherten Sensoren:</p><ul class="wz-check">${p.slice(0, 6).map((x) => `<li class="${x.stufe === "fehler" ? "bad" : ""}">${x.stufe === "fehler" ? "✗" : "⚠"} ${escapeHtml(x.text)}${x.hilfe ? ` <small>${escapeHtml(x.hilfe)}</small>` : ""}</li>`).join("")}</ul>`;
+        })
+        .catch(() => {});
+    }
     this.$("wz-back").hidden = w.i === 0;
     this.$("wz-next").hidden = st.id === "start" || st.id === "fertig";
   }
@@ -3989,7 +4167,7 @@ class S21HeizungPanel extends HTMLElement {
             const r = await this._hass.callWS({ type: "s21_heizung/set_entities", entities });
             this._cfg = r.entities || this._cfg;
           }
-          const keys = ["netz_negativ", "strompreis", "puffer_liter", "puffer_min_nutz", "puffer_min_unten", "hat_puffer", "kamin_aktiv", "kessel", "ww_vorhanden", "hat_speicher", "solar_seite", "einspeiseverguetung", "speicher_prio", "miner_anzahl"];
+          const keys = ["beobachten", "wp_puffer", "f_raeume", "wp_nenn_kw", "wp_cop_a2", "wp_cop_a7", "wp_vl_puffer", "wp_el_min_kw", "wp_el_max_kw", "netz_negativ", "strompreis", "puffer_liter", "puffer_min_nutz", "puffer_min_unten", "hat_puffer", "kamin_aktiv", "kessel", "ww_vorhanden", "hat_speicher", "solar_seite", "einspeiseverguetung", "speicher_prio", "miner_anzahl"];
           if (this._wz.map.speicher_soc || this._wz.map.speicher_leistung) this._wz.set.hat_speicher = 1;
           if (this._wz.anw === "ueberschuss") delete this._wz.set.kessel;
           await this._putSettings({ ...Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])), kuehlung: this._wz.kue || "hydro" });
@@ -4110,9 +4288,40 @@ class S21HeizungPanel extends HTMLElement {
             .map((e) => `<div class="pk-e ${e.stufe === "WARNING" ? "w" : "e"}"><span class="pk-z">${new Date(e.zeit * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> <b>${e.stufe === "WARNING" ? "⚠ Warnung" : "⛔ Fehler"}</b> <span class="dim">${escapeHtml(e.quelle)}</span>${e.anzahl > 1 ? ` <span class="pill">${e.anzahl}×</span>` : ""}<div>${escapeHtml(e.text)}</div></div>`)
             .join("")}</div>`
         : `<p class="dim">✅ Keine Warnungen oder Fehler seit dem letzten Start.</p>`;
+      const bl = this.$("beob-liste");
+      const an = !!Number((this._settings || {}).beobachten);
+      const bb = this.$("beob-btn");
+      if (bb) {
+        bb.textContent = an ? "an" : "aus";
+        bb.classList.toggle("on", an);
+      }
+      if (bl) {
+        const b = r.beobachtet || [];
+        bl.innerHTML = an || b.length
+          ? b.length
+            ? `<div class="pk">${b.map((e) => `<div class="pk-e w"><span class="pk-z">${new Date(e.zeit * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> <b>hätte:</b>${e.anzahl > 1 ? ` <span class="pill">${e.anzahl}×</span>` : ""}<div>${escapeHtml(e.text)}</div></div>`).join("")}</div>`
+            : `<p class="dim">Bisher hätte sie nichts geschaltet.</p>`
+          : "";
+      }
     } catch (e) {
       box.innerHTML = `<p class="dim">${escapeHtml(e.message || String(e))}</p>`;
     }
+  }
+
+  _renderFluss() {
+    const box = this.$ && this.$("ef-svg");
+    if (!box) return;
+    const st = this.st && this.st("status");
+    const d = (st && st.attributes && st.attributes.fluss) || null;
+    const k = JSON.stringify(d);
+    if (k === this._efKey) return;
+    this._efKey = k;
+    box.innerHTML = d && Object.keys(d).length ? flussSvg(d) : `<p class="dim">Noch keine Daten.</p>`;
+  }
+
+  _beobBanner() {
+    const b = this.$ && this.$("beob-bar");
+    if (b) b.hidden = !Number((this._settings || {}).beobachten) || !!this._demo;
   }
 
   /* ----- Übersetzung (Englisch) ----- */
@@ -4880,8 +5089,9 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
           .map((n) => {
             const m = d[n];
             const geraet = [m.modell, m.hostname].filter(Boolean).map(escapeHtml).join(" · ") || "–";
+            const hf = [m.hersteller && m.hersteller !== "unbekannt" ? m.hersteller : "", m.firmware && m.firmware !== "Stock" ? m.firmware : ""].filter(Boolean).join(" · ");
             const st = m.verbunden ? `🟢 ${escapeHtml(m.status || "verbunden")}` : `🔴 ${escapeHtml(m.fehler || "nicht erreichbar")}`;
-            return `<tr><td><b>Miner ${n}</b><br><small class="dim">${escapeHtml(m.ip || "")} · ${m.art === "braiins" ? "Braiins-API" : "pyasic"}</small></td><td>${geraet}${m.version ? `<br><small class="dim">${escapeHtml(m.version)}</small>` : ""}</td><td>${st}</td><td class="dk-act"><button class="ghost small" data-dk-edit="${n}">Ändern</button><button class="ghost small" data-dk-act="restart" data-nr="${n}">Neustart</button><button class="ghost small danger" data-dk-del="${n}">Trennen</button></td></tr>`;
+            return `<tr><td><b>Miner ${n}</b><br><small class="dim">${escapeHtml(m.ip || "")} · ${m.art === "braiins" ? "Braiins-API" : "pyasic"}</small></td><td>${geraet}${m.version || hf ? `<br><small class="dim">${escapeHtml([hf, m.version].filter(Boolean).join(" · "))}</small>` : ""}${m.hinweis ? `<br><small class="dk-hinweis">ℹ️ ${escapeHtml(m.hinweis)}</small>` : ""}</td><td>${st}</td><td class="dk-act"><button class="ghost small" data-dk-edit="${n}">Ändern</button><button class="ghost small" data-dk-act="restart" data-nr="${n}">Neustart</button><button class="ghost small danger" data-dk-del="${n}">Trennen</button></td></tr>`;
           })
           .join("")}</table>`
       : "";
@@ -4933,7 +5143,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     btn.disabled = true;
     this._dkMsg("Verbinde … (beim ersten Mal wird pyasic installiert)");
     try {
-      const r = await this._hass.callWS({ type: "s21_heizung/braiins_connect", nr, ip, user: this.$("dk-user").value.trim(), password: this.$("dk-pw").value, art: this.$("dk-art").value });
+      const r = await this._hass.callWS({ type: "s21_heizung/braiins_connect", nr, ip, user: this.$("dk-user").value.trim(), password: this.$("dk-pw").value, rpc_pw: this.$("dk-rpc").value, art: this.$("dk-art").value });
       this._dkMsg(`✓ ${[r.modell, r.hostname].filter(Boolean).join(" · ") || "Miner"} verbunden – ${r.zugeordnet} Sensoren zugeordnet. Die Seite lädt gleich neu.`, "ok");
       this.$("dk-pw").value = "";
       setTimeout(() => this._loadConfig(), 5000);
@@ -5174,10 +5384,18 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     return out;
   }
 
-  _renderCheck() {
+  async _renderCheck() {
     const box = this.$("ck-body");
     if (!box) return;
     const res = this._check();
+    try {
+      const st = await this._hass.callWS({ type: "s21_heizung/selbsttest" });
+      const MAP = { fehler: "bad", warnung: "warn", hinweis: "info" };
+      const schon = new Set(res.map((r) => r.t));
+      (st.punkte || []).forEach((p) => {
+        if (!schon.has(p.text)) res.push({ st: MAP[p.stufe] || "info", t: p.text, d: p.bereich, h: p.hilfe });
+      });
+    } catch (e) {}
     const icon = { ok: "✅", warn: "⚠️", bad: "❌", info: "ℹ️" };
     const n = (k) => res.filter((r) => r.st === k).length;
     box.innerHTML = `<p class="ck-sum"><b>${n("bad") ? `${n("bad")} Fehler` : "Keine Fehler"}</b>${n("warn") ? ` · ${n("warn")} Hinweise` : ""} · ${n("ok")} in Ordnung · geprüft ${new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</p>
@@ -5693,6 +5911,8 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     const wpDa = !!Number(s.wp_puffer) && (s.kessel || "keiner") !== "wp" && this._ctx().puffer !== false;
     svgA.classList.toggle("no-wp", !wpDa);
     svgA.setAttribute("viewBox", wpDa ? "0 0 900 560" : "0 0 900 450");
+    const wpG = this.$("a-wp-g");
+    if (wpG) wpG.setAttribute("transform", Number(s.wp_puffer_nr) === 2 && Number(s.puffer_anzahl || 2) > 1 ? "translate(-150,0)" : "");
     let wpAn = null;
     let wpKw = NaN;
     if (wpDa) {
@@ -6349,6 +6569,7 @@ const TEMPLATE = `
 <nav class="nav" data-k="nav">
   <button data-view="overview">🔥 Übersicht</button>
   <button data-view="fahrplan">📅 Fahrplan</button>
+  ${STRAT_NAV}
   <button data-view="anlage" class="nur-heizung">🏠 Anlage</button>
   ${HAND_NAV}
   ${HAUS_NAV}
@@ -6361,10 +6582,16 @@ const TEMPLATE = `
 </nav>
 
 <div class="page">
+  <div class="demo-bar beob-bar" data-k="beob-bar" hidden>👁️ <b>Nur beobachten</b> – die Energiezentrale schaltet nichts, sie zeigt nur, was sie tun würde. <button class="ghost small" data-k="beob-zeigen">Ansehen</button></div>
   <div class="demo-bar" data-k="demo-bar" hidden>🎬 <b>Demo</b> – Beispieldaten, es wird nichts geschaltet. <button class="primary small" data-k="demo-stop">Demo beenden</button></div>
   <div data-k="alarms"></div>
   <div class="view" data-view="overview">
   ${UPDATE_HTML}
+
+  <section class="card nur-heizung ef-card" data-k="ef-card">
+    <div class="card-head"><h3>⚡ Energiefluss</h3><span class="dim small">live · auch als Dashboard-Karte <code>custom:energiezentrale-fluss-card</code></span></div>
+    <div data-k="ef-svg"></div>
+  </section>
 
   <div class="grid top">
     <section class="card schema-card flow-card nur-ueb" data-k="flow-card">
@@ -6731,6 +6958,7 @@ const TEMPLATE = `
         <text x="505" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p1-u">–</text>
         <text x="430" y="445" text-anchor="middle" class="lbl small dim">parallel</text>
         <!-- Wärmepumpe (eigene Einheit am Puffer) -->
+        <g data-k="a-wp-g">
         <g class="circ wp-part" data-circ="wp">
           <path id="a-wp-hot" d="M480,476 V430" class="pipe"/><path d="M480,476 V430" class="flowline"/>
           <path id="a-wp-cold" d="M535,430 V476" class="pipe"/><path d="M535,430 V476" class="flowline"/>
@@ -6743,6 +6971,7 @@ const TEMPLATE = `
         </g>
         <text x="474" y="462" text-anchor="end" class="lbl small wp-part" data-k="a-wp-vl"></text>
         <text x="541" y="462" class="lbl small wp-part" data-k="a-wp-rl"></text>
+        </g>
         <g class="ww-part" data-k="a-ww">
           <defs><linearGradient id="awwg" x1="0" y1="0" x2="0" y2="1"><stop id="awwgt" offset="0%" stop-color="#e5534b"/><stop id="awwgb" offset="100%" stop-color="#f0a020"/></linearGradient></defs>
           <path d="M560,235 H580" class="pipe thin"/>
@@ -6808,6 +7037,7 @@ const TEMPLATE = `
 ${HAND_HTML}
 ${HAUS_HTML}
 ${HH_HTML}
+${STRAT_HTML}
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
@@ -7017,6 +7247,7 @@ ${KB_HTML}
 
   <section data-stab="werte" class="card">
     <h3>Einstellungen</h3>
+    <div class="bz-modus"><span class="dim">Zeigen:</span><button class="ghost" data-k="bz-einfach">🙂 Wichtige</button><button class="ghost" data-k="bz-alle">🔧 Alle (Experte)</button><span class="dim small" data-k="bz-anzahl"></span></div>
     <div class="bz-fields" data-k="bz-fields"></div>
     <div class="ed-actions static">
       <button class="primary" data-k="bz-save">Speichern</button>
@@ -7027,7 +7258,7 @@ ${KB_HTML}
 
   <section data-stab="sensoren" class="card">
     <div class="card-head"><h3>Miner verbinden</h3><span class="badge" data-k="dk-badge">–</span></div>
-    <p class="dim">Die Seite verbindet sich direkt mit deinem Miner – dieselbe Technik wie hass-miner (pyasic), für Braiins OS, VNish und Bitmain-Firmware. Nach dem Verbinden werden Schalter, Leistungsziel, Hashrate, Temperaturen und Hashboards automatisch zugeordnet. hass-miner brauchst du danach nicht mehr.</p>
+    <p class="dim">Die Seite verbindet sich direkt mit deinem Miner – dieselbe Technik wie hass-miner (pyasic), für Antminer (Bitmain, Braiins OS, VNish, LuxOS), WhatsMiner, Avalon (Nano/Mini/Q), IceRiver und weitere. Nach dem Verbinden werden Schalter, Leistungsziel, Hashrate, Temperaturen und Hashboards automatisch zugeordnet. hass-miner brauchst du danach nicht mehr.</p>
     <div data-k="dk-list"></div>
     <div class="dk-form">
       <label>Miner<span><select data-k="dk-nr"><option value="1">Miner 1</option><option value="2">Miner 2</option><option value="3">Miner 3</option><option value="4">Miner 4</option></select></span></label>
@@ -7035,6 +7266,7 @@ ${KB_HTML}
       <label>Verbindung<span><select data-k="dk-art"><option value="pyasic">Automatisch (pyasic)</option><option value="braiins">Braiins OS+ API</option></select></span></label>
       <label>Benutzer<span><input type="text" data-k="dk-user" placeholder="Standard der Firmware" spellcheck="false" autocomplete="off"></span></label>
       <label>Passwort<span><input type="password" data-k="dk-pw" placeholder="Standard der Firmware" autocomplete="new-password"></span></label>
+      <label>API-/RPC-Passwort<span><input type="password" data-k="dk-rpc" placeholder="nur WhatsMiner (Standard: admin)" autocomplete="new-password"></span></label>
     </div>
     <div class="ed-actions static">
       <button class="primary" data-k="dk-connect">Verbinden</button>
@@ -7061,6 +7293,27 @@ ${KB_HTML}
     <div data-k="pk-liste"><p class="dim">Lädt …</p></div>
     <p class="dim small">Die letzten 50 Warnungen und Fehler der Energiezentrale – ohne in die Home-Assistant-Logs zu müssen. Gleiche Meldungen werden zusammengefasst. Nach einem Neustart von Home Assistant beginnt die Liste neu.</p>
   </section>
+
+  <section data-stab="check" class="card">
+    <div class="card-head"><h3>👁️ Nur beobachten</h3><button class="ghost sg-schalt" data-k="beob-btn">aus</button></div>
+    <p class="dim">Die Energiezentrale rechnet und entscheidet wie immer, <b>schaltet aber nichts</b> – keine Miner, Pumpen, Wärmepumpe, Wallbox. Hier steht, was sie getan hätte. Ideal für die ersten Tage. Sicherheitsabschaltungen (Übertemperatur, Hausanschluss, §14a) gelten trotzdem.</p>
+    <div data-k="beob-liste"></div>
+  </section>
+
+  <section data-stab="check" class="card">
+    <h3>🔄 Statistiken zurücksetzen</h3>
+    <p class="dim">Fängt bei null an: Auswertung, Zähler (kWh, Sats), Rekorde, Abzeichen, Rückblick, Bericht. Einstellungen und Sensor-Zuordnung bleiben.</p>
+    <div class="ed-actions static"><button class="ghost danger" data-k="rs-open">Statistiken zurücksetzen …</button><span class="ed-msg" data-k="rs-msg"></span></div>
+  </section>
+  <div class="modal" data-k="rs-modal" hidden>
+    <div class="modal-box">
+      <h3>Wirklich zurücksetzen?</h3>
+      <label class="chk"><input type="checkbox" data-k="rs-stat" checked> <b>Statistiken &amp; Zähler</b> – Auswertung, kWh- und Sats-Zähler, Rekorde, Abzeichen, Rückblick, Monatsberichte, Profil-Vergleich</label>
+      <label class="chk"><input type="checkbox" data-k="rs-lern"> <b>Auch Gelerntes</b> – Abkühlung des Puffers, Wärmebedarf des Hauses, COP der Wärmepumpe, Heizkurve, PV-Prognose-Korrektur, J/TH der Miner <span class="dim">(dauert danach wieder ein paar Tage, bis alles gelernt ist)</span></label>
+      <p class="small">⚠️ Das lässt sich <b>nicht rückgängig</b> machen. Tipp: Vorher unter „Sicherung“ eine Datei herunterladen.</p>
+      <div class="ed-actions static"><button class="primary danger" data-k="rs-go">Ja, endgültig zurücksetzen</button><button class="ghost" data-k="rs-cancel">Abbrechen</button></div>
+    </div>
+  </div>
 
   <section data-stab="check" class="card">
     <h3>Sicherung</h3>
@@ -7185,6 +7438,9 @@ ${ENERGIE_CSS}
 ${HAND_CSS}
 ${HAUS_CSS}
 ${HH_CSS}
+${STRAT_CSS}
+${FLUSS_CSS}
+.ef-card { margin-bottom: 16px; } .ef-card [data-k="ef-svg"] { max-width: 820px; margin: 0 auto; }
 .nav button[hidden] { display: none !important; }
 :host(.luft) .nur-wasser { display: none !important; }
 .bz-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
@@ -7242,6 +7498,17 @@ b.pos, td.pos { color: #2e7d32; } b.neg, td.neg { color: #d84336; }
 input.vorgabe-fehlt { color: var(--secondary-text-color) !important; opacity: .55; border-color: var(--divider-color, #ccc) !important; }
 .h1 { font-size: 22px; font-weight: 700; letter-spacing: .2px; }
 .sub { font-size: 13px; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.beob-bar { background: rgba(31,136,229,.12) !important; color: inherit; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.modal[hidden] { display: none; }
+.modal-box { background: var(--card-background-color, #fff); border-radius: 16px; padding: 20px 22px; max-width: 520px; width: 100%; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+.modal-box h3 { margin: 0; }
+.modal-box label.chk { display: block; line-height: 1.4; }
+button.danger { border-color: #c2554d; color: #c2554d; } button.primary.danger { background: #c2554d; color: #fff; }
+.sg-schalt { padding: 3px 10px; font-size: 12px; border-radius: 999px; } .sg-schalt.on { background: #2e9d57; color: #fff; border-color: transparent; }
+.bz-modus { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; font-size: 13px; }
+.bz-modus button.sel { background: var(--primary-color, #f08a24); color: #fff; border-color: transparent; }
+.dk-hinweis { color: var(--secondary-text-color); display: inline-block; max-width: 420px; white-space: normal; }
 .pk { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
 .pk-e { padding: 6px 10px; border-radius: 8px; font-size: 13px; border-left: 4px solid #e5534b; background: rgba(229,83,75,.08); }
 .pk-e.w { border-left-color: #d29922; background: rgba(210,153,34,.08); }
@@ -7910,4 +8177,5 @@ installEnergie(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE });
 installHand(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE, tempColor });
 installHaus(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE, tempColor });
 installHaushalt(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE });
+installStrategie(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

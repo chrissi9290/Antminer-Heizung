@@ -316,7 +316,7 @@ class Haushalt:
                 if g["auto"] and g["schalter"]:
                     dom = g["schalter"].split(".")[0]
                     try:
-                        await c.hass.services.async_call(dom if dom in ("switch", "input_boolean", "button") else "homeassistant", "press" if dom == "button" else "turn_on", {"entity_id": g["schalter"]}, blocking=False)
+                        await c.dienst(dom if dom in ("switch", "input_boolean", "button") else "homeassistant", "press" if dom == "button" else "turn_on", {"entity_id": g["schalter"]}, blocking=False)
                     except Exception:  # noqa: BLE001
                         pass
                     self._push("geraet", f"▶ {g['name']} gestartet", f"Sonnenanteil ca. {p['sonne'] * 100:.0f} %, Kosten ca. {p['kosten_ct'] / 100:.2f} €.")

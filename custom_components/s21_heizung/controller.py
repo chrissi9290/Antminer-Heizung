@@ -372,6 +372,9 @@ class Controller:
         self.muell = Muell(self)
         self.spardose = Spardose(self)
         self.wq = Waermequellen(self)
+        from .strategie import Strategie
+
+        self.strat = Strategie(self)
         self.miner_will = True
         self.netzladen: dict[str, Any] = {}
         self._netzladen_an: bool | None = None
@@ -626,11 +629,18 @@ class Controller:
         self.publish()
 
     async def _tick(self, _now: Any) -> None:
+        from . import beobachten
+
+        beobachten.STATE["aktiv"] = bool(self.cfg("beobachten"))
         try:
-            await self.safety()
-            self._pv_merken()
-            await self.netz_guard()
-            await self.p14a_guard()
+            beobachten.STATE["sicherheit"] = True  # Sicherheitsabschaltungen gelten immer – auch beim Beobachten
+            try:
+                await self.safety()
+                self._pv_merken()
+                await self.netz_guard()
+                await self.p14a_guard()
+            finally:
+                beobachten.STATE["sicherheit"] = False
             await self.em.tick()
             await self.handb.tick()
             self.handb.zaehlen()
@@ -653,6 +663,11 @@ class Controller:
             except Exception:  # noqa: BLE001
                 pass
             self.hass.async_create_task(self.update.abrufen())
+            self._selbsttest_tick()
+            try:
+                await self.strat.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Energiezentrale: Strategie fehlgeschlagen", exc_info=True)
             await self.wq.wp_tick()
             await self.wq.frost_tick()
             for hol in (self.wetter.abrufen, *((self.muell.abrufen,) if self.modul("zuhause") else ()), *((self.spardose.abrufen,) if self.modul("mining") else ())):
@@ -699,11 +714,19 @@ class Controller:
         return bool(self._task and not self._task.done())
 
     # ---------------------------------------------------------------- Dienste
+    async def dienst(self, domain: str, service: str, daten: dict[str, Any] | None = None, **kw: Any) -> Any:
+        """Alle schaltenden Dienstaufrufe laufen hier durch – im Modus „Nur beobachten“ wird nur gemerkt."""
+        from . import beobachten
+
+        if beobachten.blockiert(domain, service, daten, bool(kw.get("return_response"))):
+            return None
+        return await self.hass.services.async_call(domain, service, daten, **kw)
+
     async def call(self, domain: str, service: str, entity_id: str | None, **data: Any) -> None:
         if not entity_id:
             return
         try:
-            await self.hass.services.async_call(domain, service, {"entity_id": entity_id, **data}, blocking=True)
+            await self.dienst(domain, service, {"entity_id": entity_id, **data}, blocking=True)
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Energiezentrale: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
 
@@ -1118,7 +1141,7 @@ class Controller:
             "unten": self.f("puffer_unten"),
             "w1": self.f("wasser1"),
             "w2": self._w2(),
-            "pv": (lambda v: None if v is None else v + self.ex2.neg_bonus())(self._pv_mittel()),
+            "pv": (lambda v: None if v is None else v + self.ex2.neg_bonus() - self.strat.reserve_w())(self._pv_mittel()),
             "raum_drossel": (
                 (self.f("aufstell_temp"), float(cfg.get("aufstell_ab") or 32), float(cfg.get("aufstell_bis") or 40))
                 if self.ent("aufstell_temp") and float(cfg.get("aufstell_aktiv", 1) or 0) and self.f("aufstell_temp") is not None
@@ -1233,7 +1256,7 @@ class Controller:
             temps: list[float] = []
             for kind in ("hourly", "daily"):
                 try:
-                    resp = await self.hass.services.async_call(
+                    resp = await self.dienst(
                         "weather", "get_forecasts", {"entity_id": wid, "type": kind}, blocking=True, return_response=True
                     )
                 except Exception:  # noqa: BLE001
@@ -1276,7 +1299,7 @@ class Controller:
         if not werte and self.hass.services.has_service("tibber", "get_prices"):
             try:
                 heute = dt_util.start_of_local_day()
-                resp = await self.hass.services.async_call(
+                resp = await self.dienst(
                     "tibber", "get_prices",
                     {"start": heute.isoformat(), "end": (heute + timedelta(days=2)).isoformat()},
                     blocking=True, return_response=True,
@@ -1362,7 +1385,7 @@ class Controller:
             self._wetter_h = []
             return
         try:
-            resp = await self.hass.services.async_call(
+            resp = await self.dienst(
                 "weather", "get_forecasts", {"entity_id": wid, "type": "hourly"}, blocking=True, return_response=True
             )
         except Exception:  # noqa: BLE001
@@ -1587,9 +1610,9 @@ class Controller:
         try:
             if dom == "script":
                 if an:
-                    await self.hass.services.async_call("script", "turn_on", {"entity_id": eid}, blocking=False)
+                    await self.dienst("script", "turn_on", {"entity_id": eid}, blocking=False)
             else:
-                await self.hass.services.async_call(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
+                await self.dienst(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
             self._netzladen_an = an
             _LOGGER.info("Energiezentrale: Netzladen %s", "an" if an else "aus")
         except Exception:  # noqa: BLE001
@@ -1889,9 +1912,9 @@ class Controller:
             return {}
 
     # ---------------------------------------------------------------- Wochenprognose Solar & Wärme
-    def woche(self) -> dict[str, Any]:
+    def woche(self, art_vorgabe: str | None = None) -> dict[str, Any]:
         cfg = self._settings()
-        art = str(cfg.get("woche_anzeige") or "beides")
+        art = art_vorgabe or str(cfg.get("woche_anzeige") or "beides")
         if art == "aus":
             return {"art": "aus", "tage": []}
         jetzt = dt_util.now()
@@ -1990,6 +2013,8 @@ class Controller:
             from .ersatz import kessel_kw
 
             oel_kw = kessel_kw(cfg)
+        if getattr(self, "strat", None) and self.strat.aktiv() and self.strat.th_live:
+            oel_kw += self.strat.th_live / 1000  # Wärmepumpe lädt den Puffer
         kamin = self.f("kamin_waerme") if self.ent("kamin_waerme") else None
         if self.haus.messen(
             dt_util.now().date().isoformat(),
@@ -2233,10 +2258,112 @@ class Controller:
         self.strom.laden(data.get("strom"))
         self.urlaub.laden(data.get("urlaub"))
         self.ex2.laden(data.get("ex2"))
+        self.strat.laden(data.get("strat"))
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten()}, 10)
+
+    def selbsttest(self) -> dict[str, Any]:
+        from .selbsttest import pruefen
+
+        self.test_ergebnis_selbst = pruefen(self)
+        self._selbst_at = time.monotonic()
+        return self.test_ergebnis_selbst
+
+    def _selbsttest_tick(self) -> None:
+        jetzt = time.monotonic()
+        if not hasattr(self, "_selbst_start"):
+            self._selbst_start, self._selbst_at, self._selbst_gemeldet = jetzt, -1e9, ""
+        if jetzt - self._selbst_start < 120 or jetzt - self._selbst_at < 6 * 3600:
+            return
+        try:
+            e = self.selbsttest()
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Energiezentrale: Selbsttest fehlgeschlagen", exc_info=True)
+            self._selbst_at = jetzt
+            return
+        fehler = [x["text"] for x in e["punkte"] if x["stufe"] == "fehler"]
+        schluessel = "|".join(fehler)
+        if fehler and schluessel != self._selbst_gemeldet:
+            self._selbst_gemeldet = schluessel
+            self.notifier._send("selbsttest", f"🩺 Selbsttest: {len(fehler)} Problem{'e' if len(fehler) > 1 else ''}", " · ".join(fehler[:3]) + (" …" if len(fehler) > 3 else "") + " – Details: Panel › ⚙ › Check & Hilfe.", [], force=True)
+
+    def fluss_daten(self) -> dict[str, Any]:
+        """Momentaufnahme aller Energieflüsse (W) für die Energiefluss-Animation."""
+        def r(v: float | None) -> float | None:
+            return None if v is None else round(v)
+
+        try:
+            erz = None
+            for rolle in ("pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "pv5_erzeugung"):
+                if self.ent(rolle):
+                    v = self.f(rolle)
+                    if v is not None:
+                        u = str(self.attr(rolle, "unit_of_measurement") or "").lower()
+                        erz = (erz or 0.0) + (v * 1000 if u == "kw" else v)
+            ueb = self.f("pv")  # + Einspeisung / − Bezug
+            akku = self.akku_w()
+            miner = max(0.0, self.total_power() or 0.0)
+            wp = (self.strat.el_w() or 0.0) if self.strat.aktiv() else 0.0
+            wb = [e for e in self.em.cfg()["liste"] if e["typ"] == "wallbox"] if getattr(self, "em", None) else []
+            auto = sum(float(self.em.ist(e) or 0) for e in wb)
+            km = sum(float(a.get("power") or 0) for a in (self.km.api or {}).values() if isinstance(a, dict) and a.get("ok"))
+            haus = None
+            if ueb is not None:
+                verbrauch = (erz or 0.0) - ueb - (akku or 0.0)
+                haus = max(0.0, verbrauch - miner - wp - auto - km)
+            return {
+                "pv": r(erz), "netz": r(-ueb) if ueb is not None else None, "akku": r(akku), "akku_soc": self.soc(),
+                "haus": r(haus), "miner": r(miner), "wp": r(wp), "auto": r(auto), "km": r(km),
+                "wp_th": r(self.strat.th_live) if self.strat.aktiv() else None,
+                "miner_th": r(miner * float(self.cfg("wasseranteil") or 90) / 100) if not self.kuehler() else 0,
+                "puffer_pct": self.puffer_pct(), "puffer_oben": self.f("puffer_oben"),
+                "hat": {"pv": erz is not None, "akku": akku is not None, "wp": self.strat.aktiv(), "auto": bool(wb), "km": bool(self.km.api), "puffer": self.hat_puffer()},
+            }
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Energiefluss nicht berechenbar", exc_info=True)
+            return {}
+
+    def zuruecksetzen(self, statistik: bool = True, gelernt: bool = False) -> list[str]:
+        """Statistiken (und auf Wunsch Gelerntes) auf null – Einstellungen und Sensor-Zuordnung bleiben."""
+        erledigt: list[str] = []
+        if statistik:
+            from .labor import Labor
+            from .lotto import Lotto
+            from .pvcheck import PvCheck
+
+            self.labor = Labor(self, None)
+            self.lotto = Lotto(self, None)
+            self.pvcheck = PvCheck(None)
+            self._jb_jahr = 0
+            self.handb.zaehler = {}
+            self.km.stats, self.km.pstat, self.km.best, self.km.bloecke, self.km.block_zahl = {}, {}, {}, [], 0
+            self.strat.tage, self.strat.meldungen, self.strat._starts = {}, [], []
+            self.ex2.zaehler, self.ex2.erreicht = {}, {}
+            self.strom.verlauf = []
+            self.waechter.pool = {}
+            for z in list(self.hass.data.get("s21_heizung", {}).get("zaehler_sensoren") or []):
+                try:
+                    z.zuruecksetzen()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Zähler nicht zurückgesetzt", exc_info=True)
+            erledigt.append("statistik")
+        if gelernt:
+            from .hauswaerme import Hauswaerme
+
+            self.lern = Abkuehlung(None)
+            self.haus = Hauswaerme(None)
+            if self.prognose is not None:
+                self.prognose.lern = {}
+            self.strat.bins, self.strat.hkb = {}, []
+            self.raeume.lern, self.raeume.hk_punkte = {}, []
+            self.waechter.jth = {}
+            erledigt.append("gelernt")
+        self.save()
+        self.publish()
+        _LOGGER.warning("Energiezentrale: zurückgesetzt (%s)", ", ".join(erledigt) or "nichts")
+        return erledigt
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
         self.lern = Abkuehlung(kurve)
@@ -2313,6 +2440,8 @@ class Controller:
             "muell_info": {"quelle": self.muell.quelle, "fehler": self.muell.fehler},
             "spardose": self.spardose.anzeige(),
             "wp": {"sg": self.wq.sg, "grund": self.wq.sg_grund} if self.cfg("wp_sg_aktiv") else {},
+            "strategie": self.strat.live(),
+            "fluss": self.fluss_daten(),
             "solarthermie": self.wq.st_anzeige(),
             "pv_platz": self.pv_platz,
             "kamin_assist": self.kamin.anzeige(),

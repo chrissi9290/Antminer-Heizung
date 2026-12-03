@@ -53,8 +53,23 @@ class Waermequellen:
     # ------------------------------------------------------------ Wärmepumpe SG-Ready
     async def wp_tick(self) -> None:
         c = self.c
-        if not c.cfg("wp_sg_aktiv") or not (c.ent("wp_sg1") or c.ent("wp_sg2")):
+        strat = c.strat.sg_ziel() if getattr(c, "strat", None) else None
+        if (not c.cfg("wp_sg_aktiv") and strat is None) or not (c.ent("wp_sg1") or c.ent("wp_sg2")):
             self.sg_grund = ""
+            return
+        if strat is not None:
+            gesperrt = bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()
+            ziel = 1 if gesperrt else strat
+            halte = _f(c.cfg("wp_halte_min"), 15) * 60
+            if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1:
+                return
+            if ziel != self.sg or time.monotonic() - self._sg_at > 3600:
+                k1, k2 = SG[ziel]
+                await c.switch("wp_sg1", k1)
+                await c.switch("wp_sg2", k2)
+                self.sg = ziel
+                self._sg_at = time.monotonic()
+            self.sg_grund = "Sperre (§14a)" if ziel == 1 else ("Strategie: Wärmepumpe nutzt den Überschuss" if ziel == 3 else "Strategie: " + (c.strat.grund or "Normal"))
             return
         pv = c.f("pv")
         ueb = (pv or 0) + (max(0.0, c.total_power() or 0) if str(c.cfg("wp_vorrang") or "auto") != "miner" else 0)

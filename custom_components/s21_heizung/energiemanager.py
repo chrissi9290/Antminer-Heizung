@@ -22,7 +22,7 @@ TYPEN = ("schalter", "regelbar", "wallbox")
 MODI = ("aus", "sonne", "sonne_min", "sofort", "ziel", "an")
 VOLT = 230.0
 HYST_W = 150.0
-FESTE = ("speicher", "miner", "kleinminer")
+FESTE = ("speicher", "miner", "waermepumpe", "kleinminer")
 
 
 def _id(s: Any) -> str:
@@ -86,7 +86,10 @@ def em_pruefen(value: Any) -> dict[str, Any]:
     rang = [r for r in (_id(x) for x in value.get("rang") or []) if r in FESTE or r in ids]
     for r in [*FESTE, *(e["id"] for e in liste)]:
         if r not in rang:
-            rang.append(r)
+            if r == "waermepumpe" and "miner" in rang:
+                rang.insert(rang.index("miner") + 1, r)  # neu dazugekommen: direkt hinter den Miner
+            else:
+                rang.append(r)
     return {"liste": liste, "rang": list(dict.fromkeys(rang))}
 
 
@@ -142,6 +145,25 @@ def verteilen(verfuegbar: float, eintraege: list[dict[str, Any]]) -> dict[str, f
     return out
 
 
+def ziel_billig(e: dict[str, Any], fehlt: float, jetzt: datetime, preise_fn: Any) -> tuple[bool, list[Any]]:
+    """Ziel-Laden mit dynamischem Tarif: in den günstigsten Stunden vor der Uhrzeit laden.
+    (lädt jetzt?, gewählte Stunden) – ohne Preise ([] → normales Ziel-Laden)."""
+    if preise_fn is None:
+        return False, []
+    ziel = jetzt.replace(hour=int(e["ziel_uhr"]), minute=0, second=0, microsecond=0)
+    if ziel <= jetzt:
+        ziel += timedelta(days=1)
+    von = jetzt.replace(minute=0, second=0, microsecond=0)
+    liste = preise_fn(von, ziel)
+    if not liste:
+        return False, []
+    kw = e["max_a"] * VOLT * e["phasen"] / 1000 * 0.9
+    n = min(len(liste), int(fehlt / max(0.1, kw) + 0.999))
+    beste = sorted(sorted(liste, key=lambda x: x[1])[:n])
+    gewaehlt = [k for k, _v in beste]
+    return von in gewaehlt, gewaehlt
+
+
 def ziel_eilt(e: dict[str, Any], soc: float | None, jetzt: datetime) -> tuple[bool, float]:
     """Ziel-Laden: reicht die Zeit bis zur Uhrzeit nur noch mit voller Leistung? (eilt, fehlende kWh)"""
     if soc is None:
@@ -166,6 +188,7 @@ class Energiemanager:
         self.zuteilung: dict[str, float] = {}
         self.miner_w: float | None = None
         self.verfuegbar: float | None = None
+        self.rang_jetzt: list[str] = []
         self._last = 0.0
 
     def cfg(self) -> dict[str, Any]:
@@ -233,8 +256,25 @@ class Energiemanager:
         summe_ist = 0.0
         akku = c.akku_w()
         soc = c.soc()
-        for rid in cfg["rang"]:
-            if rid == "speicher":
+        rang = list(cfg["rang"])
+        strat = getattr(c, "strat", None)
+        vor = strat.em_vor_miner() if strat is not None else None
+        if vor is not None and "miner" in rang and "waermepumpe" in rang:
+            # Strategie entscheidet je Tag, ob die Wärmepumpe vor oder nach dem Miner kommt
+            rang.remove("waermepumpe")
+            i = rang.index("miner")
+            rang.insert(i if vor else i + 1, "waermepumpe")
+        self.rang_jetzt = rang
+        for rid in rang:
+            if rid == "waermepumpe":
+                if strat is None:
+                    continue
+                lo, hi, ist, laeuft = strat.em_wunsch()
+                if hi <= 0:
+                    continue
+                summe_ist += ist
+                eintraege.append({"id": "waermepumpe", "fest": 0.0, "min": lo, "max": hi, "laeuft": laeuft})
+            elif rid == "speicher":
                 if not any(c.ent(r) for r, _l, _k in c.SPEICHER):
                     continue
                 laden = max(0.0, akku or 0.0)
@@ -265,6 +305,12 @@ class Energiemanager:
                 eilt, fehlt = (False, 0.0)
                 if e["modus"] == "ziel":
                     eilt, fehlt = ziel_eilt(e, self._w(e.get("auto_soc", "")), jetzt)
+                    z["netz_stunden"] = []
+                    if fehlt > 0.05 and self.c.cfg("em_ziel_billig"):
+                        eilt2, stunden = ziel_billig(e, fehlt, jetzt, strat.stunden_preise if strat is not None else None)
+                        if stunden:
+                            z["netz_stunden"] = [k.strftime("%H") for k in stunden]
+                            eilt = eilt or eilt2
                 z["eilt"], z["fehlt_kwh"], z["verbunden"] = eilt, fehlt, verb
                 fest, lo, hi = wunsch(e, bool(z.get("an")), eilt, verb)
                 eintraege.append({"id": rid, "fest": fest, "min": lo, "max": hi, "laeuft": bool(z.get("an")), "stufe": e["typ"] == "schalter"})
@@ -350,22 +396,22 @@ class Energiemanager:
     async def _dienst(self, eid: str, an: bool) -> None:
         dom = eid.split(".", 1)[0]
         if dom in ("switch", "input_boolean", "light", "fan", "climate", "water_heater"):
-            await self.c.hass.services.async_call(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
+            await self.c.dienst(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
         elif dom in ("script", "button", "input_button"):
             if an:
-                await self.c.hass.services.async_call(dom, "press" if dom != "script" else "turn_on", {"entity_id": eid}, blocking=True)
+                await self.c.dienst(dom, "press" if dom != "script" else "turn_on", {"entity_id": eid}, blocking=True)
         elif dom == "select":
             st = self.c.hass.states.get(eid)
             opts = list((st.attributes.get("options") if st else None) or [])
             worte = ("on", "an", "ein", "start", "laden", "charge") if an else ("off", "aus", "stop", "stopp", "pause")
             ziel = next((o for o in opts if str(o).lower() in worte), None)
             if ziel:
-                await self.c.hass.services.async_call("select", "select_option", {"entity_id": eid, "option": ziel}, blocking=True)
+                await self.c.dienst("select", "select_option", {"entity_id": eid, "option": ziel}, blocking=True)
 
     async def _zahl(self, eid: str, wert: float) -> None:
         dom = eid.split(".", 1)[0]
         if dom in ("number", "input_number"):
-            await self.c.hass.services.async_call(dom, "set_value", {"entity_id": eid, "value": wert}, blocking=True)
+            await self.c.dienst(dom, "set_value", {"entity_id": eid, "value": wert}, blocking=True)
 
     # ------------------------------------------------------------ Anzeige
     def daten(self) -> dict[str, Any]:
@@ -378,13 +424,15 @@ class Energiemanager:
                 "id": e["id"], "name": e["name"], "typ": e["typ"], "modus": e["modus"],
                 "an": bool(z.get("an")), "ist_w": round(self.ist(e)), "zuteilung_w": round(self.zuteilung.get(e["id"], 0.0)),
                 "amp": z.get("amp"), "verbunden": z.get("verbunden"), "auto_soc": soc, "eilt": bool(z.get("eilt")),
-                "fehlt_kwh": round(float(z.get("fehlt_kwh") or 0), 1),
+                "fehlt_kwh": round(float(z.get("fehlt_kwh") or 0), 1), "netz_stunden": z.get("netz_stunden") or [],
             })
         return {
             "aktiv": bool(self.c.cfg("em_aktiv")),
             "rang": cfg["rang"],
+            "rang_jetzt": self.rang_jetzt or cfg["rang"],
             "verfuegbar_w": round(self.verfuegbar) if self.verfuegbar is not None else None,
             "miner_w": round(self.miner_w) if self.miner_w is not None else None,
             "speicher_w": round(self.zuteilung.get("speicher", 0.0)),
+            "wp_w": round(self.zuteilung["waermepumpe"]) if "waermepumpe" in self.zuteilung else None,
             "liste": liste,
         }

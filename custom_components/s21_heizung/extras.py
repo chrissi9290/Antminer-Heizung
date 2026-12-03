@@ -445,7 +445,7 @@ class Urlaub:
     async def _schalten(self, eid: str, an: bool) -> None:
         dom = eid.split(".")[0]
         try:
-            await self.c.hass.services.async_call(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=False)
+            await self.c.dienst(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=False)
         except Exception:  # noqa: BLE001
             pass
 

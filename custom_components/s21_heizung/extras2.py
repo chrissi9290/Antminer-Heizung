@@ -200,7 +200,7 @@ class Extras2:
                 eid, opt, txt = ANWENDUNG_ENTITY_ID, "Heizung", "Heizbetrieb"
             else:
                 eid, opt, txt = BETRIEBSART_ENTITY_ID, "Puffer", "Heizbetrieb (Puffer)"
-        c.hass.async_create_task(c.hass.services.async_call("select", "select_option", {"entity_id": eid, "option": opt}, blocking=False))
+        c.hass.async_create_task(c.dienst("select", "select_option", {"entity_id": eid, "option": opt}, blocking=False))
         c.save()
         self._push("saison", "☀️ Sommerbetrieb" if neu == "sommer" else "❄️ Heizsaison", f"Ø Außentemperatur {mittel:.1f} °C – umgeschaltet auf {txt}.".replace(".", ",", 1))
 

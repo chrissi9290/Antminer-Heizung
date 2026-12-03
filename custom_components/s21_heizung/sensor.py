@@ -232,8 +232,15 @@ class WaermeSensor(RestoreSensor):
         self._last: float | None = None
         self._last_w = 0.0
 
+    def zuruecksetzen(self) -> None:
+        self._kwh = 0.0
+        self._attr_native_value = 0.0
+        if self.hass:
+            self.async_write_ha_state()
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        self.hass.data.setdefault(DOMAIN, {}).setdefault("zaehler_sensoren", []).append(self)
         last = await self.async_get_last_sensor_data()
         try:
             self._kwh = float(last.native_value) if last and last.native_value is not None else 0.0
@@ -305,8 +312,15 @@ class ZaehlerSensor(RestoreSensor):
         self._last: float | None = None
         self._last_rate = 0.0
 
+    def zuruecksetzen(self) -> None:
+        self._wert = 0.0
+        self._attr_native_value = 0.0
+        if self.hass:
+            self.async_write_ha_state()
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        self.hass.data.setdefault(DOMAIN, {}).setdefault("zaehler_sensoren", []).append(self)
         last = await self.async_get_last_sensor_data()
         try:
             self._wert = float(last.native_value) if last and last.native_value is not None else 0.0
