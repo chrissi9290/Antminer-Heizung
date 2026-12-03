@@ -66,6 +66,12 @@ export const HO_CSS = `
 .sp-ed { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 10px; font-size: 13px; }
 .sp-ed label { display: flex; flex-direction: column; gap: 2px; }
 .sp-ed input[type=number] { width: 90px; }
+.sp-fl { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.sp-fz { display: grid; grid-template-columns: 110px minmax(160px, 1fr) auto; gap: 4px 10px; align-items: center; border-bottom: 1px solid rgba(127,127,127,.12); padding-bottom: 6px; }
+.sp-fz select { min-width: 0; max-width: 100%; }
+.sp-fz > span, .sp-fz > label { grid-column: 2 / 4; }
+.sp-fz > button { grid-column: 3; grid-row: 1; }
+.sp-fz .rot, .rot { color: #c2554d; }
 .ohne-miner-karte { display: none; }
 :host(.ohne-miner) .nur-miner { display: none !important; }
 :host(.ohne-miner) .ohne-miner-karte { display: block; }
@@ -283,8 +289,20 @@ export function installHeizopt(cls, h) {
 
     // 1+2 Modell
     const r = sp.raeume || [];
+    const tOpt = (sel) => {
+      const ids = Object.keys(this._hass.states).filter((e) => /^(sensor|input_number|number)\./.test(e) && (/°C|°F/.test(String((this._hass.states[e].attributes || {}).unit_of_measurement || "")) || (this._hass.states[e].attributes || {}).device_class === "temperature")).sort();
+      if (sel && !ids.includes(sel)) ids.unshift(sel);
+      return ids.map((e) => `<option value="${esc(e)}" ${sel === e ? "selected" : ""}>${esc(((this._hass.states[e] || {}).attributes || {}).friendly_name || e)}</option>`).join("");
+    };
     this.$("sp-modell").innerHTML = `<p class="dim small">Je Raum lernt die Hauszentrale, wie schnell er auskühlt (Zeitkonstante), wie stark die Heizung wärmt und wie viel die Sonne bringt. Damit startet das Vorheizen mit Wetterprognose auf die Minute, und Sonnenräume heizen vormittags weniger, wenn Sonne kommt.</p>
       ${r.length ? `<table class="ho-tab"><tr><th>Raum</th><th>gelernt</th><th>kühlt aus (τ)</th><th>Heizen</th><th>Sonne</th></tr>${r.map((x) => `<tr><td>${esc(x.name)}</td><td class="z">${x.bereit ? "✓" : `${Math.round(Math.min(100, x.n / 2))} %`}</td><td class="z">${x.tau_h ? fmt(x.tau_h, 0) + " h" : "–"}</td><td class="z">${x.heiz_kh != null ? fmt(x.heiz_kh, 1) + " K/h" : "–"}</td><td class="z">${x.sonne_kh != null ? (x.sonne_kh >= 0.3 ? "☀️ " : "") + fmt(x.sonne_kh, 1) + " K/h" : "–"}</td></tr>${x.absenk_hinweis ? `<tr><td colspan="5" class="dim small">🌙 ${esc(x.absenk_hinweis)} (eingestellt: ${fmt(x.eco, 1)} °C)</td></tr>` : ""}`).join("")}</table>` : `<p class="dim">Braucht Räume mit Thermostaten.</p>`}
+      ${r.length ? `<details data-spfl ${this._spFlOffen ? "open" : ""}><summary><b>📍 Raumfühler fürs Lernen</b> <span class="dim small">– eigener Fühler je Raum, auf Wunsch ohne Einfluss auf die Thermostate</span></summary>
+        <div class="sp-fl">${r.map((x) => `<div class="sp-fz" data-spfz="${esc(x.id)}"><b>${esc(x.name)}</b>
+          <select data-spfs><option value="">– Thermostat-Fühler verwenden –</option>${tOpt(x.fuehler)}</select>
+          <label class="dim small"><input type="checkbox" data-spfn ${x.fuehler && x.nachfuehren ? "checked" : ""}> Thermostate danach nachführen</label>
+          <span class="small ${x.quelle === "fuehler_fehlt" ? "rot" : "dim"}">${x.quelle === "fuehler" ? `🌡️ ${fmt(x.temp, 1)} °C vom Raumfühler` : x.quelle === "fuehler_fehlt" ? "⚠️ Fühler liefert gerade nichts – Lernen pausiert" : x.quelle === "thermostat" ? `${fmt(x.temp, 1)} °C vom Thermostat` : "kein Messwert"}</span>
+          <button class="ghost small" data-spfsave="${esc(x.id)}">Speichern</button></div>`).join("")}</div>
+        <p class="dim small">Ist ein Raumfühler eingetragen, lernt die Hauszentrale <b>nur</b> mit diesem Fühler (fällt er aus, wird nicht mit Thermostat-Werten weitergelernt). Ohne Haken bleiben die Thermostate unberührt – sie regeln weiter nach ihrem eigenen Fühler. Räume ganz ohne Thermostat legst du unter „🌡️ Räume“ an.</p></details>` : ""}
       <div class="ho-f">${chk("modell", c.modell, "Vorheizen mit dem gelernten Modell")}${chk("sonne", c.sonne, "Sonnenräume vormittags weniger heizen, wenn Sonne kommt")}${num("sonne_minus", c.sonne_minus, "dann um", "K weniger", 0.1, 0.2, 2)}${knopf("modell")}</div>
       <p class="dim small">„Sonne“ = Erwärmung bei 600 W/m² Einstrahlung. Ein Modell ist nach rund 200 Messungen (≈ 17 h Heizbetrieb) bereit.</p>`;
 
@@ -394,6 +412,23 @@ export function installHeizopt(cls, h) {
         }
         const msg = card.querySelector(`[data-homsg="${k}"]`);
         if (await speichern(this, w) && msg) msg.textContent = "✓ gespeichert";
+        return;
+      }
+      const flS = t.closest("[data-spfl] > summary");
+      if (flS) this._spFlOffen = !flS.parentElement.open;
+      const fz = t.closest("[data-spfsave]");
+      if (fz) {
+        const box = fz.closest("[data-spfz]");
+        const sensor = box.querySelector("[data-spfs]").value;
+        try {
+          const r = await this._hass.callWS({ type: "s21_heizung/heizopt", aktion: "raum_fuehler", id: fz.dataset.spfsave, sensor, nachfuehren: !!sensor && box.querySelector("[data-spfn]").checked });
+          this._sp = r.sparen;
+          this._spInfo = "";
+          fz.textContent = "✓";
+          setTimeout(() => this._spRender(), 900);
+        } catch (e) {
+          alert(e.message || String(e));
+        }
         return;
       }
       const sps = t.closest("[data-spspeichern]");

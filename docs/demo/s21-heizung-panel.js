@@ -1,23 +1,30 @@
 /*
- * Energiezentrale – Vollbild-Seite für Home Assistant
+ * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.3.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.3.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.3.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.3.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.3.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.3.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.3.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.3.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.3.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.3.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.3.2";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.3.2";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.3.2";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.3.2";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.3.2";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.3.2";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.3.2";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.3.2";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.3.2";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.3.2";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "5.3.0";
+const PANEL_VERSION = "5.3.2";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["5.3.2", [
+    ["<b>📍 Eigener Raumfühler je Raum:</b> Jeder Raum kann einen separaten Temperaturfühler bekommen – wahlweise nur zum Messen & Lernen, ohne die Thermostate zu beeinflussen. Ist ein Fühler eingetragen, lernt die Hauszentrale nur mit ihm. Einstellbar unter „🌡️ Räume“ und direkt bei „Lernt mit & spart“ › Raum-Wärmemodell.", "<b>Separate room sensor per room (measure & learn only).</b>"],
+  ]],
+  ["5.3.1", [
+    ["<b>🏠 Neuer Name überall:</b> Die Integration heißt jetzt auch in Home Assistant, HACS und bei den Entitäten „Hauszentrale“. Entitäts-IDs, Automationen und Einstellungen bleiben unverändert.", "<b>Renamed to Hauszentrale everywhere.</b>"],
+    ["<b>📝 Beschreibung beim Aktualisieren:</b> Neue Releases bekommen automatisch die Neuerungen als Text, den HACS beim Aktualisieren anzeigt.", "<b>Release notes in HACS.</b>"],
+  ]],
   ["5.3.0", [
     ["<b>🧠 Raum-Wärmemodell:</b> Jeder Raum lernt, wie schnell er auskühlt, wie stark die Heizung wärmt und wie viel die Sonne bringt. Vorheizen startet damit inkl. Wetterprognose auf die Minute; zeigt auch, ab wann Nachtabsenkung nichts mehr bringt.", "<b>Room thermal model.</b>"],
     ["<b>☀️ Sonnengewinn je Raum:</b> Sonnenräume heizen vormittags weniger, wenn laut Prognose Sonne kommt.", "<b>Solar gain per room.</b>"],
@@ -42,7 +49,7 @@ const CHANGELOG = [
     ["<b>👨‍👩‍👧 Familie:</b> Push, wenn ein Kind heimkommt oder losgeht, „Spätestens zu Hause um“ je Wochentag, Wochenübersicht mit Stunden zu Hause und Kommen/Gehen.", "<b>Family.</b>"],
   ]],
   ["5.0.0", [
-    ["<b>🏠 Aus der Energiezentrale wird die Hauszentrale.</b> Mining, PV und Heizung laufen wie bisher – dazu kommen das ganze Haus und die Sicherheit. Alle Einstellungen und alles Gelernte bleiben.", "<b>Home control centre.</b>"],
+    ["<b>🏠 Aus der Hauszentrale wird die Hauszentrale.</b> Mining, PV und Heizung laufen wie bisher – dazu kommen das ganze Haus und die Sicherheit. Alle Einstellungen und alles Gelernte bleiben.", "<b>Home control centre.</b>"],
     ["<b>🛋️ Zuhause:</b> Alle Räume aus den Home-Assistant-Bereichen – ohne doppelte Pflege. Lampen (mit Helligkeit), Steckdosen, Rollläden, Schlösser, Fernseher und Thermostate antippen zum Schalten, lange drücken für Details. Temperatur, Luftfeuchte, offene Fenster und Bewegung je Raum. „Alles aus“ je Raum und fürs ganze Haus.", "<b>Rooms</b> from HA areas."],
     ["<b>✨ Szenen:</b> Den jetzigen Zustand eines Raums oder des ganzen Hauses als Szene speichern und mit einem Tipp wieder abrufen.", "<b>Scenes.</b>"],
     ["<b>👥 Anwesenheit:</b> erkennt aus Handys (HA-App/Router), Haustür und Stromverbrauch, ob jemand da ist – zu Hause, alle weg, Urlaub, Nachtruhe. Beim Gehen: Licht und gewählte Geräte aus, Heizung spart, Miner ohne Leise-Modus. Beim Kommen: Heizung normal, im Dunkeln Licht zur Begrüßung. Dazu Anwesenheits-Simulation im Urlaub.", "<b>Presence detection.</b>"],
@@ -52,7 +59,7 @@ const CHANGELOG = [
     ["<b>💱 NiceHash-Vergleich repariert:</b> richtige Umrechnung des Marktpreises, eigener Hashprice wird notfalls selbst berechnet, und die Karte sagt genau, was fehlt. Neu: Werte zum Eintragen – eigene Hashrate, Effizienz, Gebühr oder ein eigener Verkaufspreis – und € pro Tag für deine Hashrate.", "<b>NiceHash comparison fixed</b> + inputs."],
     ["<b>🎯 Ziele mit Autopilot</b> (Seite Mining): Sats-Ziel bis zu einem Datum und Netzstrom-Budget je Monat – mit Fortschritt, Prognose und was pro Tag fehlt. Autopilot holt bei Rückstand in günstigen Stunden auf und stoppt Netzstrom, wenn das Budget aufgebraucht ist.", "<b>Goals with autopilot.</b>"],
     ["<b>🌊 Energiefluss-Rückblick:</b> Auf der Übersicht neben „Live“ jetzt Tag, Woche, Monat und Jahr als Flussbild – wohin der Strom ging und woher die Wärme kam, mit Eigenverbrauch und Autarkie.", "<b>Energy flow history</b> (Sankey)."],
-    ["<b>🧪 Einstellungs-Vorschau:</b> Beim Verschieben eines Grenzwerts oder Ändern einer Regel-Einstellung zeigt die Energiezentrale sofort, was das in den letzten 7 Tagen bewirkt hätte – Laufzeit, kWh, Netzstrom, Wärme und €.", "<b>Settings preview.</b>"],
+    ["<b>🧪 Einstellungs-Vorschau:</b> Beim Verschieben eines Grenzwerts oder Ändern einer Regel-Einstellung zeigt die Hauszentrale sofort, was das in den letzten 7 Tagen bewirkt hätte – Laufzeit, kWh, Netzstrom, Wärme und €.", "<b>Settings preview.</b>"],
     ["<b>🛟 Notbetrieb:</b> Fällt ein Sensor aus (PV, Puffer oben/unten), läuft die Anlage mit einer sicheren Ersatzregel weiter statt abzuschalten – mit Hinweis oben, Push und automatischer Rückkehr. Ohne Wasser-Fühler bleibt der Miner aus.", "<b>Fail-safe mode.</b>"],
     ["Hausverbrauch wird ohne PV-Erzeugungssensor nur noch nachts gelernt (vorher konnten sonnige Stunden zu niedrig gelernt werden).", "House load learning fix."],
   ]],
@@ -161,7 +168,7 @@ const CHANGELOG = [
     ["Fehler „expected str at 'id'“ beim Speichern der Räume und bei Kleinminer-Aktionen behoben.", "Fixed error “expected str at 'id'” when saving rooms and in small-miner actions."],
   ]],
   ["3.0.0", [
-    ["<b>Neuer Name: Energiezentrale</b> – Heizen, Strom und Haus an einem Ort. Einstellungen und Sensoren bleiben, wie sie sind.", "<b>New name: Energiezentrale</b> – heating, power and home in one place. Settings and sensors stay as they are."],
+    ["<b>Neuer Name: Hauszentrale</b> – Heizen, Strom und Haus an einem Ort. Einstellungen und Sensoren bleiben, wie sie sind.", "<b>New name: Hauszentrale</b> – heating, power and home in one place. Settings and sensors stay as they are."],
     ["<b>🌡️ Räume:</b> Heizkörperthermostate mit Zeitplänen, Boost mit Dauer, Fensterkontakt, Raumsensor-Korrektur, Puffer-Sparbetrieb (alle Räume absenken, bis der Puffer wieder warm ist), lernt die Aufheizzeit je Raum und die Heizkurve – auf Wunsch stellt sie den Puffer-Sollwert ein.", "<b>🌡️ Rooms:</b> radiator thermostats with schedules, timed boost, window contact, room sensor correction, buffer saving mode, learns warm-up time per room and the heating curve – optionally sets the buffer target."],
     ["<b>⛅ Wetter & Müll:</b> Wetterbericht mit Ortssuche, 48-h-Verlauf, 10 Tage und DWD-Warnungen; Müllkalender aus Waste Collection Schedule oder iCal-Link mit Erinnerung am Vorabend – dazu zwei Dashboard-Karten.", "<b>⛅ Weather & waste:</b> forecast with place search, 48 h, 10 days and DWD warnings; waste calendar from Waste Collection Schedule or iCal link with reminder the evening before – plus two dashboard cards."],
     ["<b>Anlagen-Baukasten</b> (1–3 Puffer, bis 3 Heizkreise, Solarthermie), <b>Wärmepumpe per SG-Ready</b>, <b>Frostschutz</b>, <b>Sats-Spardose</b>, <b>Kaufberater</b>, <b>ESPHome-Display-Generator</b>, <b>Erklärmodus</b> (ⓘ) und die Sprachen <b>Français, Nederlands, Español</b>.", "<b>System builder</b> (1–3 buffers, up to 3 heating circuits, solar thermal), <b>heat pump via SG-Ready</b>, <b>frost protection</b>, <b>sats piggy bank</b>, <b>buying guide</b>, <b>ESPHome display generator</b>, <b>explain mode</b> (ⓘ) and the languages <b>Français, Nederlands, Español</b>."],
@@ -1096,7 +1103,7 @@ class S21HeizungPanel extends HTMLElement {
       add(ids[1], "g");
       this._gw = { start: start.getTime(), hours };
     } catch (e) {
-      console.warn("Energiezentrale: Gewinn-Statistik nicht verfügbar", e);
+      console.warn("Hauszentrale: Gewinn-Statistik nicht verfügbar", e);
     }
     this._gwLoading = false;
     this._renderGewinn();
@@ -1180,7 +1187,7 @@ class S21HeizungPanel extends HTMLElement {
       if (!this._fsDirty) this._fsFill();
       this._renderDirekt();
     } catch (e) {
-      console.warn("Energiezentrale: Zuordnung konnte nicht geladen werden", e);
+      console.warn("Hauszentrale: Zuordnung konnte nicht geladen werden", e);
       this._roles = [];
       this._edMsg("Zuordnung konnte nicht geladen werden – ist die Integration eingerichtet?", "bad");
     }
@@ -1745,7 +1752,7 @@ class S21HeizungPanel extends HTMLElement {
     });
     this.$("beob-btn").addEventListener("click", async () => {
       const an = !Number((this._settings || {}).beobachten);
-      if (an || confirm("„Nur beobachten“ ausschalten? Ab dann schaltet die Energiezentrale wieder selbst.")) {
+      if (an || confirm("„Nur beobachten“ ausschalten? Ab dann schaltet die Hauszentrale wieder selbst.")) {
         await this._putSettings({ beobachten: an ? 1 : 0 });
         this._protokoll();
         this._beobBanner();
@@ -2429,7 +2436,7 @@ class S21HeizungPanel extends HTMLElement {
       }
       this._statsAt = Date.now();
     } catch (e) {
-      console.warn("Energiezentrale: Statistik konnte nicht geladen werden", e);
+      console.warn("Hauszentrale: Statistik konnte nicht geladen werden", e);
       this._statsAt = Date.now() - STATS_REFRESH_MS + 60000;
     } finally {
       this._statsLoading = false;
@@ -2505,7 +2512,7 @@ class S21HeizungPanel extends HTMLElement {
       if (eur > 0 && diff > 0) this._btc = { eur, diff, net, reward };
       this._renderBilanz();
     } catch (e) {
-      console.info("Energiezentrale: Bitcoin-Daten nicht erreichbar", e);
+      console.info("Hauszentrale: Bitcoin-Daten nicht erreichbar", e);
       this._btcAt = Date.now() - 3600e3 + 600e3;
     }
   }
@@ -4039,7 +4046,7 @@ class S21HeizungPanel extends HTMLElement {
         : { id: "puffer", t: "Puffer & Wasser", roles: [["puffer_oben", 1], ["puffer_unten", 1], ["wasser1", 1], ["wasser2", 0]], set: [["puffer_liter", "num", "Puffer gesamt", "l", 50], ["puffer_min_nutz", "num", "Puffer oben mindestens", "°C", 1], ["puffer_min_unten", "num", "Puffer unten mindestens", "°C", 1]], txt: "Temperaturfühler im Pufferspeicher (oben und unten) und im Wasserkreis des Miners (Vorlauf/Rücklauf). Damit regelt die Heizung und schaltet bei zu heißem Wasser sofort ab." },
       { id: "strom", t: "Strom & PV", roles: [["netz", 1], ["leistung", 0], ["pv_erzeugung", 0], ...(Number(w.set && w.set.hat_speicher) ? [["speicher_soc", 0], ["speicher_leistung", 0]] : []), ["strompreis_dyn", 0]], set: [["netz_negativ", "bool", "Mein Netzsensor meldet Einspeisung negativ"], ["strompreis", "num", "Strompreis aus dem Netz", "€/kWh", 0.01], ["einspeiseverguetung", "num", "Einspeisevergütung", "€/kWh", 0.001]], txt: "Der Netz-Sensor (Bezug/Einspeisung am Hausanschluss) ist Pflicht – daraus berechnet die Heizung den PV-Überschuss. PV-Erzeugung (W) braucht die Prognose, die Strategie und der „Was wäre, wenn“-Rechner. Alles andere ist optional." },
       ...(Number(w.set && w.set.wp_puffer)
-        ? [{ id: "wp", t: "Wärmepumpe", roles: [["wp_leistung", 1], ["aussentemp", 1], ["wp_vorlauf", 0], ["wp_ruecklauf", 0], ["wp_durchfluss", 0], ["wp_waerme", 0], ["wp_sg1", 0], ["wp_sg2", 0]], set: [["wp_nenn_kw", "num", "Heizleistung bei A2/W35 (Datenblatt)", "kW", 0.5], ["wp_cop_a2", "num", "COP bei A2/W35", "", 0.1], ["wp_cop_a7", "num", "COP bei A7/W35", "", 0.1], ["wp_vl_puffer", "num", "Vorlauf in den Puffer", "°C", 1], ["wp_el_min_kw", "num", "Stromaufnahme kleinste Stufe", "kW", 0.1], ["wp_el_max_kw", "num", "Stromaufnahme größte Stufe", "kW", 0.1]], txt: "Für die Strategie „Miner oder Wärmepumpe“: Stromaufnahme und Außentemperatur sind nötig. Mit Vor-/Rücklauf und Durchfluss (oder Wärmeleistung) wird der COP selbst gemessen. Mit SG-Ready-Kontakten kann die Energiezentrale die Wärmepumpe anschieben. Die Datenblatt-Werte findest du im Typenschild/Datenblatt (EN 14511)." }]
+        ? [{ id: "wp", t: "Wärmepumpe", roles: [["wp_leistung", 1], ["aussentemp", 1], ["wp_vorlauf", 0], ["wp_ruecklauf", 0], ["wp_durchfluss", 0], ["wp_waerme", 0], ["wp_sg1", 0], ["wp_sg2", 0]], set: [["wp_nenn_kw", "num", "Heizleistung bei A2/W35 (Datenblatt)", "kW", 0.5], ["wp_cop_a2", "num", "COP bei A2/W35", "", 0.1], ["wp_cop_a7", "num", "COP bei A7/W35", "", 0.1], ["wp_vl_puffer", "num", "Vorlauf in den Puffer", "°C", 1], ["wp_el_min_kw", "num", "Stromaufnahme kleinste Stufe", "kW", 0.1], ["wp_el_max_kw", "num", "Stromaufnahme größte Stufe", "kW", 0.1]], txt: "Für die Strategie „Miner oder Wärmepumpe“: Stromaufnahme und Außentemperatur sind nötig. Mit Vor-/Rücklauf und Durchfluss (oder Wärmeleistung) wird der COP selbst gemessen. Mit SG-Ready-Kontakten kann die Hauszentrale die Wärmepumpe anschieben. Die Datenblatt-Werte findest du im Typenschild/Datenblatt (EN 14511)." }]
         : []),
       { id: "pumpen", t: "Pumpen & Ventil", roles: [["kuehlpumpe", 1], ...(ohne ? [] : [["pumpe2", 0]]), ["pumpe_kuehler", 0], ...(ohne ? [] : [["ventil", 0]])], txt: "Ohne laufende Miner-Pumpe startet der Miner nie – fällt sie aus, schaltet die Heizung sofort ab (Notaus)." },
       { id: "heizung", t: "Heizung & Wetter", roles: [["aussentemp", 0], ["wetter", 0], ["kamin_temp", 0], ["oel_leistung", 0], ["oel_brenner", 0], ["ww_temp", 0]], txt: "Optional – damit werden Vorheizen, Fahrplan, Wärmebedarf und die Kosten-Vergleiche genauer." },
@@ -4085,7 +4092,7 @@ class S21HeizungPanel extends HTMLElement {
     this.$("wz-steps").innerHTML = steps.map((s, i) => `<span class="${i === w.i ? "cur" : i < w.i ? "done" : ""}">${i + 1}. ${s.t}</span>`).join("");
     let html = "";
     if (st.id === "start") {
-      html = `<h2>Energiezentrale einrichten</h2>
+      html = `<h2>Hauszentrale einrichten</h2>
         <p>In wenigen kurzen Schritten verbindest du Miner, Strom und – je nach Anwendung – Puffer und Pumpen. Passende Sensoren schlägt der Assistent selbst vor (orange markiert) – du musst sie nur prüfen.</p>
         <h3 class="wz-q">Wofür nutzt du deine Miner?</h3>
         <div class="wz-pick">
@@ -4428,7 +4435,7 @@ class S21HeizungPanel extends HTMLElement {
         this._en = dict;
         this._enLang = this._lang;
       } catch (e) {
-        console.warn("Energiezentrale: translation not loaded", e);
+        console.warn("Hauszentrale: translation not loaded", e);
         return;
       }
     }
@@ -4842,7 +4849,7 @@ class S21HeizungPanel extends HTMLElement {
     const text =
       "﻿" +
       zeilen.join("\r\n") +
-      "\r\n\r\nHinweis: Aufstellung aus der Energiezentrale, keine Steuerberatung. Stromkosten Netz = Netzanteil des Miners × Strompreis; entgangene Einspeisung = Sonnenstrom des Miners × Einspeisevergütung (beides ab Version 3.5 je Tag erfasst). Wert EUR = sats × Tagesdurchschnittskurs aus den Live-Kursdaten. Für die Steuer zählen die tatsächlichen Gutschriften deines Pools – Tage ohne Pool-Daten sind Schätzungen aus der Hashrate.\r\n";
+      "\r\n\r\nHinweis: Aufstellung aus der Hauszentrale, keine Steuerberatung. Stromkosten Netz = Netzanteil des Miners × Strompreis; entgangene Einspeisung = Sonnenstrom des Miners × Einspeisevergütung (beides ab Version 3.5 je Tag erfasst). Wert EUR = sats × Tagesdurchschnittskurs aus den Live-Kursdaten. Für die Steuer zählen die tatsächlichen Gutschriften deines Pools – Tage ohne Pool-Daten sind Schätzungen aus der Hashrate.\r\n";
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
     a.download = `Mining-Ertraege-${jahr}.csv`;
@@ -4878,9 +4885,9 @@ class S21HeizungPanel extends HTMLElement {
       .filter((m) => m.sats || m.strom_kwh)
       .map((m, i) => `<tr><td>${MONTHS[Number(m.k.slice(5)) - 1]}</td><td style="text-align:right">${fmt(m.sats || 0)}</td><td style="text-align:right">${fmt(m.ertrag_eur || 0, 2)} €</td><td style="text-align:right">${fmt(m.strom_kwh || 0, 0)}</td><td style="text-align:right">${fmt(m.pv_kwh || 0, 0)}</td><td style="text-align:right">${fmt(m.waerme_kwh || 0, 0)}</td><td style="text-align:right">${fmt(m.stunden || 0, 0)}</td></tr>`)
       .join("");
-    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Energiezentrale – Jahresbericht ${jahr}</title>
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Hauszentrale – Jahresbericht ${jahr}</title>
 <style>body{font-family:system-ui,Roboto,sans-serif;color:#222;max-width:800px;margin:30px auto;padding:0 20px}h1{margin:0;color:#e5534b}h2{font-size:15px;text-transform:uppercase;letter-spacing:.5px;color:#666;margin-top:28px}table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid #eee;font-size:13px}th{text-align:right;color:#666}th:first-child{text-align:left}.hero{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}.hero div{background:#fff4ea;border-radius:12px;padding:12px 14px}.hero span{font-size:12px;color:#666;display:block}.hero b{font-size:22px}.small{font-size:11px;color:#888}@media print{body{margin:0}}</style></head><body>
-<h1>📊 Mein Mining-Jahr ${jahr}</h1><div>Energiezentrale · ${ueb ? "Überschuss-Mining" : "Heizung"}</div>
+<h1>📊 Mein Mining-Jahr ${jahr}</h1><div>Hauszentrale · ${ueb ? "Überschuss-Mining" : "Heizung"}</div>
 <div class="hero"><div><span>Bitcoin</span><b>${fmt(j.sats || 0)} sats</b></div><div><span>Ertrag</span><b>${fmt(j.ertrag_eur || 0, 2)} €</b></div><div><span>${ueb ? "PV selbst genutzt" : "Wärme"}</span><b>${fmt(ueb ? j.pv_kwh || 0 : j.waerme_kwh || 0, 0)} kWh</b></div><div><span>Betriebsstunden</span><b>${fmt(j.stunden || 0, 0)}</b></div></div>
 <h2>sats je Monat</h2><svg viewBox="0 0 710 205" width="100%">${bars}</svg>
 <h2>Monate</h2><table><tr><th>Monat</th><th>sats</th><th>Ertrag</th><th>Strom kWh</th><th>davon PV</th><th>Wärme kWh</th><th>Stunden</th></tr>${zeilen}</table>
@@ -5123,7 +5130,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     c.fillText("Heizen mit Bitcoin-Mining · Home Assistant", P, Hh - 86);
     c.fillStyle = OR;
     c.font = F(800, 30);
-    c.fillText("Energiezentrale – kostenlos auf GitHub", P, Hh - 42);
+    c.fillText("Hauszentrale – kostenlos auf GitHub", P, Hh - 42);
     this._shareCanvas = cv;
     this.$("sh-img").src = cv.toDataURL("image/png");
     this._set("sh-note", w.leer ? (mode === "gesamt" ? "Noch keine Werte gezählt." : "Für diesen Monat gibt es noch keine Werte – Monatswerte zählt die Heizung ab Version 1.5.") : `Echte Zahlen deiner Anlage. ${this._k().name} gespart = Wärme × ${this._k().name}preis ÷ (Heizwert × Kesselwirkungsgrad).`);
@@ -5299,7 +5306,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
 
   async _backupImportData(data) {
     if (!data || data.typ !== "antminer_heizung_sicherung") {
-      this._bkMsg("Das ist keine Sicherung der Energiezentrale.", "bad");
+      this._bkMsg("Das ist keine Sicherung der Hauszentrale.", "bad");
       return;
     }
     const wann = data.erstellt ? new Date(data.erstellt).toLocaleString(LOCALE) : "unbekannt";
@@ -5469,7 +5476,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     }
     // 10. Push und Integration
     if (!s.notify_dienst) add("info", "Keine Push-Nachrichten eingerichtet", "Unter Einstellungen › Push-Nachrichten dein Handy wählen – dann kommen Notaus, Pumpenausfall und Tipps aufs Handy.");
-    if (!states["select.s21_heizung_steuerung"]) add("bad", "Steuerung der Integration nicht gefunden", "Integration neu laden (Einstellungen › Geräte & Dienste › Energiezentrale).");
+    if (!states["select.s21_heizung_steuerung"]) add("bad", "Steuerung der Integration nicht gefunden", "Integration neu laden (Einstellungen › Geräte & Dienste › Hauszentrale).");
     return out;
   }
 
@@ -5537,7 +5544,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       this._events = ev.slice(0, 40);
       this._eventsAt = Date.now();
     } catch (e) {
-      console.warn("Energiezentrale: Zeitleiste konnte nicht geladen werden", e);
+      console.warn("Hauszentrale: Zeitleiste konnte nicht geladen werden", e);
       this._eventsAt = Date.now() - EVENTS_REFRESH_MS + 60000;
     } finally {
       this._eventsLoading = false;
@@ -5632,7 +5639,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       if (this._stats && !this._stats.today) this._statsAt = 0;
       this._maybeLoadStats();
     } catch (e) {
-      console.warn("Energiezentrale: Verlauf konnte nicht geladen werden", e);
+      console.warn("Hauszentrale: Verlauf konnte nicht geladen werden", e);
       this._histAt = Date.now() - HIST_REFRESH_MS + 60000; // in 1 min erneut
     } finally {
       this._histLoading = false;
@@ -5701,7 +5708,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       const data = await this._statSeries(ids, new Date(t0), "hour");
       this._rangeData[r] = { at: Date.now(), t0, data };
     } catch (e) {
-      console.warn("Energiezentrale: Statistik für Zeitraum nicht verfügbar", e);
+      console.warn("Hauszentrale: Statistik für Zeitraum nicht verfügbar", e);
       this._rangeData[r] = { at: Date.now(), t0, data: {} };
     }
     if (this._range === r) this._drawCharts();
@@ -5845,7 +5852,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       }
       this._anlage = { at: Date.now(), hist, kaminHeute, kaminMonat, oelToday, oelMonth, oelOnOffToday };
     } catch (e) {
-      console.warn("Energiezentrale: Anlagendaten nicht verfügbar", e);
+      console.warn("Hauszentrale: Anlagendaten nicht verfügbar", e);
       this._anlage = { at: Date.now(), hist: {}, kaminHeute: NaN, kaminMonat: NaN };
     } finally {
       this._anlageLoading = false;
@@ -6177,7 +6184,7 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       const data = await this._statSeries(keys.map((k) => this.id(k)), new Date(Date.now() - 30 * 864e5), "hour");
       this._mining = { at: Date.now(), data };
     } catch (e) {
-      console.warn("Energiezentrale: Mining-Statistik nicht verfügbar", e);
+      console.warn("Hauszentrale: Mining-Statistik nicht verfügbar", e);
       this._mining = { at: Date.now(), data: {} };
     } finally {
       this._miningLoading = false;
@@ -6503,9 +6510,9 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     const start = s.inbetriebnahme > 0 ? s.inbetriebnahme * 1000 : first ? first.t : Date.now();
     const saved = this._bilanz(this._agg(this._recAll, start)).vorteil;
     const row = (k, v) => `<tr><td>${k}</td><td style="text-align:right"><b>${v}</b></td></tr>`;
-    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Energiezentrale – ${MONTHS[m]} ${y}</title>
+    const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Hauszentrale – ${MONTHS[m]} ${y}</title>
 <style>body{font-family:system-ui,Roboto,sans-serif;color:#222;max-width:760px;margin:30px auto;padding:0 20px}h1{margin:0;color:#e5534b}h2{font-size:15px;text-transform:uppercase;letter-spacing:.5px;color:#666;margin-top:28px}table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #eee}.hero{display:flex;gap:20px;margin-top:18px}.hero div{flex:1;background:#fff4ea;border-radius:12px;padding:12px 14px}.hero span{font-size:12px;color:#666;display:block}.hero b{font-size:24px}.small{font-size:11px;color:#888}@media print{body{margin:0}}</style></head><body>
-<h1>🔥 Energiezentrale</h1><div>Monatsbericht ${MONTHS[m]} ${y}</div>
+<h1>🔥 Hauszentrale</h1><div>Monatsbericht ${MONTHS[m]} ${y}</div>
 <div class="hero"><div><span>Wärme erzeugt</span><b>${fmt(b.waerme, 0)} kWh</b></div><div><span>ersetzt ${this._k().voll}</span><b>${fmt(b.oelL, 0)} ${this._k().unit}</b></div><div><span>Vorteil ggü. ${this._k().name}</span><b>${b.vorteil >= 0 ? "+" : "−"}${fmt(Math.abs(b.vorteil), 2)} €</b></div></div>
 <h2>Wärme pro Tag (kWh)</h2><svg viewBox="0 0 ${20 + days * 22} 210" width="100%">${bars}</svg>
 <h2>Energie und Kosten</h2><table>
@@ -6676,7 +6683,7 @@ const TEMPLATE = `
 <div class="page">
   ${NB_HTML}
   <div class="demo-bar nb-bar" data-k="uw-globalalarm" hidden>🚨 <b>Alarm</b> – <span></span> <button class="primary small" data-k="uw-zum">Zu den Kameras</button></div>
-  <div class="demo-bar beob-bar" data-k="beob-bar" hidden>👁️ <b>Nur beobachten</b> – die Energiezentrale schaltet nichts, sie zeigt nur, was sie tun würde. <button class="ghost small" data-k="beob-zeigen">Ansehen</button></div>
+  <div class="demo-bar beob-bar" data-k="beob-bar" hidden>👁️ <b>Nur beobachten</b> – die Hauszentrale schaltet nichts, sie zeigt nur, was sie tun würde. <button class="ghost small" data-k="beob-zeigen">Ansehen</button></div>
   <div class="demo-bar" data-k="demo-bar" hidden>🎬 <b>Demo</b> – Beispieldaten, es wird nichts geschaltet. <button class="primary small" data-k="demo-stop">Demo beenden</button></div>
   <div data-k="alarms"></div>
   <div class="view" data-view="overview">
@@ -7396,12 +7403,12 @@ ${KB_HTML}
   <section data-stab="check" class="card">
     <div class="card-head"><h3>Fehlerprotokoll</h3><div class="chips"><button class="ghost" data-k="pk-neu">↻ Aktualisieren</button><button class="ghost" data-k="pk-leer">Leeren</button></div></div>
     <div data-k="pk-liste"><p class="dim">Lädt …</p></div>
-    <p class="dim small">Die letzten 50 Warnungen und Fehler der Energiezentrale – ohne in die Home-Assistant-Logs zu müssen. Gleiche Meldungen werden zusammengefasst. Nach einem Neustart von Home Assistant beginnt die Liste neu.</p>
+    <p class="dim small">Die letzten 50 Warnungen und Fehler der Hauszentrale – ohne in die Home-Assistant-Logs zu müssen. Gleiche Meldungen werden zusammengefasst. Nach einem Neustart von Home Assistant beginnt die Liste neu.</p>
   </section>
 
   <section data-stab="check" class="card">
     <div class="card-head"><h3>👁️ Nur beobachten</h3><button class="ghost sg-schalt" data-k="beob-btn">aus</button></div>
-    <p class="dim">Die Energiezentrale rechnet und entscheidet wie immer, <b>schaltet aber nichts</b> – keine Miner, Pumpen, Wärmepumpe, Wallbox. Hier steht, was sie getan hätte. Ideal für die ersten Tage. Sicherheitsabschaltungen (Übertemperatur, Hausanschluss, §14a) gelten trotzdem.</p>
+    <p class="dim">Die Hauszentrale rechnet und entscheidet wie immer, <b>schaltet aber nichts</b> – keine Miner, Pumpen, Wärmepumpe, Wallbox. Hier steht, was sie getan hätte. Ideal für die ersten Tage. Sicherheitsabschaltungen (Übertemperatur, Hausanschluss, §14a) gelten trotzdem.</p>
     <div data-k="beob-liste"></div>
   </section>
 

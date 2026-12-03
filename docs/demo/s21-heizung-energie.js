@@ -1,4 +1,4 @@
-/* Energiezentrale – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
+/* Hauszentrale – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
 
 export const EM_HTML = `
     <section class="card" data-k="em-card">

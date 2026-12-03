@@ -51,6 +51,8 @@ class Raeume:
     lern = {}
     def cfg(s): return {"liste": RAEUME}
     def ist(s, r): return IST[r["id"]]
+    lern_ist = ist
+    def quelle(s, r): return "thermostat"
     def fenster_offen(s, r): return False
 
 

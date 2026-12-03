@@ -1,4 +1,4 @@
-/* Energiezentrale – Handbetrieb-Seite (Pumpen, Ventile, Miner von Hand) und kleine Miner (Lotto/Solo) */
+/* Hauszentrale – Handbetrieb-Seite (Pumpen, Ventile, Miner von Hand) und kleine Miner (Lotto/Solo) */
 
 export const HAND_NAV = `<button data-view="hand">🖐️ Handbetrieb</button>`;
 

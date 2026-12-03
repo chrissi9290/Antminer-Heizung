@@ -1,4 +1,4 @@
-/* Energiezentrale – Räume & Thermostate, Wetter & Müll, Sats-Spardose, Kaufberater, ESPHome-Generator, Erklärmodus */
+/* Hauszentrale – Räume & Thermostate, Wetter & Müll, Sats-Spardose, Kaufberater, ESPHome-Generator, Erklärmodus */
 
 export const HAUS_NAV = `<button data-view="raeume">🌡️ Räume</button><button data-view="zuhause">⛅ Wetter & Müll</button>`;
 
@@ -211,6 +211,7 @@ export const HAUS_CSS = `
 .r-ed { border: 1px solid var(--divider-color, #ddd); border-radius: 14px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 8px; }
 .r-ed .rw { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .r-ed label { display: grid; gap: 3px; font-size: 12.5px; color: var(--secondary-text-color); }
+.r-ed .r-chk { display: flex; align-items: flex-start; gap: 5px; font-size: 11.5px; } .r-ed .r-chk input { width: auto; margin: 0; }
 .r-ed input, .r-ed select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; font-size: 13.5px; }
 .r-plan { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .r-plan .tg label { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; color: var(--primary-text-color); }
@@ -395,6 +396,7 @@ export function installHaus(cls, h) {
           name: g("name").trim(),
           thermostate: g("thermostate").split(/[,\s]+/).map((x) => x.trim()).filter(Boolean),
           sensor: g("sensor").trim(),
+          nachfuehren: !!(ed.querySelector("[data-rf-nach]") || {}).checked,
           fenster: g("fenster").trim(),
           feuchte: g("feuchte").trim(),
           co2: g("co2").trim(),
@@ -430,7 +432,8 @@ export function installHaus(cls, h) {
       <div class="rw">
         <label>Name<input data-rf="name" value="${v(r.name)}" maxlength="40"></label>
         <label>Thermostate (mit Komma)<input data-rf="thermostate" list="r-dl-cl" value="${v((r.thermostate || []).join(", "))}" placeholder="climate.wohnzimmer"></label>
-        <label>Raumsensor (optional)<input data-rf="sensor" list="r-dl-t" value="${v(r.sensor)}" placeholder="sensor.wohnzimmer_temperatur"></label>
+        <label>Raumtemperatur-Fühler (separat, optional)<input data-rf="sensor" list="r-dl-t" value="${v(r.sensor)}" placeholder="sensor.wohnzimmer_temperatur">
+          <span class="r-chk"><input type="checkbox" data-rf-nach ${r.sensor && r.nachfuehren !== false ? "checked" : ""}><span>Thermostate danach nachführen – aus = nur messen &amp; lernen</span></span></label>
         <label>Fensterkontakte (optional, mit Komma)<input data-rf="fenster" list="r-dl-f" value="${v(r.fenster)}" placeholder="binary_sensor.fenster_bad, binary_sensor.tuer_bad"></label>
         <label>Luftfeuchte (optional)<input data-rf="feuchte" list="r-dl-h" value="${v(r.feuchte)}" placeholder="sensor.bad_luftfeuchte"></label>
         <label>CO₂ (optional)<input data-rf="co2" list="r-dl-c" value="${v(r.co2)}" placeholder="sensor.wohnzimmer_co2"></label>
@@ -869,6 +872,6 @@ export function installHaus(cls, h) {
     const zeilen = klein
       ? `      it.printf(0, 0, id(f_b), "%.1f°", id(po).state);\n      it.printf(128, 0, id(f_s), TextAlign::TOP_RIGHT, "unten %.0f°", id(pu).state);\n      it.printf(0, 24, id(f_s), "Miner %.0f W", id(mw).state);\n      it.printf(0, 38, id(f_s), "%s", id(status_txt).state.substr(0, 21).c_str());\n      if (id(status_txt).state.find("NOTAUS") != std::string::npos) it.filled_rectangle(0, 54, 128, 10);`
       : `      auto rot = Color(229, 83, 75); auto org = Color(247, 147, 26);\n      bool notaus = id(status_txt).state.find("NOTAUS") != std::string::npos;\n      it.fill(notaus ? rot : Color::BLACK);\n      it.print(10, 8, id(f_s), org, "Puffer oben");\n      it.printf(10, 30, id(f_b), "%.1f°C", id(po).state);\n      it.printf(10, 80, id(f_s), "unten %.1f°C", id(pu).state);\n      it.printf(10, 110, id(f_s), org, "Miner %.0f W", id(mw).state);\n      it.printf(10, 140, id(f_s), "%s", id(status_txt).state.substr(0, 22).c_str());`;
-    return `# Energiezentrale – ESPHome-Display (erzeugt ${new Date().toLocaleDateString(h.locale())})\nesphome:\n  name: ${name}\n  friendly_name: Energiezentrale Display\n\n${plat}\n\nlogger:\napi:\nota:\n  - platform: esphome\nwifi:\n  ssid: !secret wifi_ssid\n  password: !secret wifi_password\n\nfont:\n${fonts}\n\nsensor:\n${sens.map(([id, ent, n]) => `  - platform: homeassistant\n    id: ${id}\n    entity_id: ${ent}\n    internal: true  # ${n}`).join("\n") || "  []"}\n\ntext_sensor:\n  - platform: homeassistant\n    id: status_txt\n    entity_id: ${st || "sensor.s21_heizung_status"}\n    internal: true\n\n${hw}\n${zeilen}\n`;
+    return `# Hauszentrale – ESPHome-Display (erzeugt ${new Date().toLocaleDateString(h.locale())})\nesphome:\n  name: ${name}\n  friendly_name: Hauszentrale Display\n\n${plat}\n\nlogger:\napi:\nota:\n  - platform: esphome\nwifi:\n  ssid: !secret wifi_ssid\n  password: !secret wifi_password\n\nfont:\n${fonts}\n\nsensor:\n${sens.map(([id, ent, n]) => `  - platform: homeassistant\n    id: ${id}\n    entity_id: ${ent}\n    internal: true  # ${n}`).join("\n") || "  []"}\n\ntext_sensor:\n  - platform: homeassistant\n    id: status_txt\n    entity_id: ${st || "sensor.s21_heizung_status"}\n    internal: true\n\n${hw}\n${zeilen}\n`;
   };
 }

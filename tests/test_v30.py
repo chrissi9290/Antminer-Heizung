@@ -59,6 +59,17 @@ async def main():
     assert H.states["climate.bad"].attributes["temperature"]==26.0
     a=ctrl.raeume.anzeige(); assert a["liste"][0]["boost_bis"] and a["liste"][0]["grund"].startswith("Boost")
     ctrl.raeume.boost_aus("bad")
+    # Raumfühler nur messen & lernen: Thermostat bekommt das Soll ohne Korrektur
+    assert R.raeume_pruefen({"liste":[{"name":"X","sensor":"sensor.a"}]})["liste"][0]["nachfuehren"] is True
+    cfg["raeume"]={"liste":[{**cfg["raeume"]["liste"][0],"nachfuehren":False}]}
+    cfg["r_spar_aktiv"]=0; ctrl.raeume.sofort(); await ctrl.raeume.tick()
+    rr=ctrl.raeume.cfg()["liste"][0]
+    assert H.states["climate.bad"].attributes["temperature"]==22.0, H.states["climate.bad"].attributes
+    assert ctrl.raeume.lern_ist(rr)==20.0 and ctrl.raeume.quelle(rr)=="fuehler"
+    H.states["sensor.bad_t"]=St("unavailable")
+    assert ctrl.raeume.lern_ist(rr) is None and ctrl.raeume.ist(rr)==21.0 and ctrl.raeume.quelle(rr)=="fuehler_fehlt"
+    H.states["sensor.bad_t"]=St(20.0)
+    cfg["raeume"]={"liste":[{**cfg["raeume"]["liste"][0],"nachfuehren":True}]}
     print("raeume ok", ctrl.raeume.anzeige()["liste"][0]["grund"])
     print("attrs", list(ctrl.attributes().keys())[-9:])
 asyncio.run(main())

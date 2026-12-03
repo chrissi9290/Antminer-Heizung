@@ -11,6 +11,8 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 ### Neu in 5.3 – lernt mit & spart
 
+> 5.3.2: Jeder Raum kann einen eigenen Temperaturfühler bekommen – auf Wunsch nur zum Messen & Lernen, die Thermostate bleiben unberührt.
+>
 > 5.3.1: Die Integration heißt jetzt überall „Hauszentrale“ (vorher „Energiezentrale“ / „S21 Heizung“). Entitäts-IDs und Automationen bleiben gleich.
 
 Auf der Seite **🔧 Heizung optimieren**, Bereich „Lernt mit & spart“:

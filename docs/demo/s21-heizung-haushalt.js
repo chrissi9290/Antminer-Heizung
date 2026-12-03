@@ -1,6 +1,6 @@
-/* Energiezentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
+/* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=5.3.0";
+import { wmo } from "./s21-heizung-haus.js?v=5.3.2";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -41,7 +41,7 @@ export const HH_HTML = `
         <h3>Haushalt bearbeiten</h3>
         <div class="tabs" data-k="hh-tabs"><button data-hh-tab="geraete" class="on">🧺 Geräte</button><button data-hh-tab="zaehler">📟 Zähler</button><button data-hh-tab="wartung">🔧 Wartung</button></div>
         <div data-hh-sec="geraete">
-          <p class="dim small">Gerät eintragen, Leistung und Laufzeit angeben. Mit „Bereit – planen“ sucht die Energiezentrale den günstigsten Start bis zur Frist (Sonne, Strompreis). Mit Schalter + „automatisch starten“ schaltet sie selbst – sonst kommt ein Push „Jetzt starten“. „Bereit-Entität“: z. B. ein input_boolean oder Sensor „Programm gewählt“, der beim Einschalten die Planung auslöst.</p>
+          <p class="dim small">Gerät eintragen, Leistung und Laufzeit angeben. Mit „Bereit – planen“ sucht die Hauszentrale den günstigsten Start bis zur Frist (Sonne, Strompreis). Mit Schalter + „automatisch starten“ schaltet sie selbst – sonst kommt ein Push „Jetzt starten“. „Bereit-Entität“: z. B. ein input_boolean oder Sensor „Programm gewählt“, der beim Einschalten die Planung auslöst.</p>
           <div data-k="hh-g-rows"></div><button class="ghost small" data-hh-add="geraete">＋ Gerät</button>
         </div>
         <div data-hh-sec="zaehler" hidden>
@@ -327,7 +327,7 @@ export function installHaushalt(cls, h) {
         <small class="dim" style="display:block">${o.je_monat != null ? `Verbrauch ca. ${fmt(o.je_monat)} l/Monat (${fmt(o.kosten_monat)} €) · reicht bis ca. ${o.reicht || "–"}` : `Verbrauch wird ${o.sensor ? "aus dem Füllstandsensor" : "aus der Brennerlaufzeit × Düse"} gelernt (ab 14 Tagen).`}</small></div></div>
         ${o.sensor ? "" : `<div class="hh-in"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:stand">Stand setzen</button><button class="primary" data-hh-vorrat="oel:dazu">＋ getankt</button></div>`}`;
     } else {
-      vor += `<p class="dim small">🛢️ Öltank: unter ⚙ Einstellungen › Haushalt die Tankgröße eintragen – dann rechnet die Energiezentrale Verbrauch und Reichweite.</p>`;
+      vor += `<p class="dim small">🛢️ Öltank: unter ⚙ Einstellungen › Haushalt die Tankgröße eintragen – dann rechnet die Hauszentrale Verbrauch und Reichweite.</p>`;
     }
     if (ho.aktiv) {
       vor += `<div class="hh-tank" style="margin-top:14px"><div class="t"><i style="height:${Math.min(100, ((Number(ho.ster) || 0) / Math.max(1, Number(ho.ster) || 1, 10)) * 100)}%"></i></div>
@@ -529,7 +529,7 @@ export function installHaushalt(cls, h) {
       const r = await this._hass.callWS({ type: "s21_heizung/haushalt", aktion: "fehlerbericht", notiz: (this.$("fb-notiz").value || "").trim() });
       const d = r.bericht || {};
       const kurz = [
-        `Energiezentrale ${d.version} · Home Assistant ${d.home_assistant}`,
+        `Hauszentrale ${d.version} · Home Assistant ${d.home_assistant}`,
         d.beschreibung ? `Beschreibung: ${d.beschreibung}` : "",
         `Anwendung/Status: ${((d.regelung || {}).status) || "–"}`,
         (d.fuehler_check || []).length ? `Fühler-Check: ${d.fuehler_check.map((x) => `${x.name}: ${x.text}`).join(" | ")}` : "Fühler-Check: ok",

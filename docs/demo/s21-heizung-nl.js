@@ -1,4 +1,4 @@
-/* Energiezentrale – Nederlands. Schlüssel = deutscher Text, Zahlen als "#". Fehlendes fällt auf Englisch zurück. */
+/* Hauszentrale – Nederlands. Schlüssel = deutscher Text, Zahlen als "#". Fehlendes fällt auf Englisch zurück. */
 export const T = {
   "# °C bei # °C": "# °C bij # °C",
   "+# K je Grad kälter": "+# K per graad kouder",
@@ -778,7 +778,7 @@ export const T = {
  "#. Pumpen & Ventil": "#. Pompen & klep",
  "#. Heizung & Wetter": "#. Verwarming & weer",
  "#. Fertig": "#. Klaar",
- "Energiezentrale einrichten": "Energiezentrale instellen",
+ "Hauszentrale einrichten": "Hauszentrale instellen",
  "Sprache / Language:": "Taal / Sprache:",
  "Los geht's →": "Aan de slag →",
  "🎬 Erst die Demo ansehen": "🎬 Eerst de demo bekijken",
@@ -1167,7 +1167,7 @@ export const T = {
  "§14a: Signal frei": "§14a: signaal vrijgegeven",
  "Keine Push-Nachrichten eingerichtet": "Geen pushmeldingen ingesteld",
  "Steuerung der Integration nicht gefunden": "Regeling van de integratie niet gevonden",
- "Integration neu laden (Einstellungen › Geräte & Dienste › Energiezentrale).": "Integratie opnieuw laden (Instellingen › Apparaten & diensten › Energiezentrale).",
+ "Integration neu laden (Einstellungen › Geräte & Dienste › Hauszentrale).": "Integratie opnieuw laden (Instellingen › Apparaten & diensten › Hauszentrale).",
  "Was ist neu": "Wat is er nieuw",
  "Was ist neu in #": "Nieuw in #",
  "Automatische Sicherungen vor Updates (Ordner": "Automatische back-ups voor updates (map",

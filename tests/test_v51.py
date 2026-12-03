@@ -52,6 +52,8 @@ class Raeume:
     lern = {"wohn": {"rate": 1.2}, "bad": {"rate": 1.0}, "kind": {"rate": 0.4}}
     def cfg(s): return {"liste": RAEUME}
     def ist(s, r): return IST.get(r["id"])
+    lern_ist = ist
+    def quelle(s, r): return "thermostat"
 
 
 class Strat:
