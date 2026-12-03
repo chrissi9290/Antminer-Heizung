@@ -1,4 +1,4 @@
-# ⚡ Energiezentrale – Heizen, Strom und Haus in Home Assistant
+# ⚡ Hauszentrale – Heizen, Strom und Haus in Home Assistant
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 [![Prüfen](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml/badge.svg)](https://github.com/chrissi9290/Antminer-Heizung/actions/workflows/validate.yml)
@@ -8,6 +8,52 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 ![Übersicht](docs/uebersicht.png)
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
+
+### Neu in 5.3 – lernt mit & spart
+
+> 5.3.1: Die Integration heißt jetzt überall „Hauszentrale“ (vorher „Energiezentrale“ / „S21 Heizung“). Entitäts-IDs und Automationen bleiben gleich.
+
+Auf der Seite **🔧 Heizung optimieren**, Bereich „Lernt mit & spart“:
+
+- **Raum-Wärmemodell** – jeder Raum lernt Auskühlung, Heizleistung und Sonnengewinn; Vorheizen mit Wetterprognose, Hinweis, ab wann Nachtabsenkung nichts bringt
+- **Sonnengewinn je Raum** – Sonnenräume heizen vormittags weniger, wenn Sonne kommt
+- **Wetter-Vorsteuerung** – Heizkurve folgt der Prognose der nächsten Stunden
+- **Zeitpläne aus der Nutzung** – Vorschläge aus den Bewegungsmeldern, mit „Übernehmen“
+- **Warmwasser nach Gewohnheit** – Zapfzeiten lernen, vorher laden, Zirkulation nur dann
+- **Geräte zur besten Zeit** – günstigste Startzeit für Wasch-/Spülmaschine, optional per Steckdose
+- **Energiekosten-Prognose** – Monat, Abrechnungsjahr gegen Abschläge, Vorjahr wetterbereinigt
+
+### Neu in 5.2 – Heizung optimieren (auch ohne Miner)
+
+- **Ohne Miner nutzbar:** Einstellung `hat_miner` (Funktionen bzw. Einrichtungs-Assistent). Ohne Miner keine Miner-Regelung, Mining-/Labor-/Fahrplan-Seiten und Miner-Karten ausgeblendet; Strategie rechnet ohne Miner.
+- **Vorlauf so niedrig wie möglich:** aus Ventilöffnung der Thermostate (`valve_position`, `pi_heating_demand` … oder „heizt“) und erreichter Komforttemperatur der letzten 3 Tage. Auf Wunsch automatisch: Heizkurven-Wert (Zahl-/Klima-Entität) höchstens alle 48 h um einen Schritt, mit Grenzen.
+- **Hydraulischer Abgleich:** je Raum Aufheizrate, Ventilöffnung, Komfort erreicht → „zu wenig“ / „zu viel“ mit Voreinstellungs-Hinweis.
+- **Wärmepumpe:** Takt-Analyse mit Ursachen (mild, Thermostate zu, Vorlauf zu hoch, kleiner Puffer), JAZ 30 Tage/12 Monate, COP gegen Datenblatt je Außentemperatur, Abtau-Anteil, temperaturbereinigter Trend.
+- **Haus als Wärmespeicher:** +0,5 K (einstellbar) bei PV-Überschuss, günstigsten Stunden oder wärmster Tageszeit.
+- **Heizen nach Anwesenheit:** je Raum Personen wählen; ist keiner da, Spartemperatur.
+- **Fenster offen ohne Kontakt:** Temperatursturz (Standard 0,8 K in 5 min) → Raum spart 15 min.
+- **Lohnt die Nachtabsenkung?** 4 Wochen im Wochenwechsel, Vergleich Wärme je Gradtag, Ergebnis in € je Jahr.
+- **Gebäude-Steckbrief:** aus Wärme-/Gaszähler, Wärmepumpen-Wärmemenge oder Puffermessung: W/K, Heizlast bei Norm-Außentemperatur, Heizgrenze, Jahresbedarf (typisches Jahr), Dimensionierung, Wärmepreise WP/Gas/Öl/Pellets, Sanierungs-Richtwerte.
+- **Komfort & Kosten je Raum:** Ø ist/soll, Stunden zu kalt/zu warm, Anteil, was +1 K im Jahr kostet; Monatsbericht als Push.
+
+### Neu in 5.1
+
+- **Alles in der Hauszentrale einstellbar:** eigene Räume (Name, Symbol, Geräte, Reihenfolge) und Personen (Handys/Tracker, Kind oder Erwachsen) – einmal aus Home Assistant übernehmen, danach unabhängig von den HA-Bereichen und -Personen. Die Hauszentrale spricht Geräte nur über `adapter.py` an; für einen Betrieb ohne Home Assistant wird diese Schicht ersetzt (z. B. MQTT, ESPHome, Shelly, ONVIF).
+- **Türklingel:** Push mit Kamerabild, Klingel-Fenster mit Live-Bild im Panel, Klingel-Liste mit Fotos, Ruhezeit (leise Mitteilung), Licht an im Dunkeln.
+- **Bewegungslicht je Raum:** Melder und Lichter wählen, Helligkeit tags/nachts, aus nach X Minuten, nur im Dunkeln (Sonne oder Lux-Sensor); fasst von Hand geschaltetes Licht nicht an.
+- **Notfall & Melder:** Wasser → Hauptventil zu, optional Miner + Pumpen aus; Rauch/Gas/CO → Licht an, Rollläden hoch, Miner aus; Frost-Warnung; Melder-Liste mit Erreichbarkeit und Batterie.
+- **Familie:** Push beim Heimkommen/Losgehen je Person, „spätestens zu Hause um“ mit Wochentagen, Wochenübersicht.
+
+### Neu in 5.0 – Hauszentrale
+
+Aus der Hauszentrale wird die **Hauszentrale**: Mining, PV und Heizung laufen weiter wie bisher, dazu kommen Räume, Licht & Geräte, Anwesenheit und eine Überwachungszentrale. Keine zusätzliche Integration nötig – genutzt wird, was in Home Assistant schon da ist.
+
+- **🛋️ Zuhause:** Räume kommen aus den Home-Assistant-Bereichen (Entität oder Gerät einem Bereich zugeordnet). Lichter mit Helligkeit, Steckdosen, Rollläden, Schlösser, Medien, Thermostate; Sensoren (Temperatur, Feuchte, CO₂, schwache Batterien), offene Fenster/Türen, Bewegung, Rauch/Wasser. Antippen schaltet, lange drücken öffnet den HA-Dialog.
+- **✨ Szenen:** jetzigen Zustand eines Raums oder des Hauses speichern; „Alles Licht aus“ und „Alles aus“ je Raum.
+- **👥 Anwesenheit:** Personen/Handys (`person.*`, `device_tracker.*`), Haustür-Kontakte und Stromverbrauch (gelernter Hausverbrauch). Zustände zu Hause / alle weg / Urlaub / Nachtruhe; von Hand „Bin da“, „Weg“, „Urlaub (Tage)“.
+  - Beim Gehen: Licht aus, gewählte Geräte aus, Räume auf Abwesend, Leise-Modus der Miner ausgesetzt. Beim Kommen: Heizung normal, im Dunkeln Begrüßungslicht. Anwesenheits-Simulation, Push beim Gehen/Kommen.
+- **📹 Überwachung:** alle `camera.*`; Modi Aus / Nur außen / Voll / Automatisch. Auslöser automatisch: Personen-/Bewegungsmelder der Kameras, Bewegungsmelder, Tür- und Fensterkontakte (oder eigene Auswahl, Außen-Liste, Ignorieren).
+  - Bei Alarm: Schnappschuss (gespeichert unter `config/s21_heizung_wache/`, abrufbar nur angemeldet), Push mit Kamerabild und Knöpfen „Unscharf“ / „Licht an“ / „Alles gut“, optional Licht an und Sirene, Verzögerung für heimkommende Bewohner. Ereignis-Liste mit Bildern, automatisches Aufräumen nach X Tagen.
 
 ### Neu in 4.2
 
@@ -125,8 +171,8 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 - **Ausblick:** nächste Difficulty-Anpassung und Halving mit neuer Grenze.
 - **Kompakt-Karte** fürs Handy: `type: custom:energiezentrale-kompakt-card` (Option `boost_min`).
 
-## Neu in 3.0 – jetzt „Energiezentrale“
-Aus der Antminer Heizung ist die **Energiezentrale** geworden – Heizen, Strom und Haus an einem Ort. Technisch bleibt alles kompatibel (Domain `s21_heizung`, Seite `/s21-heizung`), Einstellungen und Sensoren bleiben erhalten.
+## Neu in 3.0 – jetzt „Hauszentrale“
+Aus der Antminer Heizung ist die **Hauszentrale** geworden – Heizen, Strom und Haus an einem Ort. Technisch bleibt alles kompatibel (Domain `s21_heizung`, Seite `/s21-heizung`), Einstellungen und Sensoren bleiben erhalten.
 
 - **🌡️ Räume & Thermostate:** Je Raum ein oder mehrere Thermostate (`climate.…`), optional Raumsensor und Fensterkontakt. Zeitpläne je Wochentag, Absenkung, Manuell, Aus, **Boost** mit Dauer (30 min – 4 h). **Raumsensor-Korrektur** (Thermostat wird so nachgestellt, dass es im Raum stimmt). **Puffer-Sparbetrieb:** Fällt Puffer oben unter X °C, heizen alle Räume nur noch auf die Spartemperatur, bis der Puffer wieder X + Hysterese hat – dann gilt wieder der Zeitplan. **Lernen:** Aufheizrate je Raum (rechtzeitig vorheizen) und die **Heizkurve** (Vorlauf je Außentemperatur) – auf Wunsch stellt sie den Puffer-Sollwert im Fahrplan ein. Hinweise, wenn ein Raum sein Soll nicht erreicht oder zu warm wird.
 - **⛅ Wetter & Müll:** Wetterbericht mit Ortssuche (Open-Meteo), 48-Stunden-Verlauf, 10 Tage, Sonnenauf-/untergang, UV, Wind und **DWD-Unwetterwarnungen** (Bright Sky) mit Push. **Müllkalender** aus der Integration [Waste Collection Schedule](https://github.com/mampfes/hacs_waste_collection_schedule) (wird automatisch erkannt) oder direkt über den iCal-Link deiner Gemeinde – mit Farben je Tonne und Push am Vorabend.
@@ -311,10 +357,10 @@ Hell und dunkel, Handy und Tablet: ![](docs/dunkel.png)
 
 1. **HACS → ⋮ → Benutzerdefinierte Repositories**
    URL `https://github.com/chrissi9290/Antminer-Heizung`, Typ **Integration** → Hinzufügen
-2. **Energiezentrale** suchen → **Herunterladen**
+2. **Hauszentrale** suchen → **Herunterladen**
 3. **Home Assistant neu starten**
-4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Energiezentrale“**
-5. In der Seitenleiste erscheint **Energiezentrale**.
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → „Hauszentrale“**
+5. In der Seitenleiste erscheint **Hauszentrale**.
 
 ## Einrichtung Schritt für Schritt
 
@@ -445,7 +491,7 @@ Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne K
 
 ## Dashboard-Karte
 
-Die Karte wird automatisch geladen. Im Dashboard „Karte hinzufügen“ → „Energiezentrale“ wählen oder per YAML:
+Die Karte wird automatisch geladen. Im Dashboard „Karte hinzufügen“ → „Hauszentrale“ wählen oder per YAML:
 
 ```yaml
 type: custom:antminer-heizung-card
@@ -522,7 +568,7 @@ Neue Zähler (Langzeitstatistik): `sensor.s21_heizung_strom` (Miner-Strom), `sen
 - Alles kostenlos, keine Premium-Sperren
 
 **1.1.0**
-- Neuer Name: Energiezentrale – für alle wassergekühlten Antminer. Interne Kennung und Entitäten bleiben gleich, ein Update ist ohne Neueinrichtung möglich.
+- Neuer Name: Hauszentrale – für alle wassergekühlten Antminer. Interne Kennung und Entitäten bleiben gleich, ein Update ist ohne Neueinrichtung möglich.
 - Bis zu vier Miner in einem Kühlkreis
 - Gewinn pro Stunde mit Live-Bitcoin-Daten, brutto und nach Netzstrom
 - Lernende Abkühlkurve für „Reicht bis“

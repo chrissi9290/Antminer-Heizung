@@ -10,6 +10,7 @@ export const EN = {
   "⚙️ Einstellungen": "⚙️ Settings",
   "Energiezentrale": "Energiezentrale",
   "Energiezentrale v#": "Energiezentrale v#",
+  "Hauszentrale v#": "Hauszentrale v#",
   "ANTMINER": "ANTMINER",
   "# ANTMINER": "# ANTMINERS",
   "Wandansicht": "Wall view",

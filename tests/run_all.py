@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Alle Tests der Energiezentrale ausführen – ohne Home Assistant (eigene Stubs).
+"""Alle Tests der Hauszentrale ausführen – ohne Home Assistant (eigene Stubs).
 
     python3 tests/run_all.py            # alle
     python3 tests/run_all.py v41 v42    # nur Tests, deren Name das enthält
