@@ -3,11 +3,11 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "4.2.0"
+VERSION = "5.3.1"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
-PANEL_TITLE = "Energiezentrale"
+PANEL_TITLE = "Hauszentrale"
 PANEL_ICON = "mdi:home-lightning-bolt"
 STATIC_URL = "/s21_heizung_static"
 
@@ -270,6 +270,9 @@ SETTINGS: dict[str, Any] = {
     "f_anlage": 1.0,
     "f_hand": 1.0,
     "f_raeume": 1.0,
+    "f_haus": 1.0,  # Hauszentrale: Räume, Licht, Anwesenheit
+    "f_heizopt": 1.0,  # Heizung optimieren
+    "f_sicherheit": 1.0,  # Überwachungszentrale
     "f_zuhause": 1.0,
     "f_haushalt": 1.0,
     "f_solar": 1.0,
@@ -349,7 +352,14 @@ SETTINGS: dict[str, Any] = {
     "hashmarkt_jth": 0.0,  # Effizienz für ct je kWh (0 = gemessen)
     "hashmarkt_gebuehr": 2.0,  # NiceHash-Gebühr für Verkäufer in %
     "hashmarkt_btc_ph": 0.0,
-    "notbetrieb": 1.0,  # Ersatzregel bei Sensor-Ausfall
+    "notbetrieb": 1.0,
+    "haus": {},  # Hauszentrale (Räume, Licht, Szenen, Anwesenheit) – siehe haus.py
+    "wache": {},  # Überwachungszentrale – siehe ueberwachung.py
+    "notfall": {},  # Notfall-Abläufe & Melder – siehe notfall.py
+    "heizopt": {},  # Heizungs-Optimierer – siehe heizopt.py
+    "sparen": {},  # Lernen & Sparen – siehe sparen.py
+    "hat_miner": 1.0,  # 0 = kein Miner: nur Heizung, Räume und Hauszentrale
+    "wache_kritisch": 0.0,  # Alarm-Push als kritische Mitteilung (iOS, durchbricht „Nicht stören“)  # Ersatzregel bei Sensor-Ausfall
     "ziel_sats": 0.0,  # Sats-Ziel (0 = aus)
     "ziel_sats_bis": "",
     "ziel_sats_ab": "",

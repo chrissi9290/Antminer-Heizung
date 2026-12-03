@@ -314,7 +314,7 @@ class Labor:
                     self._bad_since[nr] = now  # nächste Stufe erst nach erneuter Frist
             else:
                 if nr in self._wache_stufe and self._wache_stufe[nr]:
-                    _LOGGER.info("Energiezentrale: Miner %s liefert wieder Hashrate", nr)
+                    _LOGGER.info("Hauszentrale: Miner %s liefert wieder Hashrate", nr)
                 self._bad_since.pop(nr, None)
                 self._wache_stufe[nr] = 0
         self.wache["zustand"] = "eingriff" if schlecht else ("beobachtet" if self._bad_since else "ok")

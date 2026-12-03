@@ -1,4 +1,4 @@
-"""Energiezentrale – eigene Seite in Home Assistant für die Miner-Heizung."""
+"""Hauszentrale – eigene Seite in Home Assistant für die Miner-Heizung."""
 
 from __future__ import annotations
 
@@ -199,6 +199,26 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .raeume import raeume_pruefen
 
             out[key] = raeume_pruefen(val)
+        elif key == "haus":
+            from .haus import haus_pruefen
+
+            out[key] = haus_pruefen(val)
+        elif key == "sparen":
+            from .sparen import sparen_pruefen
+
+            out[key] = sparen_pruefen(val)
+        elif key == "heizopt":
+            from .heizopt import heizopt_pruefen
+
+            out[key] = heizopt_pruefen(val)
+        elif key == "notfall":
+            from .notfall import notfall_pruefen
+
+            out[key] = notfall_pruefen(val)
+        elif key == "wache":
+            from .ueberwachung import wache_pruefen
+
+            out[key] = wache_pruefen(val)
         elif key == "haushalt":
             from .haushalt import haushalt_pruefen
 
@@ -320,7 +340,7 @@ class Notifier:
         if weg:
             self._send("offline", "⚠️ Miner offline", f"{', '.join(weg)} seit 5 Minuten nicht erreichbar.", [])
 
-    def _send(self, kind: str, title: str, message: str, actions: list[dict], force: bool = False) -> bool:
+    def _send(self, kind: str, title: str, message: str, actions: list[dict], force: bool = False, bild: str | None = None) -> bool:
         service = str(_settings(self.entry).get("notify_dienst") or "").strip()
         if not service:
             return False
@@ -340,6 +360,16 @@ class Notifier:
         }
         if actions:
             data["actions"] = actions
+        if bild:
+            data["image"] = bild
+            data["attachment"] = {"url": bild, "content-type": "jpeg"}
+        if kind == "klingel_ruhe":
+            data["push"] = {"interruption-level": "passive"}
+            data["importance"] = "low"
+        if kind == "wache":
+            data["push"] = {"interruption-level": "critical" if _settings(self.entry).get("wache_kritisch") else "time-sensitive"}
+            data["channel"] = "Hauszentrale Alarm"
+            data["tag"] = f"s21_wache_{int(now)}"
         self.hass.async_create_task(
             self.hass.services.async_call(
                 "notify", service, {"title": title, "message": message, "data": data}, blocking=False
@@ -350,6 +380,11 @@ class Notifier:
     @callback
     def _on_action(self, event: Event) -> None:
         action = event.data.get("action")
+        if isinstance(action, str) and action.startswith("S21_WACHE|"):
+            ctrl_w = self.hass.data.get(DOMAIN, {}).get("controller")
+            if ctrl_w is not None:
+                self.hass.async_create_task(ctrl_w.wache.push_aktion(action.split("|", 1)[1]))
+            return
         if isinstance(action, str) and action.startswith("S21_KM|"):
             teile = action.split("|", 2)
             ctrl_km = self.hass.data.get(DOMAIN, {}).get("controller")
@@ -389,7 +424,7 @@ def ws_get_config(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Zuordnung, Rollen und Einstellungen an die Seite liefern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     connection.send_result(
         msg["id"],
@@ -409,7 +444,7 @@ def ws_set_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Zuordnung von der Seite speichern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     unknown = set(msg["entities"]) - ROLE_KEYS
     if unknown:
@@ -432,7 +467,7 @@ def ws_set_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Preise, Grenzwerte und Push-Einstellungen speichern."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
     options = {**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **msg["settings"]}}
@@ -451,11 +486,11 @@ def ws_test_notify(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """Testnachricht an den eingestellten Dienst."""
     notifier: Notifier | None = hass.data.get(DOMAIN, {}).get("notifier")
     if notifier is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     ok = notifier._send(
         "test",
-        "✅ Energiezentrale",
+        "✅ Hauszentrale",
         "Testnachricht – Push-Nachrichten funktionieren.",
         [{"action": "S21_PUMPE_AN", "title": "Pumpe einschalten"}],
         force=True,
@@ -477,7 +512,7 @@ def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     """Alle Einstellungen, Zuordnungen, Grenzwerte und die gelernte Abkühlkurve als Sicherung."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     connection.send_result(msg["id"], _export_daten(hass, entry))
 
@@ -539,9 +574,9 @@ async def _auto_backup(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     try:
         await hass.async_add_executor_job(schreiben)
-        _LOGGER.info("Energiezentrale: Sicherung vor dem Update auf %s angelegt: %s", VERSION, name)
+        _LOGGER.info("Hauszentrale: Sicherung vor dem Update auf %s angelegt: %s", VERSION, name)
     except OSError:
-        _LOGGER.warning("Energiezentrale: Sicherung vor dem Update fehlgeschlagen", exc_info=True)
+        _LOGGER.warning("Hauszentrale: Sicherung vor dem Update fehlgeschlagen", exc_info=True)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/spotpreise", vol.Required("start"): str, vol.Required("ende"): str})
@@ -602,11 +637,11 @@ async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     """Sicherung einspielen. Unbekannte Schlüssel werden übersprungen."""
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     data = msg["data"]
     if data.get("typ") != BACKUP_TYPE:
-        connection.send_error(msg["id"], "invalid_backup", "Das ist keine Sicherung der Energiezentrale")
+        connection.send_error(msg["id"], "invalid_backup", "Das ist keine Sicherung der Hauszentrale")
         return
     try:
         roles: dict[str, str] = {}
@@ -650,7 +685,7 @@ async def ws_test(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Effizienztest starten oder abbrechen."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     if msg["aktion"] == "start":
         err = await ctrl.test_start()
@@ -669,7 +704,7 @@ async def ws_fahrplan(hass: HomeAssistant, connection: websocket_api.ActiveConne
     """Fahrplan heute/morgen (Stundenwerte) für die Seite."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     if msg.get("neu") or not ctrl.fahrplan:
         await ctrl.preise_laden(sofort=True)
@@ -690,7 +725,7 @@ async def ws_lotto(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """Solo-Lotto ein- oder ausschalten (alle verbundenen Miner oder einer)."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None or ctrl.lotto is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     nrs = [msg["nr"]] if msg.get("nr") else sorted(hass.data.get(DOMAIN, {}).get("braiins", {}).keys())
     if not nrs:
@@ -725,7 +760,7 @@ async def ws_hand(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     """Handbetrieb: Gerät auf Auto/Hand stellen oder von Hand schalten."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     if msg["aktion"] == "zaehler_reset":
         err = ctrl.handb.zaehler_reset(msg.get("rolle") or "")
@@ -759,7 +794,7 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     entry = _entry(hass)
     if ctrl is None or entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     from .kleinminer import km_pruefen
 
@@ -900,7 +935,7 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     entry = _entry(hass)
     if ctrl is None or entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     from .raeume import MODI, raeume_pruefen
 
@@ -1031,7 +1066,7 @@ async def ws_haushalt(hass: HomeAssistant, connection: websocket_api.ActiveConne
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     entry = _entry(hass)
     if ctrl is None or entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     from datetime import date as _date
 
@@ -1127,7 +1162,7 @@ async def ws_zuhause(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     """Wetterbericht, Ortssuche, Müllkalender, Sats-Spardose (auch für die Dashboard-Karten)."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     aktion = msg["aktion"]
     try:
@@ -1164,7 +1199,7 @@ def ws_diagnose(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     from .extras import bericht_anonym
     from .protokoll import protokoll
@@ -1220,6 +1255,173 @@ def ws_ziele(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
         return
     connection.send_result(msg["id"], {**ctrl.ziele.anzeige(), "notbetrieb": ctrl.notbetrieb.anzeige(), "vorschau_h": ctrl.vorschau.stunden()})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/haus",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "modus", "szene", "szene_speichern", "szene_loeschen", "schalten", "import_ha"]),
+        vol.Optional("modus"): str,
+        vol.Optional("stunden"): vol.Coerce(float),
+        vol.Optional("id"): str,
+        vol.Optional("name"): str,
+        vol.Optional("raum"): str,
+        vol.Optional("entities"): [str],
+        vol.Optional("an"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_haus(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Hauszentrale: Räume, Anwesenheit, Szenen."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    entry = _entry(hass)
+    if ctrl is None or entry is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    h = ctrl.zentrale
+    a = msg["aktion"]
+    info = ""
+    try:
+        if a == "modus":
+            h.modus_setzen(str(msg.get("modus") or "auto"), msg.get("stunden"))
+            await h.tick()
+        elif a == "szene":
+            info = await h.szene(str(msg.get("id") or ""))
+        elif a == "import_ha":
+            connection.send_result(msg["id"], {"haus": h.anzeige(), "vorschlag": h.import_ha(), "info": ""})
+            return
+        elif a == "schalten":
+            await h.schalten([e for e in msg.get("entities") or [] if "." in e], bool(msg.get("an")))
+        elif a in ("szene_speichern", "szene_loeschen"):
+            from .haus import haus_pruefen
+
+            cfg = h.cfg()
+            if a == "szene_speichern":
+                name = str(msg.get("name") or "").strip()
+                if not name:
+                    raise ValueError("Bitte einen Namen angeben")
+                sz = h.szene_aus_jetzt(name, msg.get("raum") or None)
+                if not sz["schritte"]:
+                    raise ValueError("Keine Lichter oder Schalter gefunden")
+                cfg["szenen"] = [x for x in cfg["szenen"] if x["name"].lower() != name.lower()] + [sz]
+                info = f"Szene „{name}“ mit {len(sz['schritte'])} Geräten gespeichert"
+            else:
+                cfg["szenen"] = [x for x in cfg["szenen"] if x["id"] != msg.get("id")]
+            neu_cfg = haus_pruefen(cfg)
+            stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+            hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "haus": neu_cfg}})
+    except (ValueError, vol.Invalid) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"haus": h.anzeige(), "info": info})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/wache",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "modus", "quittieren", "test", "loeschen", "klingel_test", "notfall_test", "melder"]),
+        vol.Optional("modus"): str,
+        vol.Optional("e"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_wache(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Überwachungszentrale: Kameras, Scharf/Unscharf, Ereignisse."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    w = ctrl.wache
+    a = msg["aktion"]
+    info = ""
+    try:
+        if a == "modus":
+            w.modus_setzen(str(msg.get("modus") or "auto"))
+        elif a == "quittieren":
+            await w.quittieren()
+        elif a == "test":
+            kams = w.kameras()
+            if not kams:
+                raise ValueError("Keine Kamera gefunden")
+            kam = msg.get("e") if msg.get("e") in kams else kams[0]
+            t = time.time()
+            bild = await w._schnappschuss(kam, t)
+            w._ereignis({"t": t, "art": "test", "text": "Testbild", "kamera": kam, "bild": bild})
+            if ctrl.notifier:
+                ctrl.notifier._send("wache_test", "📹 Test der Überwachung", "So sieht ein Alarm aus – mit Bild der Kamera.", [], force=True, bild=f"/api/camera_proxy/{kam}")
+            ctrl.save()
+            info = "Testbild gespeichert" + (" und Push gesendet" if ctrl.notifier else "") if bild else "Kamera lieferte kein Bild"
+        elif a == "klingel_test":
+            e = await w.klingel((w.cfg()["klingel"] or ["test.klingel"])[0])
+            info = "Klingel-Test: " + ("Foto gespeichert" if e.get("bild") else "kein Kamerabild") + (" und Push gesendet" if ctrl.notifier and w.cfg()["klingel_push"] else "")
+        elif a == "notfall_test":
+            if ctrl.notifier:
+                ctrl.notifier._send("wache", "🧯 Test: Notfall-Mitteilung", "So kommt eine Wasser- oder Rauchmeldung an. Es wurde nichts geschaltet.", [], force=True)
+            info = "Test-Mitteilung gesendet (nichts geschaltet)"
+        elif a == "loeschen":
+            w.ereignisse = [e for e in w.ereignisse if e.get("art") == "modus"]
+            await w.aufraeumen()
+            ctrl.save()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"wache": w.anzeige(), "notfall": ctrl.notfall.anzeige(), "info": info})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/heizopt",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "exp_start", "exp_stop", "bericht", "sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen"]),
+        vol.Optional("monat"): str,
+        vol.Optional("id"): str,
+    }
+)
+@callback
+def ws_heizopt(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Heizungs-Optimierer: Vorlauf, Takt, JAZ, Abgleich, Speicher, Experiment, Steckbrief, Raumbericht."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    h = ctrl.heizopt
+    if msg["aktion"] == "exp_start":
+        h.experiment_starten()
+    elif msg["aktion"] == "exp_stop":
+        h.experiment_stoppen()
+    elif msg["aktion"] == "bericht":
+        connection.send_result(msg["id"], {"bericht": h.raum_bericht(msg.get("monat"))})
+        return
+    elif msg["aktion"] in ("sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen"):
+        hass.async_create_task(_ws_sparen(hass, connection, msg, ctrl))
+        return
+    connection.send_result(msg["id"], h.anzeige())
+
+
+async def _ws_sparen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict, ctrl: Any) -> None:
+    sp = ctrl.sparen
+    info = ""
+    try:
+        if msg["aktion"] == "geraet_bereit":
+            b = await sp.bereit(str(msg.get("id") or ""))
+            info = f"Start {b['start_txt']}" + (f" – spart {b['spart']:.2f} €".replace(".", ",") if b["spart"] >= 0.01 else " – jetzt ist schon günstig")
+        elif msg["aktion"] == "geraet_abbrechen":
+            await sp.abbrechen(str(msg.get("id") or ""))
+        elif msg["aktion"] == "plan_uebernehmen":
+            from .raeume import raeume_pruefen
+
+            rid = str(msg.get("id") or "")
+            r = next((x for x in sp._raeume() if x["id"] == rid), None)
+            v = sp.zeitplan_vorschlag(r) if r else None
+            if not v or not v.get("ok"):
+                raise ValueError("Kein Vorschlag für diesen Raum")
+            cfg = ctrl.raeume.cfg()
+            liste = [{**x, "plan": v["plan"]} if x["id"] == rid else x for x in cfg["liste"]]
+            await ctrl.einstellungen_setzen({"raeume": raeume_pruefen({"liste": liste})})
+            info = f"Zeitplan für {r['name']} übernommen"
+    except (ValueError, vol.Invalid) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"sparen": sp.anzeige(), "info": info})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/warum"})
@@ -1296,7 +1498,7 @@ async def ws_ertraege(hass: HomeAssistant, connection: websocket_api.ActiveConne
     """Tageswerte (geschätzt aus der Hashrate) und echte Braiins-Pool-Auszahlungen – für Steuer-Liste und Pool-Vergleich."""
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
     if ctrl is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     if msg.get("pool_neu") and ctrl.pool:
         if await ctrl.pool.abrufen(str(ctrl.cfg("pool_token") or ""), sofort=True):
@@ -1400,7 +1602,7 @@ async def _braiins_start(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 neu[k] = v
     if neu and stored:
         hass.config_entries.async_update_entry(entry, options={**entry.options, **neu})
-        _LOGGER.info("Energiezentrale: %d Miner-Werte automatisch zugeordnet", len(neu))
+        _LOGGER.info("Hauszentrale: %d Miner-Werte automatisch zugeordnet", len(neu))
 
 
 def _reload_later(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -1428,7 +1630,7 @@ async def ws_braiins_connect(hass: HomeAssistant, connection: websocket_api.Acti
 
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     nr = str(msg["nr"])
     old = _braiins_conns(entry).get(nr, {})
@@ -1465,7 +1667,7 @@ async def ws_braiins_connect(hass: HomeAssistant, connection: websocket_api.Acti
 def ws_braiins_disconnect(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     entry = _entry(hass)
     if entry is None:
-        connection.send_error(msg["id"], "not_configured", "Energiezentrale ist nicht eingerichtet")
+        connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
     nr = str(msg["nr"])
     conns = _braiins_conns(entry)
@@ -1542,6 +1744,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .protokoll import protokoll
 
     protokoll()
+    if entry.title != PANEL_TITLE:
+        # alter Name (z. B. „S21 Heizung“ / „Energiezentrale“) aus früheren Versionen
+        hass.config_entries.async_update_entry(entry, title=PANEL_TITLE)
     store = hass.data.setdefault(DOMAIN, {})
     if not store.get("static_registered"):
         await hass.http.async_register_static_paths(
@@ -1553,8 +1758,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt):
             websocket_api.async_register_command(hass, command)
+        try:
+            from .ueberwachung import view_registrieren
+
+            view_registrieren(hass)
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Überwachung: Bild-Adresse nicht registriert", exc_info=True)
         store["static_registered"] = True
 
     await panel_custom.async_register_panel(
@@ -1585,7 +1796,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         state = hass.states.get(old)
         if state and state.state == "on":
             await hass.services.async_call("automation", "turn_off", {"entity_id": old, "stop_actions": True}, blocking=True)
-            _LOGGER.info("Energiezentrale: alte Paket-Automation %s abgeschaltet", old)
+            _LOGGER.info("Hauszentrale: alte Paket-Automation %s abgeschaltet", old)
 
     controller.start()
 

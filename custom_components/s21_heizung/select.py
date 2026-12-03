@@ -26,11 +26,11 @@ from .const import (
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities(
         [
-            S21Select("steuerung", STEUERUNG_ENTITY_ID, "Energiezentrale Hand/Automatik", "mdi:robot", STEUERUNG_OPTIONS, "Hand"),
-            S21Select("modus", MODUS_ENTITY_ID, "Energiezentrale Modus", "mdi:heat-wave", MODUS_OPTIONS, MODUS_OPTIONS[1]),
-            S21Select("betriebsart", BETRIEBSART_ENTITY_ID, "Energiezentrale Betriebsart", "mdi:valve", BETRIEBSART_OPTIONS, "Puffer"),
-            S21Select("anwendung", ANWENDUNG_ENTITY_ID, "Energiezentrale Anwendung", "mdi:solar-power-variant", ANWENDUNG_OPTIONS, "Heizung"),
-            S21Select("profil", PROFIL_ENTITY_ID, "Energiezentrale Profil", "mdi:speedometer", ["Eco", "Normal", "Turbo", "Auto"], "Normal"),
+            S21Select("steuerung", STEUERUNG_ENTITY_ID, "Hauszentrale Hand/Automatik", "mdi:robot", STEUERUNG_OPTIONS, "Hand"),
+            S21Select("modus", MODUS_ENTITY_ID, "Hauszentrale Modus", "mdi:heat-wave", MODUS_OPTIONS, MODUS_OPTIONS[1]),
+            S21Select("betriebsart", BETRIEBSART_ENTITY_ID, "Hauszentrale Betriebsart", "mdi:valve", BETRIEBSART_OPTIONS, "Puffer"),
+            S21Select("anwendung", ANWENDUNG_ENTITY_ID, "Hauszentrale Anwendung", "mdi:solar-power-variant", ANWENDUNG_OPTIONS, "Heizung"),
+            S21Select("profil", PROFIL_ENTITY_ID, "Hauszentrale Profil", "mdi:speedometer", ["Eco", "Normal", "Turbo", "Auto"], "Normal"),
         ]
     )
 

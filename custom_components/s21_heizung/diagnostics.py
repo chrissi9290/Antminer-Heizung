@@ -1,4 +1,4 @@
-"""Diagnose-Daten (Einstellungen → Geräte & Dienste → Energiezentrale → Diagnose herunterladen)."""
+"""Diagnose-Daten (Einstellungen → Geräte & Dienste → Hauszentrale → Diagnose herunterladen)."""
 
 from __future__ import annotations
 

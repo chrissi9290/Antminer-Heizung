@@ -1,4 +1,4 @@
-/* Energiezentrale – Español. Schlüssel = deutscher Text, Zahlen als "#". Fehlendes fällt auf Englisch zurück. */
+/* Hauszentrale – Español. Schlüssel = deutscher Text, Zahlen als "#". Fehlendes fällt auf Englisch zurück. */
 export const T = {
   "# °C bei # °C": "# °C a # °C",
   "+# K je Grad kälter": "+# K por grado más frío",
@@ -778,7 +778,7 @@ export const T = {
  "#. Pumpen & Ventil": "#. Bombas y válvula",
  "#. Heizung & Wetter": "#. Calefacción y tiempo",
  "#. Fertig": "#. Listo",
- "Energiezentrale einrichten": "Configurar Energiezentrale",
+ "Hauszentrale einrichten": "Configurar Hauszentrale",
  "Sprache / Language:": "Idioma / Sprache:",
  "Los geht's →": "¡Vamos! →",
  "🎬 Erst die Demo ansehen": "🎬 Ver primero la demo",
@@ -1167,7 +1167,7 @@ export const T = {
  "§14a: Signal frei": "§14a: señal liberada",
  "Keine Push-Nachrichten eingerichtet": "No hay notificaciones push configuradas",
  "Steuerung der Integration nicht gefunden": "Control de la integración no encontrado",
- "Integration neu laden (Einstellungen › Geräte & Dienste › Energiezentrale).": "Recargar la integración (Ajustes › Dispositivos y servicios › Energiezentrale).",
+ "Integration neu laden (Einstellungen › Geräte & Dienste › Hauszentrale).": "Recargar la integración (Ajustes › Dispositivos y servicios › Hauszentrale).",
  "Was ist neu": "Novedades",
  "Was ist neu in #": "Novedades de la #",
  "Automatische Sicherungen vor Updates (Ordner": "Copias automáticas antes de actualizar (carpeta",

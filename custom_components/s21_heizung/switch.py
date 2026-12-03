@@ -25,7 +25,7 @@ class AbwesendSwitch(SwitchEntity):
     """Abwesenheit: alle Räume auf die Abwesenheits-Temperatur (für Automationen, z. B. „alle weg“)."""
 
     _attr_should_poll = False
-    _attr_name = "Energiezentrale Abwesend"
+    _attr_name = "Hauszentrale Abwesend"
     _attr_unique_id = "s21_heizung_abwesend"
     _attr_icon = "mdi:home-export-outline"
 
@@ -66,7 +66,7 @@ class AbwesendSwitch(SwitchEntity):
 class UrlaubSwitch(AbwesendSwitch):
     """Urlaubsmodus: Räume auf Abwesend, Warmwasser aus, Anwesenheit simulieren, täglicher Bericht."""
 
-    _attr_name = "Energiezentrale Urlaub"
+    _attr_name = "Hauszentrale Urlaub"
     _attr_unique_id = "s21_heizung_urlaub"
     _attr_icon = "mdi:palm-tree"
 

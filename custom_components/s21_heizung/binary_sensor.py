@@ -17,7 +17,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 class Heizbedarf(BinarySensorEntity):
     _attr_should_poll = False
-    _attr_name = "Energiezentrale Heizbedarf"
+    _attr_name = "Hauszentrale Heizbedarf"
     _attr_unique_id = "s21_heizung_heizbedarf"
     _attr_icon = "mdi:fire"
 

@@ -1,4 +1,4 @@
-/* Energiezentrale – Ziele mit Autopilot, Energiefluss-Rückblick (Sankey), Einstellungs-Vorschau, Notbetrieb-Hinweis */
+/* Hauszentrale – Ziele mit Autopilot, Energiefluss-Rückblick (Sankey), Einstellungs-Vorschau, Notbetrieb-Hinweis */
 
 export const ZIEL_HTML = `
     <section class="card zl-card" data-k="zl-card">

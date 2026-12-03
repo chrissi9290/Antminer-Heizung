@@ -1,4 +1,4 @@
-/* Energiezentrale – Energiefluss live (Panel und Dashboard-Karte „custom:energiezentrale-fluss-card“) */
+/* Hauszentrale – Energiefluss live (Panel und Dashboard-Karte „custom:energiezentrale-fluss-card“) */
 
 export const FLUSS_CSS = `
 .ef { width: 100%; height: auto; display: block; }
@@ -101,5 +101,5 @@ class EzFlussCard extends HTMLElement {
 if (!customElements.get("energiezentrale-fluss-card")) {
   customElements.define("energiezentrale-fluss-card", EzFlussCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: "energiezentrale-fluss-card", name: "Energiezentrale – Energiefluss", description: "PV, Netz, Akku, Haus, Miner, Wärmepumpe, E-Auto und Puffer live animiert", preview: true });
+  window.customCards.push({ type: "energiezentrale-fluss-card", name: "Hauszentrale – Energiefluss", description: "PV, Netz, Akku, Haus, Miner, Wärmepumpe, E-Auto und Puffer live animiert", preview: true });
 }

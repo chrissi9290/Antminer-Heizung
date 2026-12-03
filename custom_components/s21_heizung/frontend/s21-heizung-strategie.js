@@ -1,5 +1,5 @@
-/* Energiezentrale – Strategie: Miner oder Wärmepumpe? Plan für heute, morgen, übermorgen */
-import { wmo } from "./s21-heizung-haus.js?v=4.2.0";
+/* Hauszentrale – Strategie: Miner oder Wärmepumpe? Plan für heute, morgen, übermorgen */
+import { wmo } from "./s21-heizung-haus.js?v=5.3.1";
 
 export const STRAT_NAV = `<button data-view="strategie">🧭 Strategie</button>`;
 
@@ -74,7 +74,7 @@ export const WARUM_HTML = `
   <div class="modal-box warum-box">
     <div class="card-head"><h3>❓ Warum läuft was?</h3><div class="r-kopf"><button class="ghost small" data-k="warum-neu">↻</button><button class="ghost small" data-k="warum-close">✕</button></div></div>
     <div data-k="warum-body"><p class="dim">Lädt …</p></div>
-    <p class="dim small">Die Gründe kommen direkt aus den Werten, mit denen die Energiezentrale gerade entscheidet – kein Raten, keine Cloud.</p>
+    <p class="dim small">Die Gründe kommen direkt aus den Werten, mit denen die Hauszentrale gerade entscheidet – kein Raten, keine Cloud.</p>
   </div>
 </div>`;
 
@@ -654,7 +654,7 @@ export function installStrategie(cls, h) {
     const balken = b.tage_liste
       .map((t) => `<div class="bar" title="${t.datum}"><div class="wp" style="height:${(t.th / max) * 100}%"></div><div class="mi" style="height:${((t.mi * 0.9) / max) * 100}%"></div><span>${t.datum.slice(8, 10)}</span></div>`)
       .join("");
-    return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Energiezentrale – Bericht ${titel}</title><style>
+    return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>Hauszentrale – Bericht ${titel}</title><style>
       body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#222;margin:32px;max-width:900px}
       h1{margin:0 0 4px;font-size:26px} .sub{color:#666;margin-bottom:22px}
       .k{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0 22px}
@@ -667,7 +667,7 @@ export function installStrategie(cls, h) {
       .fuss{margin-top:30px;font-size:11px;color:#888}
       @media print{body{margin:12mm} .k div{break-inside:avoid}}
     </style></head><body>
-      <h1>⚡ Energiezentrale – ${escapeHtml(titel)}</h1><div class="sub">${fmt(b.tage)} Tage${b.aussen != null ? ` · Ø Außentemperatur ${fmt(b.aussen, 1)} °C` : ""} · erstellt am ${new Date().toLocaleDateString(h.locale())}</div>
+      <h1>⚡ Hauszentrale – ${escapeHtml(titel)}</h1><div class="sub">${fmt(b.tage)} Tage${b.aussen != null ? ` · Ø Außentemperatur ${fmt(b.aussen, 1)} °C` : ""} · erstellt am ${new Date().toLocaleDateString(h.locale())}</div>
       <div class="k">
         <div><small>Wärme gesamt</small><b>${fmt(b.waerme)} kWh</b></div>
         <div><small>davon aus Sonne</small><b>${fmt(b.waerme_pv)} kWh</b></div>
@@ -687,7 +687,7 @@ export function installStrategie(cls, h) {
         ${b.pv_kwh ? kv("PV-Erzeugung", fmt(b.pv_kwh) + " kWh") : ""}${kv("Einspeisung", `${fmt(b.einsp)} kWh (${fmt(b.einsp_eur, 2)} €)`)}${kv("Netzbezug für Wärme", fmt(b.netz_eur, 2) + " €")}
         ${kv(`Die Wärme hätte mit ${escapeHtml(b.kessel)} gekostet`, fmt(b.kessel_eur, 2) + " €")}${kv("Ersparnis (inkl. Mining, abzüglich Netzstrom und entgangener Einspeisung)", "≈ " + fmt(b.ersparnis_eur, 2) + " €")}
       </table>
-      <div class="fuss">Werte gemessen von der Energiezentrale (Home Assistant). CO₂: ${escapeHtml(b.kessel)} ≈ 0,31 kg/kWh Wärme, Netzstrom ≈ 0,38 kg/kWh. Mining-Ertrag aus dem jeweiligen Ertrag je kWh.</div>
+      <div class="fuss">Werte gemessen von der Hauszentrale (Home Assistant). CO₂: ${escapeHtml(b.kessel)} ≈ 0,31 kg/kWh Wärme, Netzstrom ≈ 0,38 kg/kWh. Mining-Ertrag aus dem jeweiligen Ertrag je kWh.</div>
     </body></html>`;
   };
 

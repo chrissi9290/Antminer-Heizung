@@ -382,6 +382,11 @@ class Controller:
         from .notbetrieb import Notbetrieb
         from .flussbilanz import Flussbilanz
         from .ziele import Ziele
+        from .haus import Haus
+        from .ueberwachung import Wache
+        from .notfall import Notfall
+        from .heizopt import Heizopt
+        from .sparen import Sparen
 
         self.ki = Lernen(self)
         self.hashmarkt = Hashmarkt(self)
@@ -390,6 +395,12 @@ class Controller:
         self.notbetrieb = Notbetrieb(self)
         self.flussbilanz = Flussbilanz(self)
         self.ziele = Ziele(self)
+        self.zentrale = Haus(self)
+        self.wache = Wache(self)
+        self.notfall = Notfall(self)
+        self.heizopt = Heizopt(self)
+        self.sparen = Sparen(self)
+        self._wache_putz = -1e9
         self._ziele_at = -1e9
         self.warum_daten: dict[str, Any] = {}
         self.miner_will = True
@@ -641,6 +652,11 @@ class Controller:
 
     @callback
     def stop(self) -> None:
+        for teil in (self.wache, self.notfall, self.zentrale):
+            try:
+                teil.stop()
+            except Exception:  # noqa: BLE001
+                pass
         while self._unsubs:
             self._unsubs.pop()()
         if self._task and not self._task.done():
@@ -680,7 +696,7 @@ class Controller:
                 try:
                     _f()
                 except Exception:  # noqa: BLE001
-                    _LOGGER.debug("Energiezentrale: Extra fehlgeschlagen", exc_info=True)
+                    _LOGGER.debug("Hauszentrale: Extra fehlgeschlagen", exc_info=True)
             try:
                 await self.ex2.tick()
             except Exception:  # noqa: BLE001
@@ -694,30 +710,46 @@ class Controller:
             try:
                 self.ki.tick()
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Energiezentrale: Lernen fehlgeschlagen", exc_info=True)
+                _LOGGER.debug("Hauszentrale: Lernen fehlgeschlagen", exc_info=True)
             try:
                 await self.hashmarkt.tick()
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Energiezentrale: Hashmarkt fehlgeschlagen", exc_info=True)
+                _LOGGER.debug("Hauszentrale: Hashmarkt fehlgeschlagen", exc_info=True)
             try:
                 self.saison.tick()
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Energiezentrale: Saison-Assistent fehlgeschlagen", exc_info=True)
-            for name, f in (("Vorschau", self.vorschau.tick), ("Flussbilanz", self.flussbilanz.tick)):
+                _LOGGER.debug("Hauszentrale: Saison-Assistent fehlgeschlagen", exc_info=True)
+            try:
+                await self.sparen.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Sparen/Lernen: Fehler", exc_info=True)
+            try:
+                await self.zentrale.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Hauszentrale: Fehler", exc_info=True)
+            try:
+                self.wache.tick()
+                self.notfall.tick()
+                if time.monotonic() - self._wache_putz > 6 * 3600:
+                    self._wache_putz = time.monotonic()
+                    await self.wache.aufraeumen()
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Überwachung: Fehler", exc_info=True)
+            for name, f in (("Vorschau", self.vorschau.tick), ("Flussbilanz", self.flussbilanz.tick), ("Heizungs-Optimierer", self.heizopt.tick)):
                 try:
                     f()
                 except Exception:  # noqa: BLE001
-                    _LOGGER.debug("Energiezentrale: %s fehlgeschlagen", name, exc_info=True)
+                    _LOGGER.debug("Hauszentrale: %s fehlgeschlagen", name, exc_info=True)
             if time.monotonic() - self._ziele_at > 300:
                 self._ziele_at = time.monotonic()
                 try:
                     self.ziele.tick()
                 except Exception:  # noqa: BLE001
-                    _LOGGER.debug("Energiezentrale: Ziele fehlgeschlagen", exc_info=True)
+                    _LOGGER.debug("Hauszentrale: Ziele fehlgeschlagen", exc_info=True)
             try:
                 await self.strat.tick()
             except Exception:  # noqa: BLE001
-                _LOGGER.warning("Energiezentrale: Strategie fehlgeschlagen", exc_info=True)
+                _LOGGER.warning("Hauszentrale: Strategie fehlgeschlagen", exc_info=True)
             await self.wq.wp_tick()
             await self.wq.frost_tick()
             for hol in (self.wetter.abrufen, *((self.muell.abrufen,) if self.modul("zuhause") else ()), *((self.spardose.abrufen,) if self.modul("mining") else ())):
@@ -757,7 +789,7 @@ class Controller:
                 self._labor_saved = time.monotonic()
                 self.save()
         except Exception:  # noqa: BLE001 – Regelung darf nie stehenbleiben
-            _LOGGER.exception("Energiezentrale: Fehler in der Regelung")
+            _LOGGER.exception("Hauszentrale: Fehler in der Regelung")
         self.publish()
 
     def busy(self) -> bool:
@@ -778,7 +810,7 @@ class Controller:
         try:
             await self.dienst(domain, service, {"entity_id": entity_id, **data}, blocking=True)
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Energiezentrale: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
+            _LOGGER.warning("Hauszentrale: %s.%s für %s fehlgeschlagen", domain, service, entity_id)
 
     async def switch(self, role: str, on: bool, zwang: bool = False) -> None:
         """Rolle schalten. Geräte im Handbetrieb nur, wenn die Sicherheit es verlangt (zwang)."""
@@ -950,6 +982,11 @@ class Controller:
         """Leise-Modus: zu festen Zeiten höchstens leise_w je Miner (z. B. nachts bei luftgekühlten Minern)."""
         if not self.cfg("leise_aktiv"):
             return False
+        try:
+            if self.zentrale.miner_frei():
+                return False  # niemand zu Hause – der Miner stört keinen
+        except Exception:  # noqa: BLE001
+            pass
         von = float(self.cfg("leise_von") if self.cfg("leise_von") is not None else 22)
         bis = float(self.cfg("leise_bis") if self.cfg("leise_bis") is not None else 7)
         if von == bis:
@@ -1015,7 +1052,7 @@ class Controller:
             self.notaus = reason
             self.notaus_at = time.monotonic()
             self.status = f"NOTAUS – {reason} ({dt_util.now().strftime('%H:%M')})"
-            _LOGGER.warning("Energiezentrale: Notaus – %s", reason)
+            _LOGGER.warning("Hauszentrale: Notaus – %s", reason)
         self.publish()
 
     def _luft_heiss(self) -> float | None:
@@ -1265,9 +1302,19 @@ class Controller:
         extra = [x for x in self.water_temps()[2:] if x is not None]
         return max([w2, *extra]) if w2 is not None and extra else w2
 
+    def hat_miner(self) -> bool:
+        """Gibt es überhaupt einen Miner? (Einstellung „hat_miner“ – ohne Miner nur Heizung/Hauszentrale)"""
+        v = self.cfg("hat_miner")
+        return v is None or bool(float(v))
+
     async def auto(self) -> None:
         takt = self.cfg("ueb_intervall_min") if self.ueberschuss() else self.cfg("regel_intervall_min")
         self.next_auto = time.monotonic() + 60 * float(takt or (1 if self.ueberschuss() else 10))
+        if not self.hat_miner():
+            self.grund = "Kein Miner – Hauszentrale regelt Heizung, Räume und Haus"
+            self.status = f"Nur Heizung ({dt_util.now().strftime('%H:%M')})"
+            self.miner_will = False
+            return
         if self.notaus or self.test_laeuft():
             return
         self.update_speicher()
@@ -1374,7 +1421,7 @@ class Controller:
                 werte = aus_attributen({"prices": liste, "unit_of_measurement": st.attributes.get("unit_of_measurement", "")}, parse)
                 quelle = "Tibber"
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Energiezentrale: tibber.get_prices fehlgeschlagen", exc_info=True)
+                _LOGGER.debug("Hauszentrale: tibber.get_prices fehlgeschlagen", exc_info=True)
         self.preise = je_stunde(werte, dt_util.as_local)
         cfg = self._settings()
         if cfg.get("tarif_netto"):
@@ -1550,7 +1597,7 @@ class Controller:
             self.fahrplan["anwendung"] = "ueberschuss" if self.ueberschuss() else "heizung"
             self.fahrplan["einspeise_ct"] = float(cfg.get("einspeiseverguetung") or 0) * 100
         except Exception:  # noqa: BLE001
-            _LOGGER.exception("Energiezentrale: Fahrplan konnte nicht gerechnet werden")
+            _LOGGER.exception("Hauszentrale: Fahrplan konnte nicht gerechnet werden")
             self.fahrplan = {"ok": False, "grund": "Fehler beim Rechnen"}
 
     def plan_um(self, t: Any) -> dict[str, Any] | None:
@@ -1679,9 +1726,9 @@ class Controller:
             else:
                 await self.dienst(dom, "turn_on" if an else "turn_off", {"entity_id": eid}, blocking=True)
             self._netzladen_an = an
-            _LOGGER.info("Energiezentrale: Netzladen %s", "an" if an else "aus")
+            _LOGGER.info("Hauszentrale: Netzladen %s", "an" if an else "aus")
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Energiezentrale: Netzladen-Schalter %s nicht schaltbar", eid, exc_info=True)
+            _LOGGER.warning("Hauszentrale: Netzladen-Schalter %s nicht schaltbar", eid, exc_info=True)
 
     # ---------------------------------------------------------------- PV-Prognose (eigene oder Sensoren)
     def prog_eigen(self) -> bool:
@@ -1746,7 +1793,7 @@ class Controller:
                     await p.abrufen_openmeteo(self.hass, lat, lon, flaechen, verlust, wr)
             except Exception as err:  # noqa: BLE001
                 p.fehler = str(err) or err.__class__.__name__
-                _LOGGER.warning("Energiezentrale: PV-Prognose nicht abrufbar: %s", p.fehler)
+                _LOGGER.warning("Hauszentrale: PV-Prognose nicht abrufbar: %s", p.fehler)
         if p.geaendert:
             p.geaendert = False
             self.save()
@@ -1813,7 +1860,7 @@ class Controller:
         if gedimmt != self._p14a_war:
             self._p14a_war = gedimmt
             self.next_auto = 0  # Signal geändert: sofort neu regeln
-            _LOGGER.info("Energiezentrale: §14a-Signal %s", "gedimmt" if gedimmt else "frei")
+            _LOGGER.info("Hauszentrale: §14a-Signal %s", "gedimmt" if gedimmt else "frei")
         if not gedimmt or self.phase != "laeuft" or self.busy() or not self.running():
             return
         limit = float(self.cfg("p14a_limit_w") or 4200)
@@ -2154,7 +2201,7 @@ class Controller:
             try:
                 r.update(self._rent_solar(r, cfg))
             except Exception:  # noqa: BLE001
-                _LOGGER.debug("Energiezentrale: Solar-Rentabilität fehlgeschlagen", exc_info=True)
+                _LOGGER.debug("Hauszentrale: Solar-Rentabilität fehlgeschlagen", exc_info=True)
         self.rent = r
 
     # ---------------------------------------------------------------- Rentabilität mit Solar + Prognose
@@ -2329,6 +2376,11 @@ class Controller:
         self.notbetrieb.laden(data.get("notbetrieb"))
         self.flussbilanz.laden(data.get("fluss"))
         self.ziele.laden(data.get("ziele"))
+        self.zentrale.laden(data.get("zentrale"))
+        self.wache.laden(data.get("wache"))
+        self.notfall.laden(data.get("notfall"))
+        self.heizopt.laden(data.get("heizopt"))
+        self.sparen.laden(data.get("sparen"))
         try:
             await self.vorschau.laden()
         except Exception:  # noqa: BLE001
@@ -2336,7 +2388,7 @@ class Controller:
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten()}, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen
@@ -2354,7 +2406,7 @@ class Controller:
         try:
             e = self.selbsttest()
         except Exception:  # noqa: BLE001
-            _LOGGER.warning("Energiezentrale: Selbsttest fehlgeschlagen", exc_info=True)
+            _LOGGER.warning("Hauszentrale: Selbsttest fehlgeschlagen", exc_info=True)
             self._selbst_at = jetzt
             return
         fehler = [x["text"] for x in e["punkte"] if x["stufe"] == "fehler"]
@@ -2435,12 +2487,13 @@ class Controller:
             self.raeume.lern, self.raeume.hk_punkte = {}, []
             self.waechter.jth = {}
             self.ki.zuruecksetzen()
+            self.sparen.zuruecksetzen()
             self.vorschau.snaps = []
             self.notbetrieb.schichtung = 6.0
             erledigt.append("gelernt")
         self.save()
         self.publish()
-        _LOGGER.warning("Energiezentrale: zurückgesetzt (%s)", ", ".join(erledigt) or "nichts")
+        _LOGGER.warning("Hauszentrale: zurückgesetzt (%s)", ", ".join(erledigt) or "nichts")
         return erledigt
 
     def set_kurve(self, kurve: dict[str, Any] | None) -> None:
@@ -2521,6 +2574,8 @@ class Controller:
             "strategie": self.strat.live(),
             "fluss": self.fluss_daten(),
             "notbetrieb": self.notbetrieb.aktiv,
+            "klingel": self.wache.klingel_zuletzt,
+            "notfall": list(self.notfall.aktiv.values()),
             "ziel_eingriff": self.ziele.eingriff,
             "solarthermie": self.wq.st_anzeige(),
             "pv_platz": self.pv_platz,

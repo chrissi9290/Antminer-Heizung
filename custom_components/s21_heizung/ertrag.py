@@ -108,7 +108,7 @@ class Netzwerk:
                 self.daten = daten
                 self._next = time.monotonic() + REFRESH_S
         except Exception as err:  # noqa: BLE001
-            _LOGGER.info("Energiezentrale: Bitcoin-Daten nicht erreichbar (%s)", err)
+            _LOGGER.info("Hauszentrale: Bitcoin-Daten nicht erreichbar (%s)", err)
 
 
 def rentabel(

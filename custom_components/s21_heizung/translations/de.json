@@ -1,14 +1,14 @@
 {
-  "title": "Energiezentrale",
+  "title": "Hauszentrale",
   "config": {
     "step": {
       "user": {
-        "title": "Energiezentrale",
-        "description": "Legt die Seite „Energiezentrale“ in der Seitenleiste an. Die Sensoren ordnest du danach direkt auf der Seite zu (ganz unten: „Sensoren zuordnen“)."
+        "title": "Hauszentrale",
+        "description": "Legt die Seite „Hauszentrale“ in der Seitenleiste an. Die Sensoren ordnest du danach direkt auf der Seite zu (ganz unten: „Sensoren zuordnen“)."
       }
     },
     "abort": {
-      "already_configured": "Energiezentrale ist bereits eingerichtet."
+      "already_configured": "Hauszentrale ist bereits eingerichtet."
     }
   },
   "services": {

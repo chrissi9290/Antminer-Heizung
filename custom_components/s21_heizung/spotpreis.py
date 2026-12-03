@@ -77,7 +77,7 @@ class Spotpreise:
                     await asyncio.sleep(1.5)  # freundlich zur öffentlichen Schnittstelle
                 except Exception as err:  # noqa: BLE001
                     fehler = f"Börsenpreise nicht abrufbar ({err})"
-                    _LOGGER.warning("Energiezentrale: %s", fehler)
+                    _LOGGER.warning("Hauszentrale: %s", fehler)
                     break
             if neu:
                 self._store.async_delay_save(lambda: {"monate": self._cache}, 5)

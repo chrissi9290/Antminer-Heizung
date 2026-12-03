@@ -1,4 +1,4 @@
-"""Nur beobachten: Die Energiezentrale rechnet und entscheidet wie immer, schaltet aber nichts.
+"""Nur beobachten: Die Hauszentrale rechnet und entscheidet wie immer, schaltet aber nichts.
 
 Was sie getan hätte, landet in einer Liste (Panel › Check & Hilfe) – ideal für die ersten Tage.
 """
@@ -30,7 +30,7 @@ def merken(text: str) -> None:
         log[0]["zeit"] = time.time()
         return
     log.appendleft({"zeit": time.time(), "text": text[:300], "anzahl": 1})
-    _LOGGER.info("Energiezentrale (nur beobachten) würde: %s", text)
+    _LOGGER.info("Hauszentrale (nur beobachten) würde: %s", text)
 
 
 def blockiert(domain: str, service: str, daten: dict[str, Any] | None = None, return_response: bool = False) -> bool:

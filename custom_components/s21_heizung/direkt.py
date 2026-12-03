@@ -37,7 +37,7 @@ async def pyasic_laden(hass: Any) -> Any:
         return mod
     from homeassistant.util.package import install_package
 
-    _LOGGER.info("Energiezentrale: installiere pyasic==%s", PYASIC_VERSION)
+    _LOGGER.info("Hauszentrale: installiere pyasic==%s", PYASIC_VERSION)
     ok = await hass.async_add_executor_job(install_package, f"pyasic=={PYASIC_VERSION}")
     if not ok:
         raise RuntimeError(f"pyasic {PYASIC_VERSION} konnte nicht installiert werden")
@@ -228,7 +228,7 @@ class PyasicClient:
         try:
             raw = await asyncio.wait_for(fn(), timeout=10)
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Energiezentrale: Board-Details von %s nicht lesbar: %s", self.ip, err)
+            _LOGGER.debug("Hauszentrale: Board-Details von %s nicht lesbar: %s", self.ip, err)
             return
         liste = raw.get("hashboards") if isinstance(raw, dict) else raw
         if not isinstance(liste, list):
@@ -270,7 +270,7 @@ class PyasicClient:
             await fn(*args)
         except Exception as err:  # noqa: BLE001 – manche Firmware antwortet leer, führt aber aus
             if name in ("stop_mining", "resume_mining"):
-                _LOGGER.warning("Energiezentrale: %s %s meldet: %s", self.ip, name, err)
+                _LOGGER.warning("Hauszentrale: %s %s meldet: %s", self.ip, name, err)
                 return
             raise BraiinsError(f"{name}: {err}") from err
 
@@ -370,7 +370,7 @@ def hersteller(miner: Any) -> dict[str, str]:
 
 HINWEISE = {
     "WhatsMiner": "WhatsMiner: In der WhatsMiner-Tools-App bzw. Weboberfläche die API einschalten („API Switch“) und unter „RPC-Passwort“ das Admin-Passwort eintragen (Standard: admin). Leistungsziel nur mit API-Schreibrechten.",
-    "AvalonMiner": "Avalon (Nano/Mini/Q): kein freies Leistungsziel – die Energiezentrale wählt den passenden Arbeitsmodus (Eco/Standard/Super).",
+    "AvalonMiner": "Avalon (Nano/Mini/Q): kein freies Leistungsziel – die Hauszentrale wählt den passenden Arbeitsmodus (Eco/Standard/Super).",
     "LuxOS": "LuxOS: Leistung über Profile – das Leistungsziel wird dem nächsten Profil zugeordnet.",
     "VNish": "VNish: Leistungsziel über die Autotune-Presets; ältere Versionen nur Start/Stopp.",
     "IceRiver": "IceRiver: nur Überwachung und Start/Stopp, kein Leistungsziel.",

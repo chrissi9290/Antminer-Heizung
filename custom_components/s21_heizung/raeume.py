@@ -247,6 +247,13 @@ class Raeume:
                     seit = 1e9
                 if seit >= verz:
                     offen = True
+        if not offen:
+            ho = getattr(self.c, "heizopt", None)
+            if ho is not None:
+                try:
+                    offen = ho.fenster_virtuell(r["id"])
+                except Exception:  # noqa: BLE001
+                    offen = False
         return offen
 
     # ------------------------------------------------------------ Fensterkontakte live verfolgen
@@ -436,6 +443,7 @@ class Raeume:
             at = _f(cfg("r_abwesend_temp"), 16)
             bis = f" bis {datetime.fromtimestamp(self.abwesend_bis).strftime('%d.%m. %H:%M')}" if self.abwesend_bis else ""
             return at, f"Abwesend ({at:.1f} °C){bis}".replace(".0 °C", " °C").replace(".5 °C", ",5 °C")
+        komfort: bool | None = None
         if r["modus"] == "manuell":
             soll, grund = r["manuell"], "manuell"
         else:
@@ -445,10 +453,23 @@ class Raeume:
                 nx = naechster_start(r, jetzt, _f(cfg("r_vorheiz_max_h"), 2))
                 ist = self.ist(r)
                 rate = _f((self.lern.get(r["id"]) or {}).get("rate"), 0)
-                if nx and ist is not None and rate > 0.1 and nx[1] > ist + 0.2:
-                    braucht_h = (nx[1] - ist) / rate
+                sp = getattr(self.c, "sparen", None)
+                modell_h = None
+                if sp is not None and nx and ist is not None and nx[1] > ist + 0.2:
+                    try:
+                        modell_h = sp.vorheiz_h(r, ist, nx[1], nx[0])
+                    except Exception:  # noqa: BLE001
+                        modell_h = None
+                if nx and ist is not None and (rate > 0.1 or modell_h) and nx[1] > ist + 0.2:
+                    braucht_h = modell_h if modell_h else (nx[1] - ist) / rate
                     if (nx[0] - jetzt).total_seconds() / 3600 <= braucht_h:
                         soll, grund = nx[1], f"vorheizen für {nx[0].strftime('%H:%M')}"
+        ho = getattr(self.c, "heizopt", None)
+        if ho is not None:
+            try:
+                soll, grund = ho.anpassen(r, soll, grund, komfort, jetzt)
+            except Exception:  # noqa: BLE001
+                pass
         if self.spar:
             st = _f(cfg("r_spar_temp"), 18)
             if soll > st:

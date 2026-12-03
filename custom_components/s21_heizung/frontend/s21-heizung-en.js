@@ -1,4 +1,4 @@
-/* Energiezentrale – English translation. Keys are the German texts, numbers replaced by "#". */
+/* Hauszentrale – English translation. Keys are the German texts, numbers replaced by "#". */
 export const EN = {
   // ---------------------------------------------------------------- Navigation & general
   "🔥 Übersicht": "🔥 Overview",
@@ -8,8 +8,8 @@ export const EN = {
   "📊 Auswertung": "📊 Analysis",
   "🧪 Miner-Labor": "🧪 Miner Lab",
   "⚙️ Einstellungen": "⚙️ Settings",
-  "Energiezentrale": "Energiezentrale",
-  "Energiezentrale v#": "Energiezentrale v#",
+  "Hauszentrale": "Hauszentrale",
+  "Hauszentrale v#": "Hauszentrale v#",
   "ANTMINER": "ANTMINER",
   "# ANTMINER": "# ANTMINERS",
   "Wandansicht": "Wall view",
@@ -936,7 +936,7 @@ export const EN = {
   "#. Pumpen & Ventil": "#. Pumps & valve",
   "#. Heizung & Wetter": "#. Heating & weather",
   "#. Fertig": "#. Done",
-  "Energiezentrale einrichten": "Set up Energiezentrale",
+  "Hauszentrale einrichten": "Set up Hauszentrale",
   "In sechs kurzen Schritten verbindest du Miner, Pufferspeicher, Strom und Pumpen. Passende Sensoren schlägt der Assistent selbst vor (orange markiert) – du musst sie nur prüfen.": "In six short steps you connect miner, buffer tank, power and pumps. The wizard suggests matching sensors itself (marked orange) – you just check them.",
   "Sprache / Language:": "Language / Sprache:",
   "Los geht's →": "Let's go →",
@@ -1405,7 +1405,7 @@ export const EN = {
   "Keine Push-Nachrichten eingerichtet": "No push notifications set up",
   "Unter Einstellungen › Push-Nachrichten dein Handy wählen – dann kommen Notaus, Pumpenausfall und Tipps aufs Handy.": "Choose your phone under Settings › Push notifications – then emergency stops, pump failures and tips reach your phone.",
   "Steuerung der Integration nicht gefunden": "Integration control not found",
-  "Integration neu laden (Einstellungen › Geräte & Dienste › Energiezentrale).": "Reload the integration (Settings › Devices & services › Energiezentrale).",
+  "Integration neu laden (Einstellungen › Geräte & Dienste › Hauszentrale).": "Reload the integration (Settings › Devices & services › Hauszentrale).",
   "Was ist neu": "What's new",
   "Was ist neu in #": "What's new in #",
   "Version #": "Version #",

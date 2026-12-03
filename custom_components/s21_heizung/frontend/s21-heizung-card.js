@@ -1,9 +1,9 @@
-/* Energiezentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "4.2.0";
+/* Hauszentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
+const CARD_VERSION = "5.3.1";
 
 const T = {
-  de: { mint: "mint mit PV", title: "Energiezentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
-  en: { mint: "mining on PV", title: "Energiezentrale", oben: "top", unten: "bottom", miner: "Miner", pv: "PV surplus", hash: "Hashrate", ertrag: "Revenue", auto: "Automatic", hand: "Manual", plan: "Schedule 24 h", open: "Open", kein: "No schedule", strat: { regelung: "Control", pv: "PV", boerse: "Spot price", waerme: "Heat demand", manuell: "Manual" }, phase: { aus: "off", vorlauf: "starting", laeuft: "heating", nachlauf: "run-on", notaus: "EMERGENCY STOP" } },
+  de: { mint: "mint mit PV", title: "Hauszentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
+  en: { mint: "mining on PV", title: "Hauszentrale", oben: "top", unten: "bottom", miner: "Miner", pv: "PV surplus", hash: "Hashrate", ertrag: "Revenue", auto: "Automatic", hand: "Manual", plan: "Schedule 24 h", open: "Open", kein: "No schedule", strat: { regelung: "Control", pv: "PV", boerse: "Spot price", waerme: "Heat demand", manuell: "Manual" }, phase: { aus: "off", vorlauf: "starting", laeuft: "heating", nachlauf: "run-on", notaus: "EMERGENCY STOP" } },
 };
 
 function tempColor(t) {
@@ -56,7 +56,7 @@ class AntminerHeizungCard extends HTMLElement {
       this._ents = r.entities || {};
     } catch (e) {
       this._ents = {};
-      this._err = "Energiezentrale ist nicht eingerichtet";
+      this._err = "Hauszentrale ist nicht eingerichtet";
     }
     this._loading = false;
     this._render();
@@ -177,7 +177,7 @@ class AntminerHeizungCard extends HTMLElement {
 if (!customElements.get("antminer-heizung-card")) {
   customElements.define("antminer-heizung-card", AntminerHeizungCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: "antminer-heizung-card", name: "Energiezentrale", description: "Puffer, Miner, Status und Fahrplan auf einen Blick", preview: true });
+  window.customCards.push({ type: "antminer-heizung-card", name: "Hauszentrale", description: "Puffer, Miner, Status und Fahrplan auf einen Blick", preview: true });
   console.info(`%c ANTMINER-HEIZUNG-CARD %c ${CARD_VERSION} `, "background:#F08A24;color:#fff;font-weight:700", "");
 }
 
@@ -345,7 +345,7 @@ class EzRaeumeCard extends HTMLElement {
     }).join("");
     const abw = !!A.abwesend;
     const html = `<style>${RA_CSS}</style><ha-card><div class="kopf"><h3>${esc(this._config.title || (de ? "Räume" : "Rooms"))}</h3>${this._config.abwesend ? `<button data-a="abw" class="${abw ? "an" : ""}">🧳 ${abw ? (de ? "Abwesend" : "Away") : de ? "Zuhause" : "Home"}</button>` : ""}</div>
-      ${liste.length ? `<div class="g" style="${this._config.spalten ? `--sp:${Number(this._config.spalten)}` : ""}">${tiles}</div>` : `<div class="gr">${A.aktiv === false ? (de ? "Räume-Steuerung ist aus (Energiezentrale › Räume)." : "Room control is off.") : de ? "Noch keine Räume eingerichtet (Energiezentrale › Räume)." : "No rooms yet."}</div>`}</ha-card>`;
+      ${liste.length ? `<div class="g" style="${this._config.spalten ? `--sp:${Number(this._config.spalten)}` : ""}">${tiles}</div>` : `<div class="gr">${A.aktiv === false ? (de ? "Räume-Steuerung ist aus (Hauszentrale › Räume)." : "Room control is off.") : de ? "Noch keine Räume eingerichtet (Hauszentrale › Räume)." : "No rooms yet."}</div>`}</ha-card>`;
     this._liste = liste;
     this._abw = abw;
     if (html === this._html) return;
@@ -422,7 +422,7 @@ class EzKompaktCard extends HTMLElement {
     const de = !String((this._hass.locale && this._hass.locale.language) || this._hass.language || "de").startsWith("en");
     const st = this._hass.states["sensor.s21_heizung_status"];
     if (!st) {
-      this.shadowRoot.innerHTML = `<ha-card><div style="padding:8px">Energiezentrale ${de ? "ist nicht eingerichtet" : "is not set up"}</div></ha-card>`;
+      this.shadowRoot.innerHTML = `<ha-card><div style="padding:8px">Hauszentrale ${de ? "ist nicht eingerichtet" : "is not set up"}</div></ha-card>`;
       return;
     }
     const a = st.attributes || {};
@@ -446,7 +446,7 @@ class EzKompaktCard extends HTMLElement {
     const sonne = Number(rk.pv_anteil) > 0.01 ? ` · ☀️ ${f(Number(rk.pv_anteil) * 100)} %` : "";
     const n = (r.liste || []).length;
     const html = `<style>${KO_CSS}</style><ha-card>
-      <div class="k"><span class="amp ${amp}"></span><div class="st">${esc(this._config.title || "Energiezentrale")}<small>${esc(status.slice(0, 90))}${sonne}</small></div></div>
+      <div class="k"><span class="amp ${amp}"></span><div class="st">${esc(this._config.title || "Hauszentrale")}<small>${esc(status.slice(0, 90))}${sonne}</small></div></div>
       <div class="w">
         <div><span>${de ? "Puffer oben" : "Buffer top"}</span><b>${f(this._n("puffer_oben"))}°</b></div>
         <div><span>${de ? "Füllung" : "Charge"}</span><b>${f(Number(a.puffer_pct))} %</b></div>
@@ -494,10 +494,10 @@ if (!customElements.get("energiezentrale-muell-card")) {
   if (!customElements.get("energiezentrale-kompakt-card")) customElements.define("energiezentrale-kompakt-card", EzKompaktCard);
   if (!customElements.get("energiezentrale-raeume-card")) customElements.define("energiezentrale-raeume-card", EzRaeumeCard);
   window.customCards = window.customCards || [];
-  window.customCards.push({ type: "energiezentrale-muell-card", name: "Energiezentrale – Müllabfuhr", description: "Nächste Abholtermine mit Farben (Waste Collection Schedule oder iCal)", preview: true });
-  window.customCards.push({ type: "energiezentrale-raeume-card", name: "Energiezentrale – Räume (Thermostate)", description: "Alle Räume als Kacheln: Ist/Soll, Fenster, Feuchte, Zeitplan/Manuell/Aus, Boost, Abwesend", preview: true });
-  window.customCards.push({ type: "energiezentrale-kompakt-card", name: "Energiezentrale – Kompakt (Handy)", description: "Ampel, wichtigste Werte und große Knöpfe: Boost, Abwesend, Miner, Automatik", preview: true });
-  window.customCards.push({ type: "energiezentrale-wetter-card", name: "Energiezentrale – Wetter", description: "Wetter jetzt, Warnungen und die nächsten Tage", preview: true });
+  window.customCards.push({ type: "energiezentrale-muell-card", name: "Hauszentrale – Müllabfuhr", description: "Nächste Abholtermine mit Farben (Waste Collection Schedule oder iCal)", preview: true });
+  window.customCards.push({ type: "energiezentrale-raeume-card", name: "Hauszentrale – Räume (Thermostate)", description: "Alle Räume als Kacheln: Ist/Soll, Fenster, Feuchte, Zeitplan/Manuell/Aus, Boost, Abwesend", preview: true });
+  window.customCards.push({ type: "energiezentrale-kompakt-card", name: "Hauszentrale – Kompakt (Handy)", description: "Ampel, wichtigste Werte und große Knöpfe: Boost, Abwesend, Miner, Automatik", preview: true });
+  window.customCards.push({ type: "energiezentrale-wetter-card", name: "Hauszentrale – Wetter", description: "Wetter jetzt, Warnungen und die nächsten Tage", preview: true });
 }
 
 // Energiefluss-Karte (eigene Datei, gleicher Ordner)

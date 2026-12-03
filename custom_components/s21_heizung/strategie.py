@@ -415,7 +415,7 @@ class Strategie:
         cop_tag, cop_q = self.cop(td["t_tag"])
         wp_ok = td["t_tag"] >= self.cfg("wp_grenze_aussen", -20) and not self._ov.get("ohne_wp")
         wcap = (min(self.cfg("wp_el_max_kw", 2.5), wp_waerme_kw(td["t_tag"], self.cfg("wp_nenn_kw", 8)) / cop_tag) * sonne) if wp_ok else 0.0
-        mcap = c.profil_max() * (self._ov["miner_anzahl"] if "miner_anzahl" in self._ov else len(c.miners())) / 1000 * sonne
+        mcap = c.profil_max() * (self._ov["miner_anzahl"] if "miner_anzahl" in self._ov else (len(c.miners()) if c.hat_miner() else 0)) / 1000 * sonne
         # Wert einer kWh Wärme = was die Rest-Wärme sonst am günstigsten kostet
         netz_ct, _ = c._tag_preis_ct(c_date(td["datum"]))
         cop_nacht, _ = self.cop(td["t_nacht"] if td["t_nacht"] is not None else td["t_tag"] - 4)
@@ -1096,7 +1096,7 @@ class Strategie:
 
         p = self._preise()
         heute = dt_util.now().date().isoformat()
-        miner_kw = self.c.profil_max() * len(self.c.miners()) / 1000
+        miner_kw = self.c.profil_max() * len(self.c.miners()) / 1000 if self.c.hat_miner() else 0.0
         tage = []
         for d, t in sorted(self.tage.items())[-n - 1:]:
             pl = t.get("plan_vortag") or t.get("plan")
@@ -1346,7 +1346,7 @@ class Strategie:
         # Reihenfolge
         rang = c.em.cfg()["rang"] if c.cfg("em_aktiv") and getattr(c, "em", None) else ["speicher", "miner", "waermepumpe", "kleinminer"]
         auto_ids = {a["id"] for a in autos}
-        miner_kw = c.profil_max() * len(c.miners()) / 1000
+        miner_kw = c.profil_max() * len(c.miners()) / 1000 if c.hat_miner() else 0.0
         wp_da = self.aktiv()
         wp_max, wp_min = self.cfg("wp_el_max_kw", 2.5), self.cfg("wp_el_min_kw", 0.6)
         rows = []

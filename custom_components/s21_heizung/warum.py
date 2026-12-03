@@ -119,6 +119,28 @@ def erklaeren(c: Any) -> list[dict[str, Any]]:
         n_an = sum(1 for x in g if ": an" in x)
         out.append({"geraet": "💧 Pumpen", "zustand": f"{n_an} von {len(g)} an", "gruende": g, "art": "pumpe"})
 
+    # ---------------- Hauszentrale
+    hs = getattr(c, "zentrale", None)
+    if hs is not None and c.modul("haus") and hs.cfg()["aktiv"]:
+        name = {"zuhause": "jemand zu Hause", "abwesend": "alle weg", "urlaub": "Urlaub", "schlaf": "Nachtruhe"}.get(hs.zustand, hs.zustand)
+        g = [hs.grund or "–"]
+        if hs.modus != "auto":
+            g.append("Von Hand eingestellt")
+        if hs.miner_frei() and c.cfg("leise_aktiv"):
+            g.append("Niemand zu Hause → Leise-Modus der Miner ausgesetzt")
+        if hs.wir_sparen:
+            g.append("Heizung im Abwesend-Betrieb")
+        out.append({"geraet": "🛋️ Anwesenheit", "zustand": name, "gruende": g, "art": "info"})
+    wa = getattr(c, "wache", None)
+    if wa is not None and c.modul("sicherheit"):
+        wk = wa.wirksam()
+        g = [{"aus": "Nichts scharf", "aussen": "Nur Außen-Melder lösen Alarm aus", "voll": "Jede Bewegung, Tür und jedes Fenster löst Alarm aus"}[wk]]
+        if wa.modus == "auto":
+            g.append("Automatisch nach Anwesenheit")
+        if wa.alarm:
+            g.insert(0, f"🚨 Offener Alarm: {wa.alarm.get('text')}")
+        out.append({"geraet": "📹 Überwachung", "zustand": {"aus": "aus", "aussen": "nur außen", "voll": "voll scharf"}[wk], "gruende": g, "art": "warn" if wa.alarm else "info"})
+
     # ---------------- Notbetrieb / Ziele
     nb = getattr(c, "notbetrieb", None)
     if nb is not None and nb.aktiv:
