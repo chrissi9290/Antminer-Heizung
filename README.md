@@ -9,6 +9,14 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 4.2
+
+- **NiceHash-Vergleich repariert:** Marktpreis richtig umgerechnet (NiceHash „paying“ = BTC je H/s und Tag × 10⁸), eigener Hashprice notfalls selbst aus Kurs und Difficulty berechnet, Anzeige was fehlt. Eingabefelder für eigene Hashrate, J/TH, Gebühr und einen eigenen Verkaufspreis; € pro Tag für die eigene Hashrate.
+- **Ziele mit Autopilot** (Seite Mining): Sats-Ziel bis Datum und Netzstrom-Budget je Monat. Fortschritt, Soll-Strich, Tempo, Prognose, was pro Tag fehlt. Autopilot: bei Rückstand in Stunden unter X ct mit Netzstrom aufholen; bei aufgebrauchtem Budget nur noch PV. Push bei 80/100 % und bei erreichtem Ziel.
+- **Energiefluss-Rückblick** (Übersicht › Energiefluss): Tag/Woche/Monat/Jahr als Flussbild (Strom: PV/Akku/Netz → Haus, Wärmepumpe, Akku, Miner, kleine Miner, Einspeisung; Wärme: Miner, WP-Strom, Umweltwärme), mit Eigenverbrauch und Autarkie.
+- **Einstellungs-Vorschau:** Regel-Grenzwerte und ausgewählte Einstellungen werden vor dem Speichern über die letzten 7 Tage nachgerechnet – mit der echten Regel und einem einfachen Puffermodell.
+- **Notbetrieb bei Sensor-Ausfall:** PV-Überschuss aus Prognose und gelerntem Hausverbrauch (60 %, nur Mindestleistung), fehlender Puffer-Fühler aus dem anderen plus gelernter Schichtung, beide fehlend → Miner-Rücklauf. Ohne Wasser-Fühler kein Betrieb. Hinweis, Push, automatische Rückkehr.
+
 ### Neu in 4.1
 
 - **❓ Warum?** (Knopf oben rechts): erklärt jede aktuelle Entscheidung in Klartext – Miner, Wärmepumpe, kleine Miner, Pumpen, Verbraucher. Direkt aus den Regelgrößen, ohne Sprachmodell und ohne Cloud.
