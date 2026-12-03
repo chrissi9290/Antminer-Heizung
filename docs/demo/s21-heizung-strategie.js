@@ -1,5 +1,5 @@
 /* Energiezentrale – Strategie: Miner oder Wärmepumpe? Plan für heute, morgen, übermorgen */
-import { wmo } from "./s21-heizung-haus.js?v=4.0.0";
+import { wmo } from "./s21-heizung-haus.js?v=4.1.0";
 
 export const STRAT_NAV = `<button data-view="strategie">🧭 Strategie</button>`;
 
@@ -10,6 +10,7 @@ export const STRAT_HTML = `
       <h2>Strategie: Miner oder Wärmepumpe?</h2>
       <div class="r-kopf"><span class="badge" data-k="sg-steuert">–</span><button class="ghost" data-k="sg-neu">↻ Neu rechnen</button></div>
     </div>
+    <div data-k="sg-saison"></div>
     <section class="card sg-live" data-k="sg-live"></section>
     <div class="sg-tage" data-k="sg-tage"></div>
     <section class="card">
@@ -55,10 +56,58 @@ export const STRAT_HTML = `
         <div data-k="sg-sim"></div>
       </section>
     </div>
+    <div class="ki-grid">
+      <section class="card">
+        <div class="card-head"><h3>🧠 Lernt mit</h3><div class="r-kopf"><button class="ghost small sg-schalt" data-k="ki-an">–</button><button class="ghost small" data-k="ki-reset">Gelerntes löschen</button></div></div>
+        <div data-k="sg-ki"></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h3>💱 Hashrate verkaufen statt minen?</h3><div class="r-kopf"><button class="ghost small sg-schalt" data-k="hm-an">–</button><button class="ghost small" data-k="hm-neu">↻</button></div></div>
+        <div data-k="sg-hm"></div>
+      </section>
+    </div>
     <p class="dim small">So wird gerechnet: Die Wärmepumpe macht aus 1 kWh Strom so viel Wärme wie ihr COP (meist 3–5), der Miner nur rund 0,9 kWh – dafür bringt er Mining-Ertrag. Für jeden Tag wird der PV-Überschuss so verteilt, dass möglichst viel Wärme aus der Sonne kommt, nichts unnötig eingespeist wird und unterm Strich das meiste Geld bleibt. Die Wärme, die dann noch fehlt, liefert die günstigste andere Quelle.</p>
   </div>`;
 
+export const WARUM_HTML = `
+<div class="modal" data-k="warum-modal" hidden>
+  <div class="modal-box warum-box">
+    <div class="card-head"><h3>❓ Warum läuft was?</h3><div class="r-kopf"><button class="ghost small" data-k="warum-neu">↻</button><button class="ghost small" data-k="warum-close">✕</button></div></div>
+    <div data-k="warum-body"><p class="dim">Lädt …</p></div>
+    <p class="dim small">Die Gründe kommen direkt aus den Werten, mit denen die Energiezentrale gerade entscheidet – kein Raten, keine Cloud.</p>
+  </div>
+</div>`;
+
 export const STRAT_CSS = `
+.warum-box { max-width: 640px; }
+.warum-liste { display: flex; flex-direction: column; gap: 10px; }
+.warum-p { border-radius: 12px; padding: 10px 12px; background: rgba(127,127,127,.08); border-left: 4px solid #9aa0a6; }
+.warum-p.an { border-left-color: #2e9d57; } .warum-p.warn { border-left-color: #c2554d; background: rgba(194,85,77,.08); } .warum-p.info { border-left-color: #1f88e5; }
+.warum-p .wk { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+.warum-p .wk span { font-weight: 600; color: var(--secondary-text-color); font-size: 13px; }
+.warum-p ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.warum-p li { margin: 2px 0; }
+.ki-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-bottom: 16px; }
+@media (max-width: 1000px) { .ki-grid { grid-template-columns: 1fr; } }
+.ki-grid .card { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.ki-hm { display: grid; grid-template-columns: 26px repeat(24, minmax(0, 1fr)); gap: 2px; font-size: 10px; }
+.ki-hm div { height: 16px; border-radius: 3px; }
+.ki-hm .l { color: var(--secondary-text-color); height: auto; line-height: 16px; }
+.ki-hm .h { color: var(--secondary-text-color); height: auto; text-align: center; }
+.ki-fort { height: 6px; border-radius: 3px; background: rgba(127,127,127,.18); overflow: hidden; }
+.ki-fort i { display: block; height: 100%; background: #1f88e5; }
+.ki-zeile { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 13px; align-items: center; }
+.ki-zeile b { text-align: right; }
+.ki-sub { font-weight: 700; font-size: 13px; margin-top: 4px; }
+.ki-warn { background: rgba(194,85,77,.1); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.sz-card { border-left: 4px solid #f08a24; display: flex; flex-direction: column; gap: 8px; }
+.sz-v { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(127,127,127,.15); font-size: 14px; }
+.sz-v:last-child { border-bottom: none; }
+.sz-v .knoepfe { display: flex; gap: 6px; flex-shrink: 0; }
+.hm-vgl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hm-vgl > div { background: rgba(127,127,127,.08); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.hm-vgl > div.besser { background: rgba(46,157,87,.12); }
+.hm-vgl small { color: var(--secondary-text-color); font-size: 12px; } .hm-vgl b { font-size: 18px; }
 .sg-tage { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
 @media (max-width: 1000px) { .sg-tage { grid-template-columns: 1fr; } }
 .sg-tag { display: flex; flex-direction: column; gap: 10px; }
@@ -171,6 +220,18 @@ export function installStrategie(cls, h) {
       this.$("sg-tage").innerHTML = `<section class="card"><p>${escapeHtml(A.fehler)}</p></section>`;
       return;
     }
+    this.$("sg-saison").innerHTML = this._sgSaison(A.saison || {});
+    this.$("sg-ki").innerHTML = this._sgKi(A.ki || {});
+    this.$("sg-hm").innerHTML = this._sgHashmarkt(A.hashmarkt || {});
+    const schalt = (k, an) => {
+      const b = this.$(k);
+      if (b) {
+        b.textContent = an ? "An" : "Aus";
+        b.classList.toggle("on", !!an);
+      }
+    };
+    schalt("ki-an", (A.ki && A.ki.sl && A.ki.sl.an) ?? Number(s.ki_lernen ?? 1));
+    schalt("hm-an", (A.hashmarkt && A.hashmarkt.an) ?? Number(s.hashmarkt ?? 1));
     if (!A.aktiv) {
       this.$("sg-live").innerHTML = `<div><b>Wärmepumpe nicht eingerichtet</b><small>Unter ⚙ Einstellungen › Anlage & Regelung „Wärmepumpe lädt den Puffer“ auf Ja stellen.</small></div>`;
       this.$("sg-tage").innerHTML = "";
@@ -415,7 +476,7 @@ export function installStrategie(cls, h) {
       });
       // Preisstreifen
       const f = pmax > pmin ? (x.preis - pmin) / (pmax - pmin) : 0.5;
-      g += `<rect x="${x0 + 1}" y="${H - B + 22}" width="${Math.max(1, bw - 2)}" height="8" rx="2" fill="hsl(${120 - 120 * f},60%,50%)"><title>${x.t.slice(11, 16)} · ${fmt(x.preis, 1)} ct/kWh</title></rect>`;
+      g += `<rect x="${x0 + 1}" y="${H - B + 22}" width="${Math.max(1, bw - 2)}" height="8" rx="2" fill="hsl(${120 - 120 * f},60%,50%)"${x.geschaetzt ? ' fill-opacity=".4" stroke="#888" stroke-dasharray="2 2" stroke-width=".8"' : ""}><title>${x.t.slice(11, 16)} · ${fmt(x.preis, 1)} ct/kWh${x.geschaetzt ? " (geschätzt aus gelerntem Muster)" : ""} · Haus ${fmt(x.haus, 2)} kW</title></rect>`;
       if (x.h % 6 === 0) g += `<text x="${x0 + bw / 2}" y="${H - B + 14}" text-anchor="middle">${String(x.h).padStart(2, "0")}</text>`;
       if (x.h === 0 && i > 0) g += `<line class="ax" x1="${x0}" x2="${x0}" y1="${T}" y2="${H - B + 30}" style="opacity:.8"/>`;
     });
@@ -437,7 +498,7 @@ export function installStrategie(cls, h) {
       </div>
       <svg viewBox="0 0 ${W} ${H}" class="sg-svg">${g}</svg>
       <div class="sg-legende">${leg}</div>
-      <p class="dim small">Je Stunde wird der erwartete Überschuss in der Reihenfolge des Energiemanagers verteilt; Wärmepumpe und Miner wie die Tages-Strategie. Der Puffer (${fmt(p.kap_kwh, 0)} kWh nutzbar) wird mitgerechnet – fehlt Wärme, lädt die Wärmepumpe in den günstigsten Stunden davor mit Netzstrom vor${p.dyn ? "" : " (ohne dynamischen Tarif: zu jeder Stunde gleich teuer)"}. Wird alle 15 min neu gerechnet.</p>`;
+      <p class="dim small">Je Stunde wird der erwartete Überschuss in der Reihenfolge des Energiemanagers verteilt; Wärmepumpe und Miner wie die Tages-Strategie. Der Puffer (${fmt(p.kap_kwh, 0)} kWh nutzbar) wird mitgerechnet – fehlt Wärme, lädt die Wärmepumpe in den günstigsten Stunden davor mit Netzstrom vor${p.dyn ? "" : " (ohne dynamischen Tarif: zu jeder Stunde gleich teuer)"}. Wird alle 15 min neu gerechnet.${p.geschaetzt ? " Blasse Preisfelder: noch kein Börsenpreis – geschätzt aus dem gelernten Wochenmuster." : ""}${p.haus_gelernt > 0.5 ? " Hausverbrauch je Stunde: gelernt." : ""}</p>`;
   };
 
   P._sgHkb = function (b) {
@@ -640,6 +701,88 @@ export function installStrategie(cls, h) {
     return `<svg viewBox="0 0 ${W} ${H}" class="sg-svg">${g}${line("wp", "l-wp")}${line("miner", "l-mi")}${line("opt", "l-opt")}</svg>`;
   };
 
+  /* ---------- Saison-Assistent ---------- */
+  P._sgSaison = function (z) {
+    const offen = (z.offen || []);
+    if (!z.an || !offen.length) return "";
+    const titel = z.richtung === "winter" ? "🍂 Die Heizsaison beginnt" : "🌱 Die Heizsaison endet";
+    return `<section class="card sz-card">
+      <div class="card-head"><h3>${titel}</h3><span class="dim small">${escapeHtml(z.grund || "")}</span></div>
+      ${offen.map((v) => `<div class="sz-v"><span>${escapeHtml(v.text)}</span><span class="knoepfe">${v.nur_hinweis ? `<button class="ghost small" data-sz-key="${escapeHtml(v.key)}" data-sz-ok="0">✓ Erledigt</button>` : `<button class="primary small" data-sz-key="${escapeHtml(v.key)}" data-sz-ok="1">Übernehmen</button><button class="ghost small" data-sz-key="${escapeHtml(v.key)}" data-sz-ok="0">Nein danke</button>`}</span></div>`).join("")}
+    </section>`;
+  };
+
+  /* ---------- Lernen: Hausverbrauch, Strompreis, Normalzustand, Strategie ---------- */
+  P._sgKi = function (k) {
+    if (!k.haus) return `<p class="dim">Noch keine Daten.</p>`;
+    const fort = (v) => `<div class="ki-fort"><i style="width:${Math.round(Math.min(1, v || 0) * 100)}%"></i></div>`;
+    const prof = k.haus.profil || [];
+    const werte = prof.flat().filter((v) => v != null);
+    const vmax = Math.max(0.3, ...werte);
+    const tage = k.haus.tage || ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    let hm = `<div class="l"></div>` + Array.from({ length: 24 }, (_, h) => `<div class="h">${h % 3 === 0 ? h : ""}</div>`).join("");
+    prof.forEach((zeile, wd) => {
+      hm += `<div class="l">${escapeHtml(tage[wd] || "")}</div>` + zeile.map((v, h) => (v == null ? `<div style="background:rgba(127,127,127,.1)" title="${tage[wd]} ${h} Uhr: noch nicht gelernt"></div>` : `<div style="background:rgba(240,138,36,${(0.12 + 0.88 * v / vmax).toFixed(2)})" title="${tage[wd]} ${h} Uhr: ${fmt(v, 2)} kW"></div>`)).join("");
+    });
+    const sl = k.sl || {};
+    const nm = k.normal || {};
+    const auff = nm.auffaellig || [];
+    const nGel = Object.values(nm.gelernt || {}).reduce((a, l) => a + l.length, 0);
+    const biasTxt = (b) => (b > 0 ? "Wärmepumpe etwas bevorzugen" : b < 0 ? "Miner etwas bevorzugen" : "neutral");
+    const arme = (sl.arme || []).map((a) => `<span>${escapeHtml(biasTxt(a.bias))}</span><b>${a.n ? `${a.n} Tage · Ø ${a.mittel >= 0 ? "+" : "−"}${fmt(Math.abs(a.mittel), 2)} €` : "noch nicht probiert"}${a.bias === sl.bias ? " ◀ heute" : ""}</b>`).join("");
+    return `
+      ${auff.length ? `<div class="ki-warn">📉 <b>Ungewöhnlich:</b> ${auff.map((a) => `${escapeHtml(a.text)} ${a.pct > 0 ? "+" : "−"}${fmt(Math.abs(a.pct), 1)} % gegenüber normal (seit ${a.seit_min} min)`).join(" · ")}</div>` : ""}
+      <div class="ki-sub">🏠 Hausverbrauch je Wochentag und Stunde</div>
+      <div class="ki-hm">${hm}</div>
+      <div class="ki-zeile"><span>Gelernt</span><b>${fmt((k.haus.bereit || 0) * 100)} %</b></div>${fort(k.haus.bereit)}
+      <p class="dim small">Wird für die Überschuss-Planung genutzt, sobald eine Stunde 3 Messungen hat – statt einer festen Grundlast.</p>
+      <div class="ki-sub">💶 Strompreis-Muster (für Stunden ohne Börsenpreis)</div>
+      <div class="ki-zeile"><span>Gelernt</span><b>${fmt((k.preis && k.preis.bereit || 0) * 100)} %</b></div>${fort(k.preis && k.preis.bereit)}
+      <div class="ki-sub">🧭 Strategie lernt aus jedem Tag</div>
+      <div class="ki-zeile">
+        <span>Überschuss-Korrektur</span><b>× ${fmt(sl.s_faktor ?? 1, 2)} <span class="dim small">(${sl.s_n || 0} Tage)</span></b>
+        <span>Heute probiert</span><b>${escapeHtml(biasTxt(sl.bias || 0))}</b>
+        ${arme}
+      </div>
+      <p class="dim small">Jeden Morgen wird der gestrige Tag ausgewertet: Wie viel Überschuss gab es wirklich gegenüber der Planung, und hat die gewählte Vorliebe mehr gebracht als die bessere feste Regel? Erst wird jede Variante ein paar Tage probiert, danach meist die beste genommen.</p>
+      <div class="ki-sub">📈 Normalzustand</div>
+      <div class="ki-zeile"><span>Gelernte Lagen</span><b>${nGel}</b><span>Auffällig gerade</span><b>${auff.length || "nichts"}</b></div>
+      <p class="dim small">Hashrate je kW, Wasser-Spreizung je kW, COP der Wärmepumpe und die kleinen Miner – jeweils je Leistungsstufe bzw. Außentemperatur. Bleibt ein Wert 2 Stunden deutlich schlechter als sonst, kommt eine Nachricht.</p>`;
+  };
+
+  /* ---------- Hashmarkt (NiceHash) ---------- */
+  P._sgHashmarkt = function (m) {
+    if (!m.an) return `<p class="dim">Aus. Vergleicht stündlich, was NiceHash für deine Hashrate zahlen würde, mit dem eigenen Mining.</p>`;
+    if (m.fehler && m.verkauf_eur == null) return `<p class="dim">${escapeHtml(m.fehler)} – nächster Versuch in einer Stunde.</p>`;
+    if (m.verkauf_eur == null) return `<p class="dim">Noch keine Daten. Braucht den Marktpreis von NiceHash und den eigenen Hashprice (Mining-Seite).</p>`;
+    if (m.unplausibel) return `<p class="dim">Die Werte passen gerade nicht zusammen (NiceHash ${fmt(m.verkauf_eur, 3)} € gegen eigenes Mining ${fmt(m.eigen_eur, 3)} € je TH/s und Tag) – wird nicht bewertet.</p>`;
+    const besser = m.pct > 0;
+    return `<div class="hm-vgl">
+        <div class="${besser ? "" : "besser"}"><small>⛏️ Selbst minen</small><b>${fmt(m.eigen_ct_kwh, 1)} ct/kWh</b><small>${fmt(m.eigen_eur, 3)} € je TH/s und Tag</small></div>
+        <div class="${besser ? "besser" : ""}"><small>💱 Bei NiceHash verkaufen</small><b>${fmt(m.verkauf_ct_kwh, 1)} ct/kWh</b><small>${fmt(m.verkauf_eur, 3)} € je TH/s und Tag, nach ${fmt(m.gebuehr_pct, 0)} % Gebühr</small></div>
+      </div>
+      <p><b class="${besser ? "sg-x-ok" : ""}">${besser ? `Verkaufen bringt gerade ${fmt(m.pct, 0)} % mehr.` : `Selbst minen ist gerade ${fmt(-m.pct, 0)} % besser.`}</b></p>
+      <p class="dim small">Nur ein Vergleich – umgestellt wird nichts. Liegt NiceHash 6 Stunden lang mindestens ${fmt(Number((this._settings || {}).hashmarkt_push_pct ?? 15), 0)} % vorn, kommt eine Nachricht mit der Pool-Adresse. Beim Verkaufen gibt es keine Lotto-Chance auf einen eigenen Block, und die Auszahlung schwankt mit dem Markt.</p>`;
+  };
+
+  /* ---------- „Warum?“ ---------- */
+  P._warumOeffnen = async function () {
+    const m = this.$("warum-modal");
+    if (!m) return;
+    m.hidden = false;
+    const body = this.$("warum-body");
+    body.innerHTML = `<p class="dim">Lädt …</p>`;
+    try {
+      const r = await this._hass.callWS({ type: "s21_heizung/warum" });
+      const pk = r.punkte || [];
+      body.innerHTML = pk.length
+        ? `<div class="warum-liste">${pk.map((p) => `<div class="warum-p ${escapeHtml(p.art || "")}"><div class="wk">${escapeHtml(p.geraet)}<span>${escapeHtml(p.zustand || "")}</span></div><ul>${(p.gruende || []).map((g) => `<li>${escapeHtml(g)}</li>`).join("")}</ul></div>`).join("")}</div>`
+        : `<p class="dim">Gerade gibt es nichts zu erklären.</p>`;
+    } catch (e) {
+      body.innerHTML = `<p>${escapeHtml(e.message || String(e))}</p>`;
+    }
+  };
+
   P._sgCopKurve = function (k, aussen) {
     if (!k.length) return "";
     const W = 520, H = 180, L = 34, R = 10, T = 10, B = 26;
@@ -665,6 +808,23 @@ export function installStrategie(cls, h) {
       const b = ev.target.closest("button");
       if (!b) return;
       if (b.dataset.k === "sg-neu") return this._sgLaden("neu");
+      if (b.dataset.szKey) {
+        try {
+          const r = await this._hass.callWS({ type: "s21_heizung/strategie", aktion: b.dataset.szOk === "1" ? "saison_uebernehmen" : "saison_ignorieren", key: b.dataset.szKey });
+          this._sg = r.strategie;
+          if (b.dataset.szOk === "1") this._loadConfig();
+        } catch (e) {
+          alert(e.message || String(e));
+        }
+        return this._renderStrategie(true);
+      }
+      if (b.dataset.k === "ki-an") return this._putSettings({ ki_lernen: (this._sg && this._sg.ki && this._sg.ki.sl && this._sg.ki.sl.an) ? 0 : 1 }).then(() => this._sgLaden("neu"));
+      if (b.dataset.k === "hm-an") return this._putSettings({ hashmarkt: (this._sg && this._sg.hashmarkt && this._sg.hashmarkt.an) ? 0 : 1 }).then(() => this._sgLaden("hashmarkt_neu"));
+      if (b.dataset.k === "hm-neu") return this._sgLaden("hashmarkt_neu");
+      if (b.dataset.k === "ki-reset") {
+        if (confirm("Alles Gelernte löschen (Hausverbrauch, Preis-Muster, Normalzustand, Strategie-Erfahrung)?")) this._sgLaden("ki_reset");
+        return;
+      }
       if (b.dataset.k === "sg-sim-go") return this._sgSimLaufen();
       if (b.dataset.k === "sg-ber-go") return this._sgBerichtOeffnen();
       if (b.dataset.k === "sg-hkb-reset") {

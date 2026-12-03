@@ -9,6 +9,16 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 4.1
+
+- **❓ Warum?** (Knopf oben rechts): erklärt jede aktuelle Entscheidung in Klartext – Miner, Wärmepumpe, kleine Miner, Pumpen, Verbraucher. Direkt aus den Regelgrößen, ohne Sprachmodell und ohne Cloud.
+- **Strategie lernt mit:** wertet jeden Morgen den Vortag aus – Überschuss-Korrektur (tatsächlich ÷ geplant) und welche Vorliebe (Miner / neutral / Wärmepumpe etwas bevorzugen) mehr gebracht hat als die bessere feste Regel. Erst wird jede Variante probiert, danach meist die beste genommen. Abschaltbar.
+- **Hausverbrauch gelernt** je Wochentag und Stunde (Heatmap) – ersetzt die feste Grundlast in Tages-Strategie und 48-Stunden-Plan, sobald genug gemessen ist.
+- **Strompreis-Schätzung** für Stunden ohne Börsenpreis aus dem gelernten Wochenmuster, aufs aktuelle Preisniveau skaliert; im 48-Stunden-Plan blass markiert.
+- **Lernender Normalzustand:** Hashrate je kW, Wasser-Spreizung je kW, COP der Wärmepumpe und kleine Miner je Lage; nach 2 Stunden deutlich schlechter als sonst → Push (höchstens 1× am Tag je Wert).
+- **Hashrate verkaufen statt minen?** Stündlicher Vergleich mit dem öffentlichen NiceHash-Preis (SHA-256, ohne Konto) in ct je kWh; Push, wenn Verkaufen 6 h lang deutlich mehr bringt. Umgestellt wird nichts automatisch.
+- **Saison-Assistent:** erkennt Beginn und Ende der Heizsaison (Saison + Wetterprognose) und schlägt passende Umstellungen vor – jede mit „Übernehmen“ oder „Nein danke“.
+
 ### Neu in 4.0
 
 - **Statistiken zurücksetzen** (⚙ › Check & Hilfe) mit Bestätigungsdialog; optional auch alles Gelernte. Einstellungen und Zuordnung bleiben.
