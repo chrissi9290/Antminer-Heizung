@@ -1371,9 +1371,11 @@ async def ws_wache(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/heizopt",
-        vol.Optional("aktion", default="daten"): vol.In(["daten", "exp_start", "exp_stop", "bericht", "sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen"]),
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "exp_start", "exp_stop", "bericht", "sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen", "raum_fuehler"]),
         vol.Optional("monat"): str,
         vol.Optional("id"): str,
+        vol.Optional("sensor"): str,
+        vol.Optional("nachfuehren"): bool,
     }
 )
 @callback
@@ -1391,7 +1393,7 @@ def ws_heizopt(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     elif msg["aktion"] == "bericht":
         connection.send_result(msg["id"], {"bericht": h.raum_bericht(msg.get("monat"))})
         return
-    elif msg["aktion"] in ("sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen"):
+    elif msg["aktion"] in ("sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen", "raum_fuehler"):
         hass.async_create_task(_ws_sparen(hass, connection, msg, ctrl))
         return
     connection.send_result(msg["id"], h.anzeige())
@@ -1406,6 +1408,19 @@ async def _ws_sparen(hass: HomeAssistant, connection: websocket_api.ActiveConnec
             info = f"Start {b['start_txt']}" + (f" – spart {b['spart']:.2f} €".replace(".", ",") if b["spart"] >= 0.01 else " – jetzt ist schon günstig")
         elif msg["aktion"] == "geraet_abbrechen":
             await sp.abbrechen(str(msg.get("id") or ""))
+        elif msg["aktion"] == "raum_fuehler":
+            from .raeume import raeume_pruefen
+
+            rid = str(msg.get("id") or "")
+            sensor = str(msg.get("sensor") or "").strip()
+            if sensor and not sensor.startswith(("sensor.", "input_number.", "number.")):
+                raise ValueError("Bitte einen Temperatur-Sensor wählen")
+            liste = ctrl.raeume.cfg()["liste"]
+            if not any(x["id"] == rid for x in liste):
+                raise ValueError("Raum unbekannt")
+            liste = [{**x, "sensor": sensor, "nachfuehren": bool(msg.get("nachfuehren", False))} if x["id"] == rid else x for x in liste]
+            await ctrl.einstellungen_setzen({"raeume": raeume_pruefen({"liste": liste})})
+            info = "Raumfühler gespeichert" + ("" if msg.get("nachfuehren") else " – nur zum Messen & Lernen, Thermostate bleiben unberührt")
         elif msg["aktion"] == "plan_uebernehmen":
             from .raeume import raeume_pruefen
 

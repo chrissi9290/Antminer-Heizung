@@ -144,7 +144,7 @@ class Heizopt:
 
     def _ist_soll(self, r: dict[str, Any]) -> tuple[float | None, float | None]:
         rr = self.c.raeume
-        ist = rr.ist(r)
+        ist = rr.lern_ist(r)
         soll = None
         for eid in r.get("thermostate") or []:
             st = self._st(eid)
@@ -220,7 +220,7 @@ class Heizopt:
         for r in self._raeume():
             if r.get("fenster"):
                 continue  # echter Kontakt vorhanden
-            ist = self.c.raeume.ist(r)
+            ist = self.c.raeume.lern_ist(r)
             if ist is None:
                 continue
             h = [x for x in self._temp_hist.get(r["id"], []) if jetzt - x[0] <= 360]

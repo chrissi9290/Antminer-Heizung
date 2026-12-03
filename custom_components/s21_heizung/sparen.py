@@ -210,7 +210,7 @@ class Sparen:
         sonne = self._sonne_jetzt()
         ho = getattr(self.c, "heizopt", None)
         for r in self._raeume():
-            ist = self.c.raeume.ist(r)
+            ist = self.c.raeume.lern_ist(r)
             if ist is None:
                 continue
             h = None
@@ -265,7 +265,7 @@ class Sparen:
     def absenkung(self, r: dict[str, Any], stunden: float = 8.0) -> float | None:
         """Wie weit kühlt der Raum ohne Heizen in „stunden“ ab (ab jetziger Temperatur, mittlere Nachttemperatur)?"""
         m = self.modell_von(r["id"])
-        ist = self.c.raeume.ist(r)
+        ist = self.c.raeume.lern_ist(r)
         if not m or ist is None:
             return None
         ta, _ = self._prognose(12)
@@ -782,6 +782,8 @@ class Sparen:
                 "absenk_hinweis": (f"kühlt in 8 h nur auf {_de(ab)} °C – Absenkung unter {_de(ab)} °C bringt nichts" if ab is not None and ab > eco + 0.3 else None),
                 "sensoren": self._nutzungs_sensoren(r), "vorschlag": sicher(lambda r=r: self.zeitplan_vorschlag(r)),
                 "plan": r.get("plan") or [],
+                "fuehler": r.get("sensor") or "", "nachfuehren": bool(r.get("nachfuehren", True)), "thermostate": len(r.get("thermostate") or []),
+                "quelle": sicher(lambda r=r: self.c.raeume.quelle(r)), "temp": sicher(lambda r=r: self.c.raeume.lern_ist(r)),
             })
         vs = sicher(self.vorsteuerung) or (0.0, "")
         return {

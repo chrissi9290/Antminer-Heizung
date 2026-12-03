@@ -74,6 +74,8 @@ def raeume_pruefen(value: Any) -> dict[str, Any]:
             "name": str(v.get("name") or f"Raum {len(liste) + 1}")[:40],
             "thermostate": thermo,
             "sensor": str(v.get("sensor") or "")[:120],
+            # False = Raumfühler nur messen & lernen, Thermostate bleiben unberührt
+            "nachfuehren": bool(v.get("nachfuehren", True)),
             "fenster": str(v.get("fenster") or "")[:300],
             "feuchte": str(v.get("feuchte") or "")[:120],
             "co2": str(v.get("co2") or "")[:120],
@@ -229,6 +231,17 @@ class Raeume:
     def ist(self, r: dict[str, Any]) -> float | None:
         v = self._num(r.get("sensor", ""))
         return v if v is not None else self.thermo_ist(r)
+
+    def lern_ist(self, r: dict[str, Any]) -> float | None:
+        """Temperatur fürs Lernen: ist ein Raumfühler eingetragen, nur dieser (nie das Thermostat als Ersatz)."""
+        if str(r.get("sensor") or "").strip():
+            return self._num(r["sensor"])
+        return self.thermo_ist(r)
+
+    def quelle(self, r: dict[str, Any]) -> str:
+        if str(r.get("sensor") or "").strip():
+            return "fuehler" if self._num(r["sensor"]) is not None else "fuehler_fehlt"
+        return "thermostat" if self.thermo_ist(r) is not None else "keine"
 
     @staticmethod
     def fenster_ids(r: dict[str, Any]) -> list[str]:
@@ -529,14 +542,14 @@ class Raeume:
             if soll is None or grund.startswith("Fenster offen"):
                 ziel = soll  # Fenster: genau die Fenster-Temperatur, ohne Raumsensor-Korrektur
             else:
-                ziel = ziel_mit_korrektur(soll, self._num(r.get("sensor", "")), th, korrektur and bool(r.get("sensor")))
+                ziel = ziel_mit_korrektur(soll, self._num(r.get("sensor", "")), th, korrektur and bool(r.get("sensor")) and r.get("nachfuehren", True))
             z["ziel"] = ziel
             for eid in r["thermostate"]:
                 try:
                     await self._setzen(eid, ziel, z)
                 except Exception:  # noqa: BLE001 – ein Thermostat darf die anderen nicht blockieren
                     pass
-            self._lernen(r, z, soll, ist, now_s)
+            self._lernen(r, z, soll, self.lern_ist(r), now_s)
         self._heizkurve_lernen(liste)
         self._hinweise(liste)
 

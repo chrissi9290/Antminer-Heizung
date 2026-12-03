@@ -2,22 +2,25 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.3.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.3.1";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.3.1";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.3.1";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.3.1";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.3.1";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.3.1";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.3.1";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.3.1";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.3.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.3.2";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.3.2";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.3.2";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.3.2";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.3.2";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.3.2";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.3.2";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.3.2";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.3.2";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.3.2";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "5.3.1";
+const PANEL_VERSION = "5.3.2";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["5.3.2", [
+    ["<b>📍 Eigener Raumfühler je Raum:</b> Jeder Raum kann einen separaten Temperaturfühler bekommen – wahlweise nur zum Messen & Lernen, ohne die Thermostate zu beeinflussen. Ist ein Fühler eingetragen, lernt die Hauszentrale nur mit ihm. Einstellbar unter „🌡️ Räume“ und direkt bei „Lernt mit & spart“ › Raum-Wärmemodell.", "<b>Separate room sensor per room (measure & learn only).</b>"],
+  ]],
   ["5.3.1", [
     ["<b>🏠 Neuer Name überall:</b> Die Integration heißt jetzt auch in Home Assistant, HACS und bei den Entitäten „Hauszentrale“. Entitäts-IDs, Automationen und Einstellungen bleiben unverändert.", "<b>Renamed to Hauszentrale everywhere.</b>"],
     ["<b>📝 Beschreibung beim Aktualisieren:</b> Neue Releases bekommen automatisch die Neuerungen als Text, den HACS beim Aktualisieren anzeigt.", "<b>Release notes in HACS.</b>"],

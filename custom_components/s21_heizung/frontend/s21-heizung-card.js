@@ -1,5 +1,5 @@
 /* Hauszentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "5.3.1";
+const CARD_VERSION = "5.3.2";
 
 const T = {
   de: { mint: "mint mit PV", title: "Hauszentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
