@@ -2,23 +2,40 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.4.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.4.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.4.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.4.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.4.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.4.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.4.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.4.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=5.4.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.4.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.4.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.5.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.5.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.5.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.5.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.5.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.5.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.5.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.5.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=5.5.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=5.5.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.5.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.5.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "5.4.0";
+const PANEL_VERSION = "5.5.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["5.5.0", [
+    ["<b>📹 Kamera- und Klingel-Melder selbst wählen:</b> Unter Überwachung › Einstellungen für jede Kamera eigene Melder (z. B. „Person erkannt“); alle Listen mit Suche und „alle anzeigen“ – auch Melder, die nicht automatisch erkannt wurden. Ereignis-Entitäten (event.*) zählen jetzt als Auslöser.", "<b>Choose camera and doorbell sensors yourself.</b>"],
+    ["<b>🔋 Akku-Gesundheit:</b> nutzbare Kapazität je Speicher aus Ladestand und Leistung gelernt, Vollzyklen, Wirkungsgrad, Vergleich mit dem Vorjahr (Seite Solar).", "<b>Battery health.</b>"],
+    ["<b>☀️ PV-Wächter erweitert:</b> erkennt schwache Uhrzeiten (Verschattung) und vergleicht jeden Monat mit dem Vorjahr (Verschmutzung, Alterung).", "<b>PV shading and soiling check.</b>"],
+    ["<b>💶 Tarif-Check erweitert:</b> rechnet zusätzlich einen eigenen Wärmepumpen-Tarif durch – mit dem Sonnenstrom, den die Wärmepumpe dann nicht mehr nutzen kann.", "<b>Heat pump tariff check.</b>"],
+    ["<b>📅 Kalender:</b> Urlaub, Gäste, Homeoffice … aus Kalendern lesen – Räume warm oder sparsam, Anwesenheit auf Urlaub, Warmwasser vorher laden (Seite Zuhause).", "<b>Calendar rules.</b>"],
+    ["<b>🗄️ Eigenes Datenarchiv:</b> die Hauszentrale schreibt ihre Werte selbst als CSV je Monat mit – unabhängig von Home Assistant, Download einzeln oder als ZIP (Seite Auswertung).", "<b>Own data archive (CSV).</b>"],
+  ]],
+  ["5.4.2", [
+    ["<b>📖 Neue Anleitung:</b> Das README beschreibt jetzt die ganze Hauszentrale – PV & Strom, Mining, Heizung & Wärmepumpe, Zuhause, Lernen und Displays – mit neuen Bildern.", "<b>New README.</b>"],
+    ["<b>Übersicht:</b> Der leere orange Balken oben ist weg.", "<b>Removed empty orange bar on the overview.</b>"],
+  ]],
+  ["5.4.1", [
+    ["<b>🔧 „Heizung optimieren“ und „Zuhause“ luden nicht:</b> Fehler „expected str at 'id'“ – ein Feldname kollidierte mit der Nachrichten-Nummer von Home Assistant. Behoben; damit funktionieren auch Szenen, Geräte-Start, Zeitplan übernehmen und Raumfühler speichern.", "<b>Fixed “expected str at 'id'” on the optimiser and home pages.</b>"],
+    ["<b>🔋 Vorzeichen je Speicher:</b> Unter Einstellungen › Hausspeicher lässt sich für jeden Speicher einzeln einstellen, ob sein Sensor Laden negativ anzeigt (positiv = Abgabe ins Haus).", "<b>Charge sign per battery.</b>"],
+  ]],
   ["5.4.0", [
     ["<b>📟 Display-Baukasten:</b> Neue Seite „🎛️ Ansichten“. 12 gängige ESP-Displays zur Auswahl (OLED SSD1306/SH1106/SSD1309, TFT ST7789/ILI9341/ILI9488, Cheap Yellow Display mit Touch, TTGO T-Display, E-Paper 2,9\"/4,2\"), beliebig viele Displays und Seiten, 13 Bausteine (große Werte, Puffer-Grafik, Energiefluss, Verlauf, Räume, Uhr …), Vorlagen, Vorschau mit echten Werten und fertiger ESPHome-Code zum Kopieren oder Herunterladen.", "<b>ESP display builder.</b>"],
     ["<b>🧭 Menü sortieren:</b> Reihenfolge der Seiten oben in der Leiste selbst festlegen und einzelne Seiten ausblenden.", "<b>Reorder and hide menu tabs.</b>"],
@@ -418,6 +435,8 @@ const SETTINGS_DEFAULT = {
   speicher_hyst: 5,
   speicher_umleiten: 1,
   speicher_vorzeichen: 0,
+  speicher2_vorzeichen: 0,
+  speicher3_vorzeichen: 0,
   netz_max_w: 0,
   kamin_stoppt_miner: 0,
   kamin_an_temp: 45,
@@ -816,7 +835,9 @@ const SETTINGS_FIELDS = [
   ["Hausspeicher", "speicher_min_soc", "Miner erst ab Ladestand", "%", 1],
   ["Hausspeicher", "speicher_hyst", "Wieder aus, wenn so weit darunter", "%", 1],
   ["Hausspeicher", "speicher_umleiten", "Ladeleistung über dem Mindest-Ladestand darf an den Miner", "", 1, "bool"],
-  ["Hausspeicher", "speicher_vorzeichen", "Speicher-Sensor meldet Laden negativ", "", 1, "bool"],
+  ["Hausspeicher", "speicher_vorzeichen", "Speicher 1: Sensor zeigt Laden negativ (positiv = Abgabe ins Haus)", "", 1, "bool"],
+  ["Hausspeicher", "speicher2_vorzeichen", "Speicher 2: Sensor zeigt Laden negativ (positiv = Abgabe ins Haus)", "", 1, "bool"],
+  ["Hausspeicher", "speicher3_vorzeichen", "Speicher 3: Sensor zeigt Laden negativ (positiv = Abgabe ins Haus)", "", 1, "bool"],
   ["Netzbezug", "netz_max_w", "Höchster Netzbezug des Hauses (0 = aus)", "W", 100],
   ["Kamin", "kamin_stoppt_miner", "Miner pausiert, solange der Kamin läuft (Automatik)", "", 1, "bool"],
   ["Kamin", "kamin_an_temp", "Kamin gilt als an ab Kesseltemperatur", "°C", 1],
@@ -1936,7 +1957,11 @@ class S21HeizungPanel extends HTMLElement {
         this._sgInit();
         this._sgLaden();
       }
-      if (v === "auswertung") this._renderKb();
+      if (v === "auswertung") {
+        this._renderKb();
+        this._arZeigen();
+      }
+      if (v === "haus") this._kalZeigen();
       if (v === "settings") this._espSetup();
       if (v === "solar") {
         this._solarSetup();
@@ -2244,6 +2269,7 @@ class S21HeizungPanel extends HTMLElement {
     if (this._view === "solar") {
       this._renderSolar();
       this._renderEnergie();
+      this._akkuZeigen();
     }
     if (this._view === "mining") this._renderMiningLive();
     if (this._view === "mining") this._renderKm();
@@ -7248,6 +7274,7 @@ ${ABZ_HTML}
   <!-- ===================== AUSWERTUNG ===================== -->
   <div class="view" data-view="auswertung">
 ${KB_HTML}
+${ARCHIV_HTML}
     <section class="card nur-ueb">
       <div class="card-head"><h3>Überschuss-Mining · Bilanz</h3></div>
       <div data-k="ua-body"><p class="dim">Wird berechnet …</p></div>
@@ -7576,6 +7603,7 @@ ${ZIEL_CSS}
 ${ZENTRALE_CSS}
 ${HO_CSS}
 ${DSP_CSS}
+${MEHR_CSS}
 ${FLUSS_CSS}
 .ef-card { margin-bottom: 16px; } .ef-card [data-k="ef-svg"] { max-width: 820px; margin: 0 auto; }
 .nav button[hidden] { display: none !important; }
@@ -7586,6 +7614,7 @@ ${FLUSS_CSS}
 .bz-kat { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; align-items: start; }
 .bz-kat[hidden] { display: none; }
 section[data-stab][hidden] { display: none !important; }
+[hidden] { display: none !important; }
 .bz-win { display: block; border: 1px solid var(--divider-color, rgba(127,127,127,.25)); border-radius: 14px; padding: 12px 14px; background: var(--secondary-background-color, rgba(127,127,127,.05)); }
 .bz-win .bz-sec { margin: 0 0 10px; }
 .bz-win-body { display: grid; gap: 10px; }
@@ -8319,4 +8348,5 @@ installZiele(S21HeizungPanel, { fmt, escapeHtml });
 installZentrale(S21HeizungPanel, { fmt, escapeHtml });
 installHeizopt(S21HeizungPanel, { fmt, escapeHtml });
 installDisplay(S21HeizungPanel, { fmt, escapeHtml });
+installMehr(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

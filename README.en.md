@@ -1,42 +1,46 @@
-# ⚡ Hauszentrale – heating, power and home in Home Assistant
+# 🏠 Hauszentrale for Home Assistant
 
-A Home Assistant integration that turns **water-cooled Antminers** (e.g. S21 Hydro, S19 Hydro – Braiins OS, VNish or Bitmain firmware) into a **heating system** – one miner or up to four in the same cooling loop. It works with a buffer tank, PV surplus, wood stove, oil boiler and hot water, and comes with its own full-screen page in the sidebar. Everything is configured **on the page**, no YAML.
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+![License](https://img.shields.io/badge/License-MIT-green.svg)
 
-> The page and the dashboard card are available in **German and English**. The language follows your Home Assistant language and can be changed under Settings → Help & diagnostics.
+**One page for your whole home:** PV and power, heating and heat pump, rooms, lights and devices, presence, cameras – and, if you like, heating with the waste heat of bitcoin miners. Hauszentrale ("home hub") is a Home Assistant integration with its own full-screen page in the sidebar. It **controls things itself**, **learns your house** and shows where you can save money. Everything is set up **on the page** – no YAML, no cloud, no subscription.
 
-## Two use cases
-- **Heating:** the miner heats a buffer tank (PV, heat priority, stove, oil, hot water).
-- **Surplus mining (new in 2.1):** air-cooled or hydro miners only use PV power that would otherwise be exported – battery first, staged miners, smoothing against clouds, and it only mines when bitcoin per kWh pays more than your feed-in tariff. Switch any time (Settings → Use case, the wizard, or `select.s21_heizung_anwendung`).
+![Overview with energy flow](docs/uebersicht.png)
+
+> Screenshots show the built-in demo mode. The page is available in German, English, French, Dutch and Spanish (follows your Home Assistant language). 🇩🇪 [Deutsche Anleitung](README.md) · 📝 [Changelog (German)](CHANGELOG.md)
+
+## Who is it for?
+
+| You have … | Hauszentrale … |
+|---|---|
+| ☀️ **a PV system** (with or without battery) | spreads the surplus over battery, EV, heat pump, heating rod, appliances and miners, plans with PV forecast and spot prices, shows self-consumption and autarky |
+| ⛏️ **bitcoin miners** (Antminer Hydro, air-cooled, Bitaxe/NerdQAxe …) | turns them into a heater or a surplus load – pump sequence, emergency stop, schedule, revenue and profit after power cost |
+| 🔥 **a heating system or heat pump** | runs rooms with schedules, lowers the flow temperature, finds hydraulic balancing issues, detects short cycling and tells you what really saves |
+| 🏠 **a smart home** | brings rooms, lights, blinds, scenes, presence, cameras, doorbell and emergency sensors together on one page |
+
+No miner? No problem – switch off what you don't need under **Features** (or in the setup wizard); those pages disappear.
 
 ## Highlights
-- **Automatic or manual control** with a safe start/stop sequence (pumps first, run-on afterwards), emergency stop on hot water or failed pumps, push notifications with action buttons.
-- **Modes:** PV surplus only · PV + heat priority · heat only; buffer/cooler operating mode with automatic pump switching.
-- **Schedule (today & tomorrow):** hour-by-hour forecast of miner power, PV, grid share, buffer temperature, “buffer full” and “stove/oil needed”. Strategies: control · PV · **spot price** (cheapest hours, buffer never below target) · heat demand (day/night target) · manual time windows.
-- **Dynamic tariffs:** Tibber, Nord Pool, EPEX Spot, aWATTar and others.
-- **Is it worth it?** Live break-even price: bitcoin revenue per kWh + value of the heat (replaces oil/wood) vs. your power price – optionally used for control.
-- **Learns your house:** buffer cooling per outdoor temperature and daily heat demand (kWh/day, heating limit).
-- **Direct miner connection** (pyasic or Braiins OS+ API) – no hass-miner needed; autotuning status, errors in plain language, locate LED, **solo lottery** with one click.
-- **Miner lab:** Eco/Normal/Turbo/Auto profiles, watchdog with auto restart, efficiency test (sweet spot), hashboard heat map, achievements and records, shareable stats image.
-- **Analysis:** profit per hour, payback, heating seasons, monthly PDF report.
-- **Setup wizard, demo mode, diagnostics download, dashboard card, energy dashboard counters.**
-
-## Online demo
-Try the page with sample data, no installation: `https://chrissi9290.github.io/Antminer-Heizung/demo/?lang=en` (after enabling GitHub Pages for the `/docs` folder).
+- **PV & power:** live and historic energy flow, energy manager with priorities, 48-hour plan, dynamic tariffs (Tibber, Nord Pool, EPEX, aWATTar …), up to 3 home batteries (charge sign per battery), appliances at the cheapest time, energy cost forecast against your monthly instalments.
+- **Mining:** water-cooled Antminers as heating (up to four in one loop), air-cooled and small miners (AxeOS) for surplus mining, profiles and auto-tune, schedule strategies, profit per hour, direct miner connection (pyasic / Braiins API), safety stop.
+- **Heating & heat pump:** rooms and thermostats with schedules, separate room sensors, lowest possible flow temperature, hydraulic balancing per room, heat-pump cycling/COP/SCOP analysis, house as heat storage, presence-based heating, open-window detection without contacts, night setback test, building profile.
+- **Learns & saves:** thermal model per room (cool-down, heating power, solar gain), weather feed-forward, schedule suggestions from motion sensors, hot water by habit, learned house load, "Why?" explains every decision.
+- **Home & security:** rooms, scenes, presence, camera surveillance with snapshots and push, doorbell, motion lights, emergency sensors, weather warnings and waste calendar.
+- **Views & displays:** ESP display builder (12 common displays, many pages, 13 building blocks, live preview, ready-made ESPHome code), reorder/hide menu tabs, wall view, dashboard cards.
 
 ## Installation
-1. HACS → Integrations → ⋮ → Custom repositories → `https://github.com/chrissi9290/Antminer-Heizung` (category Integration).
-2. Install “Hauszentrale”, restart Home Assistant.
-3. Settings → Devices & services → Add integration → “Hauszentrale”.
-4. Open “Hauszentrale” in the sidebar – the setup wizard starts automatically.
+1. HACS → ⋮ → Custom repositories → `https://github.com/chrissi9290/Antminer-Heizung` (type Integration).
+2. Install **Hauszentrale**, restart Home Assistant.
+3. Settings → Devices & services → Add integration → **Hauszentrale**.
+4. Open **Hauszentrale** in the sidebar – the setup wizard starts automatically (with a demo mode).
 
-## Dashboard card
-```yaml
-type: custom:antminer-heizung-card
-fahrplan: true
-```
+Requirements: Home Assistant 2024.12 or newer and HACS. Everything else is optional – Hauszentrale uses what is already in Home Assistant.
 
-## Free & open source
-All features are free – no license key, no account, no data sent to third parties (except bitcoin price data from mempool.space).
+## Free & private
+All features are free and open source – no license key, no account, no cloud. Data only leaves your home for public lookups you use (bitcoin price from mempool.space, weather from Open-Meteo, DWD warnings via Bright Sky, NiceHash price).
 
 ## Disclaimer
-You operate the system at your own risk. The integration supports but does not replace hardware safety devices (pressure relief, overheat protection).
+Use at your own risk. The integration supports but does not replace hardware safety devices (pressure relief, overheat protection). Work on heating and electrics only by professionals.
+
+## License
+[MIT](LICENSE)

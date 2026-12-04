@@ -1,4 +1,5 @@
 /* Hauszentrale – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
+import { AKKU_HTML } from "./s21-heizung-mehr.js?v=5.5.0";
 
 export const EM_HTML = `
     <section class="card" data-k="em-card">
@@ -22,6 +23,7 @@ export const EXTRA_HTML = `
         <div class="card-head"><h3>PV-Überwachung</h3><span class="badge" data-k="pc-badge">–</span></div>
         <div data-k="pc-body"></div>
       </section>
+${AKKU_HTML}
       <section class="card">
         <h3>Lohnt ein dynamischer Stromtarif?</h3>
         <p class="dim small">Rechnet deinen echten Netzbezug der letzten 12 Monate Stunde für Stunde mit den Börsenpreisen nach – einmal wie er war und einmal, wenn der Miner seinen Netzstrom in die billigsten Stunden legt.</p>
@@ -30,6 +32,8 @@ export const EXTRA_HTML = `
           <label>Grundgebühr heute<span><input type="number" step="0.5" data-trs="tarif_grund_fest"> €/Monat</span></label>
           <label>Aufschlag dynamisch (brutto)<span><input type="number" step="0.1" data-trs="tarif_aufschlag_ct"> ct/kWh</span></label>
           <label>Grundgebühr dynamisch<span><input type="number" step="0.5" data-trs="tarif_grund_dyn"> €/Monat</span></label>
+          <label>Wärmepumpen-Tarif (nur mit Wärmepumpe)<span><input type="number" step="0.1" data-trs="tarif_wp_ct"> ct/kWh</span></label>
+          <label>… Grundpreis + Zähler<span><input type="number" step="0.5" data-trs="tarif_wp_grund"> €/Monat</span></label>
           <label>Preiszone<span><select data-trs="tarif_zone"><option value="DE-LU">Deutschland/Luxemburg</option><option value="AT">Österreich</option><option value="NL">Niederlande</option><option value="BE">Belgien</option><option value="FR">Frankreich</option><option value="CH">Schweiz</option></select></span></label>
         </div>
         <p class="dim small">Aufschlag = alles außer dem Börsenpreis: Netzentgelt, Steuern, Abgaben und Marge des Anbieters, inkl. MwSt. (in Deutschland meist 17–22 ct). Der Börsenpreis wird mit 19 % MwSt. hinzugerechnet.</p>
@@ -396,7 +400,19 @@ export function installEnergie(cls, h) {
     const heute = Number.isFinite(h0.ist) ? `<p>Heute bisher <b>${fmt(h0.ist, 1)} kWh</b>${h0.prog ? ` von ${fmt(h0.prog, 1)} kWh Prognose` : ""}${Number.isFinite(h0.ist2) ? ` · WR 1 ${fmt(h0.ist1, 1)} kWh, WR 2 ${fmt(h0.ist2, 1)} kWh` : ""}.</p>` : "";
     const zwei = pc.anteil2_ueblich != null ? `<p class="dim small">Wechselrichter 2 liefert üblicherweise ${pc.anteil2_ueblich} % der Gesamtleistung.</p>` : "";
     const text = pc.status === "warn" ? `<p class="bad-line">⚠ ${escapeHtml(pc.text)}. Möglich: Verschmutzung, Schnee, Verschattung, Defekt an Modul oder Wechselrichter.</p>` : letzte.length < 7 ? `<p class="dim">Lernt noch – nach 7 Tagen mit Prognose wird verglichen (bisher ${letzte.length}).</p>` : `<p>✓ Die Anlage liefert wie üblich.</p>`;
-    const html = `${text}${heute}${bars}${zwei}<p class="dim small">Geprüft wird: Tagesertrag gegen die Prognose (3 Tage am Stück unter ${grenze} % des Üblichen), Ausfall eines Wechselrichters am Tag (30 min nichts trotz Sonne)${(this._cfg || {}).pv2_erzeugung ? " und das Verhältnis der beiden Wechselrichter" : ""}. ${Number(s.pv_check ?? 1) ? "Meldung per Push." : "Push ist aus."}</p>`;
+    const prof = pc.profil || [];
+    const pmax = Math.max(110, ...prof.map((x) => x.pct));
+    const schwachH = new Set(pc.profil_schwach || []);
+    const profil = prof.length >= 5
+      ? `<h4 style="margin:12px 0 2px">Tagesverlauf – Verschattung?</h4><div class="pc-bars">${prof.map((x) => `<div class="d ${schwachH.has(x.h) ? "schwach" : ""}" title="${x.h}–${x.h + 1} Uhr: ${x.pct} % der Prognose"><i style="height:${(x.pct / pmax) * 100}%"></i>${x.h}</div>`).join("")}</div>
+        <div class="dim small">je Uhrzeit erzeugt im Verhältnis zur Prognose (letzte Wochen)</div>${pc.profil_text ? `<p class="bad-line">🌳 ${escapeHtml(pc.profil_text)}</p>` : `<p class="dim small">✓ Kein Zeitraum fällt deutlich ab.</p>`}`
+      : "";
+    const mon = pc.monate || [];
+    const monate = mon.length
+      ? `<h4 style="margin:12px 0 2px">Monate – Verschmutzung, Alterung?</h4><div class="sl-tblw"><table class="sl-tbl"><tr><th></th><th>erzeugt</th><th>Prognose</th><th>Verhältnis</th></tr>${mon.map((m) => `<tr><td>${new Date(`${m.monat}-15T12:00:00`).toLocaleDateString(loc(), { month: "short", year: "2-digit" })}</td><td>${fmt(m.ist, 0)} kWh</td><td>${fmt(m.prog, 0)} kWh</td><td>${m.pct} %</td></tr>`).join("")}</table></div>
+        ${pc.trend_text ? `<p class="${(pc.trend_pct || 0) <= -8 ? "bad-line" : "dim small"}">${(pc.trend_pct || 0) <= -8 ? "🧽 " : ""}${escapeHtml(pc.trend_text)}</p>` : `<p class="dim small">Vergleich mit dem Vorjahr ab dem zweiten Jahr.</p>`}`
+      : "";
+    const html = `${text}${heute}${bars}${zwei}${profil}${monate}<p class="dim small">Geprüft wird: Tagesertrag gegen die Prognose (3 Tage am Stück unter ${grenze} % des Üblichen), Ausfall eines Wechselrichters am Tag (30 min nichts trotz Sonne), schwache Uhrzeiten (Verschattung), der Vergleich mit dem Vorjahr (Verschmutzung, Alterung)${(this._cfg || {}).pv2_erzeugung ? " und das Verhältnis der beiden Wechselrichter" : ""}. ${Number(s.pv_check ?? 1) ? "Meldung per Push." : "Push ist aus."}</p>`;
     if (box.innerHTML !== html) box.innerHTML = html;
   };
 
@@ -417,7 +433,7 @@ export function installEnergie(cls, h) {
     const f = this.shadowRoot.querySelector(".tr-form");
     const v = {};
     f.querySelectorAll("[data-trs]").forEach((i) => (v[i.dataset.trs] = i.tagName === "SELECT" ? i.value : parseFloat(String(i.value).replace(",", "."))));
-    await this._putSettings({ strompreis: (v.strompreis_ct || 0) / 100, tarif_grund_fest: v.tarif_grund_fest || 0, tarif_aufschlag_ct: v.tarif_aufschlag_ct || 0, tarif_grund_dyn: v.tarif_grund_dyn || 0, tarif_zone: v.tarif_zone || "DE-LU" });
+    await this._putSettings({ strompreis: (v.strompreis_ct || 0) / 100, tarif_grund_fest: v.tarif_grund_fest || 0, tarif_aufschlag_ct: v.tarif_aufschlag_ct || 0, tarif_grund_dyn: v.tarif_grund_dyn || 0, tarif_zone: v.tarif_zone || "DE-LU", tarif_wp_ct: v.tarif_wp_ct || 0, tarif_wp_grund: v.tarif_wp_grund || 0 });
     const box = this.$("tr-body");
     msg("Lade Netzbezug …");
     const start = new Date();
@@ -526,7 +542,60 @@ export function installEnergie(cls, h) {
       </div>
       <p>${diff >= 50 ? `👍 <b>Ein dynamischer Tarif hätte sich gelohnt</b> – etwa ${fmt(diff, 0)} € im Jahr${tDyn > tFest ? ", aber nur, wenn der Miner seinen Netzstrom in die billigen Stunden legt" : ""}.` : diff > -20 ? `🤷 <b>Kaum Unterschied</b> – ein dynamischer Tarif lohnt sich bei deinem Verbrauch nur wenig.` : `👎 <b>Der Festpreis war günstiger</b> – um etwa ${fmt(-diff, 0)} € im Jahr.`}</p>
       <p class="dim small"><span>Bezahlter Börsenpreis im Schnitt ${fmt(avgBez, 1)} ct/kWh brutto (Markt: ${fmt(avgMarkt, 1)} ct).</span> ${stunden < 8000 ? `<span>Hochgerechnet aus ${fmt(stunden / 24, 0)} Tagen.</span> ` : ""}${ohne > 1 ? `<span>${fmt(ohne)} Stunden ohne Börsenpreis wurden ausgelassen.</span> ` : ""}<span>Der Miner-Anteil kommt aus dem Netzstrom des Miners je Monat.</span> <span>Netzladen des Speichers ist nicht eingerechnet.</span> <span>Börsenpreise:</span> <span data-notr>${escapeHtml(sp.quelle || "")}</span></p>
-      <div class="sl-tblw"><table class="sl-tbl"><tr><th></th><th>Netzbezug</th><th>Festpreis</th><th>Dynamisch</th><th>Ersparnis</th></tr>${rows}</table></div>`;
+      <div class="sl-tblw"><table class="sl-tbl"><tr><th></th><th>Netzbezug</th><th>Festpreis</th><th>Dynamisch</th><th>Ersparnis</th></tr>${rows}</table></div>
+      <div data-k="tr-wp"></div>`;
+    this._tarifWp(e, start, ende, v, monate, jahr);
+  };
+
+  /* Wärmepumpen-Tarif: eigener Zähler – günstiger Preis, aber die Wärmepumpe kann keinen eigenen Sonnenstrom mehr nutzen */
+  P._tarifWp = async function (e, start, ende, v, monate, jahr) {
+    const box = this.$("tr-wp");
+    const eid = (this._cfg || {}).wp_leistung;
+    if (!box || !eid) return;
+    const s = this._settings || {};
+    const wpPreis = (v.tarif_wp_ct || 0) / 100;
+    if (!(wpPreis > 0)) return;
+    box.innerHTML = `<p class="dim small">Rechne Wärmepumpen-Tarif …</p>`;
+    let st;
+    try {
+      st = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: ende.toISOString(), statistic_ids: [eid], period: "hour", types: ["mean"] });
+    } catch (err) {
+      box.innerHTML = `<p class="dim small">Wärmepumpen-Verlauf nicht lesbar: ${escapeHtml(err.message || String(err))}</p>`;
+      return;
+    }
+    const kw = String((((this._hass.states[eid] || {}).attributes || {}).unit_of_measurement) || "").toLowerCase() === "kw";
+    const fest = (v.strompreis_ct || 0) / 100;
+    const verg = Number(s.einspeiseverguetung) || 0;
+    let wp = 0;
+    let wpNetz = 0;
+    let wpPv = 0;
+    let stunden = 0;
+    (st[eid] || []).forEach((p) => {
+      const t = typeof p.start === "number" ? p.start : Date.parse(p.start);
+      const k = Number.isFinite(p.mean) ? Math.max(0, p.mean) / (kw ? 1 : 1000) : NaN;
+      if (!Number.isFinite(k)) return;
+      const b = ((e.daten || {})[t] || {}).bezug;
+      const netz = Number.isFinite(b) ? Math.min(k, Math.max(0, b)) : k;
+      wp += k;
+      wpNetz += netz;
+      wpPv += k - netz;
+      stunden++;
+    });
+    if (stunden < 24 * 14 || wp < 50) {
+      box.innerHTML = `<p class="dim small">Für den Wärmepumpen-Tarif zu wenig Verlauf der Wärmepumpen-Leistung (${fmt(stunden / 24, 0)} Tage).</p>`;
+      return;
+    }
+    const f = 8760 / stunden;
+    const heute = wpNetz * fest * f;
+    const mitTarif = (wp * wpPreis - wpPv * verg) * f + (v.tarif_wp_grund || 0) * 12;
+    const d = heute - mitTarif;
+    box.innerHTML = `<h4 style="margin:14px 0 4px">Und ein eigener Wärmepumpen-Tarif?</h4>
+      <div class="gw-stats">
+        <div class="gw-stat"><span>Wärmepumpe heute</span><b>${fmt(heute, 0)} €</b><small>${fmt(wp * f, 0)} kWh, davon ${fmt((wpPv / wp) * 100, 0)} % aus eigener PV</small></div>
+        <div class="gw-stat"><span>Mit WP-Tarif</span><b>${fmt(mitTarif, 0)} €</b><small>alles über den eigenen Zähler · PV-Anteil wird eingespeist</small></div>
+        <div class="gw-stat"><span>${d >= 0 ? "WP-Tarif günstiger um" : "Ohne WP-Tarif günstiger um"}</span><b class="${d >= 0 ? "pos" : "verlust"}">${fmt(Math.abs(d), 0)} €</b><small>je Jahr</small></div>
+      </div>
+      <p class="dim small">Mit eigenem Zähler kann die Wärmepumpe keinen Sonnenstrom mehr nutzen – der wird dann für ${fmt(verg * 100, 1)} ct eingespeist. Netzbetreiber-Rabatte nach §14a (Modul 1/2) sind nicht eingerechnet.</p>`;
   };
 
   P._renderEnergie = function () {

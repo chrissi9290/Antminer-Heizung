@@ -1,6 +1,6 @@
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=5.4.0";
+import { wmo } from "./s21-heizung-haus.js?v=5.5.0";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -98,6 +98,7 @@ export const HH_CSS = `
 .abz-st { display: flex; flex-wrap: wrap; gap: 6px; } .abz-st span { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: rgba(127,127,127,.12); }
 .abz-st span.neg { background: rgba(67,160,71,.18); color: #2e7d32; font-weight: 600; } .abz-st span.warn { background: rgba(229,57,53,.15); color: #c62828; }
 .abz-w { margin-top: 10px; } .abz-w .bar { height: 10px; border-radius: 5px; background: rgba(127,127,127,.18); overflow: hidden; } .abz-w .bar i { display: block; height: 100%; background: linear-gradient(90deg, #43a047, #9ccc65); }
+.hh-update[hidden] { display: none; }
 .hh-update { margin: 0 0 14px; padding: 12px 16px; border-radius: 14px; background: linear-gradient(90deg, rgba(240,138,36,.16), rgba(240,138,36,.06)); border: 1px solid rgba(240,138,36,.45); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .hh-update b { font-size: 15px; } .hh-update details { flex-basis: 100%; font-size: 13px; } .hh-update pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; max-height: 260px; overflow: auto; }
 .hh-update a, .hh-update button { padding: 6px 14px; border-radius: 999px; background: #f08a24; color: #fff; text-decoration: none; font-weight: 600; border: 0; font: inherit; cursor: pointer; }

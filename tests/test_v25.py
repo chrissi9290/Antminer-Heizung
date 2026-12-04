@@ -13,6 +13,7 @@ ctrl=C.Controller(H, lambda: ents, lambda: cfg, None)
 assert abs(ctrl.soc()-60)<1e-9, ctrl.soc()
 assert ctrl.akku_w()==1500, ctrl.akku_w()
 assert ctrl.speicher_kwh()==15
-cfg["speicher_vorzeichen"]=1; assert ctrl.akku_w()==-1500
+cfg["speicher_vorzeichen"]=1; assert ctrl.akku_w()==-500, ctrl.akku_w()
+cfg["speicher2_vorzeichen"]=1; assert ctrl.akku_w()==-1500
 ents.clear(); assert ctrl.soc() is None and ctrl.akku_w() is None
 print("v25 ok")

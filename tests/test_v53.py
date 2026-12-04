@@ -48,3 +48,13 @@ if node:
                 assert len(g) == len(set(g)), (k, "doppelte Glyphen")
     print("display yaml", len(out))
 print("v53 ok")
+
+# Home Assistant nutzt "id" als Nachrichten-Nummer – kein Websocket-Befehl darf ein eigenes Feld "id" haben
+import glob
+src = open(REPO + "/custom_components/s21_heizung/__init__.py", encoding="utf-8").read()
+assert not re.search(r'vol\.(Optional|Required)\("id"', src), "Websocket-Feld 'id' verboten"
+for f in glob.glob(REPO + "/custom_components/s21_heizung/frontend/*.js"):
+    js = open(f, encoding="utf-8").read()
+    assert not re.search(r'callWS\(\{[^}]*[{,]\s*id:', js), f
+    assert not re.search(r'Laden\("[a-z_]+",\s*\{\s*id:', js), f
+print("ws-id ok")

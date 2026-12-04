@@ -1,4 +1,5 @@
 /* Hauszentrale: Zuhause (Räume, Licht & Geräte, Szenen, Anwesenheit) und Überwachung (Kameras, Scharf, Ereignisse) */
+import { KAL_HTML } from "./s21-heizung-mehr.js?v=5.5.0";
 
 export const ZENTRALE_NAV = `<button data-view="haus">🛋️ Zuhause</button><button data-view="sicherheit">📹 Überwachung</button>`;
 
@@ -10,6 +11,7 @@ export const ZENTRALE_HTML = `
     <div class="hz-raeume" data-k="hz-raeume"></div>
     <section class="card" data-k="hz-familie-card" hidden><div class="card-head"><h3>👨‍👩‍👧 Familie – die letzten 7 Tage</h3></div><div data-k="hz-familie"></div></section>
     <section class="card"><div class="card-head"><h3>🏗️ Räume & Personen einrichten</h3><span class="dim small" data-k="hz-ed-quelle"></span></div><div data-k="hz-editor"></div></section>
+    ${KAL_HTML}
     <div class="hz-zwei">
       <section class="card"><div class="card-head"><h3>📜 Was im Haus passiert ist</h3></div><div data-k="hz-ereignisse"></div></section>
       <section class="card"><div class="card-head"><h3>⚙️ Anwesenheit & Automatik</h3></div><div data-k="hz-einst"></div></section>
@@ -79,7 +81,9 @@ export const ZENTRALE_CSS = `
 .hz-form summary { cursor: pointer; font-weight: 600; }
 .hz-pick { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .hz-pick label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
-.hz-pick input[type=search] { margin-bottom: 4px; }
+.hz-pick input[type=search] { margin-bottom: 4px; flex: 1; }
+.hz-pick-kopf { display: flex; gap: 8px; align-items: center; position: sticky; top: 0; background: var(--card-background-color, #fff); z-index: 1; padding-bottom: 2px; }
+.hz-pick-kopf label { white-space: nowrap; }
 .uw-kopf { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
 @media (max-width: 860px) { .uw-kopf { grid-template-columns: 1fr; } }
 .uw-schild { display: flex; align-items: center; gap: 14px; }
@@ -335,12 +339,23 @@ export function installZentrale(cls, h) {
   };
 
   /* ---- Einstellungen Zuhause ---- */
+  /* Auswahl-Liste: mit Filter werden passende Vorschläge gezeigt, „Alle anzeigen“ öffnet jede Entität der Domänen.
+     Gewählte stehen immer oben. */
   const pick = (self, key, doms, gewaehlt, filter) => {
-    const alle = Object.keys(self._hass.states).filter((id) => doms.includes(id.split(".")[0]) && (!filter || filter({ ...self._hass.states[id], attributes: self._hass.states[id].attributes || {}, entity_id: id }))).sort();
     const sel = new Set(gewaehlt || []);
-    return `<div class="hz-pick" data-pick="${key}">${alle.length > 8 ? `<input type="search" placeholder="Suchen …" data-pickfilter>` : ""}${alle.map((id) => `<label data-name="${esc((nameVon(self, id) + " " + id).toLowerCase())}"><input type="checkbox" value="${esc(id)}" ${sel.has(id) ? "checked" : ""}> ${esc(nameVon(self, id))} <span class="dim small">${esc(id)}</span></label>`).join("") || `<span class="dim small">Nichts gefunden.</span>`}</div>`;
+    const passt = (id) => !filter || filter({ ...self._hass.states[id], attributes: self._hass.states[id].attributes || {}, entity_id: id });
+    const alle = Object.keys(self._hass.states).filter((id) => doms.includes(id.split(".")[0]));
+    const sortiert = alle.sort((a, b) => (sel.has(b) - sel.has(a)) || (passt(b) - passt(a)) || nameVon(self, a).localeCompare(nameVon(self, b)));
+    const nPasst = sortiert.filter((id) => sel.has(id) || passt(id)).length;
+    return `<div class="hz-pick" data-pick="${key}">
+      <div class="hz-pick-kopf"><input type="search" placeholder="Suchen … (alle ${alle.length})" data-pickfilter>${filter ? `<label class="dim small"><input type="checkbox" data-pickalle> alle anzeigen</label>` : ""}</div>
+      ${sortiert.map((id) => {
+        const neben = filter && !sel.has(id) && !passt(id);
+        return `<label data-name="${esc((nameVon(self, id) + " " + id).toLowerCase())}" ${neben ? "data-neben hidden" : ""}><input type="checkbox" value="${esc(id)}" ${sel.has(id) ? "checked" : ""}> ${esc(nameVon(self, id))} <span class="dim small">${esc(id)}</span></label>`;
+      }).join("")}
+      ${filter && !nPasst ? `<span class="dim small" data-pickleer>Keine Vorschläge – „alle anzeigen“ oder suchen.</span>` : ""}</div>`;
   };
-  const pickWert = (root, key) => [...root.querySelectorAll(`[data-pick="${key}"] input[type=checkbox]:checked`)].map((i) => i.value);
+  const pickWert = (root, key) => [...root.querySelectorAll(`[data-pick="${key}"] input[type=checkbox][value]:checked`)].map((i) => i.value);
 
   P._hzEinst = function () {
     const z = this._hz;
@@ -779,12 +794,19 @@ export function installZentrale(cls, h) {
       </div>
       <div class="hz-form">
         <details data-d="kams"><summary>📹 Kameras (${(c.kameras || []).length || "alle"})</summary>${pick(this, "kameras", ["camera"], c.kameras)}</details>
-        <details data-d="ausl"><summary>🎯 Auslöser (${(c.ausloeser || []).length || "automatisch"})</summary><p class="dim small">Leer = Bewegungs-/Personen-Melder der Kameras, Bewegungsmelder und Tür-/Fensterkontakte.</p>${pick(this, "ausloeser", ["binary_sensor"], c.ausloeser, (x) => ["motion", "occupancy", "presence", "door", "window", "garage_door", "opening", "vibration"].includes(x.attributes.device_class) || /person|vehicle|motion|bewegung/.test(x.entity_id))}</details>
+        <b>📹 Melder je Kamera</b>
+        <p class="dim small">Wähle für jede Kamera selbst, welche Melder zu ihr gehören (z. B. „Person erkannt“ der Kamera). Löst einer aus, kommt das Bild genau dieser Kamera.</p>
+        ${(w.kameras || []).map((k) => {
+          const zu = Object.entries(c.zuordnung || {}).filter(([, kam]) => kam === k.id).map(([s]) => s);
+          const geraet = new Set(k.melder_geraet || []);
+          return `<details data-d="km-${esc(k.id)}"><summary>${esc(k.name)} (${zu.length || "automatisch"})</summary>${pick(this, "kam:" + k.id, ["binary_sensor", "event"], zu, (x) => geraet.has(x.entity_id) || ["motion", "occupancy", "presence"].includes(x.attributes.device_class) || /person|vehicle|motion|bewegung|animal|pet|visitor|face/.test(x.entity_id))}</details>`;
+        }).join("") || `<p class="dim small">Keine Kameras.</p>`}
+        <details data-d="ausl"><summary>🎯 Weitere Auslöser ohne Kamera (${Math.max(0, (c.ausloeser || []).filter((a) => !(c.zuordnung || {})[a]).length) || ((c.ausloeser || []).length ? 0 : "automatisch")})</summary><p class="dim small">Türen, Fenster, Bewegungsmelder im Haus … Sobald du hier oder bei einer Kamera etwas wählst, gilt nur noch deine Auswahl. Alles leer = automatisch.</p>${pick(this, "ausloeser", ["binary_sensor", "event"], (c.ausloeser || []).filter((a) => !(c.zuordnung || {})[a]), (x) => ["motion", "occupancy", "presence", "door", "window", "garage_door", "opening", "vibration"].includes(x.attributes.device_class) || /person|vehicle|motion|bewegung/.test(x.entity_id))}</details>
         <details data-d="aussen"><summary>🌳 Außen-Melder (${(c.aussen || []).length || "automatisch"})</summary><p class="dim small">Leer = Melder an Kameras und mit „Garten“, „Hof“, „Einfahrt“, „Außen“ … im Namen.</p>${pick(this, "aussen", ["binary_sensor"], c.aussen, (x) => (w.ausloeser || []).some((a) => a.id === x.entity_id) || (c.aussen || []).includes(x.entity_id))}</details>
         <details data-d="ign"><summary>🙈 Ignorieren (${(c.ignorieren || []).length})</summary>${pick(this, "ignorieren", ["binary_sensor"], c.ignorieren, (x) => (w.ausloeser || []).some((a) => a.id === x.entity_id) || (c.ignorieren || []).includes(x.entity_id))}</details>
         <details data-d="sir"><summary>🚨 Sirene (${(c.sirene || []).length})</summary>${pick(this, "sirene", ["siren", "switch", "light"], c.sirene)}</details>
         <b>🔔 Türklingel</b>
-        <details data-d="kl"><summary>Klingel-Taster (${(c.klingel || []).length})</summary><p class="dim small">Klingel-Melder, Taster oder Ereignis der Türklingel (z. B. Reolink/Ring/Shelly).</p>${pick(this, "klingel", ["binary_sensor", "event", "sensor", "input_boolean", "switch"], c.klingel, (x) => /klingel|doorbell|ding|ring|button|visitor/.test(x.entity_id) || x.entity_id.startsWith("event.") || (c.klingel || []).includes(x.entity_id))}</details>
+        <details data-d="kl"><summary>Klingel-Taster (${(c.klingel || []).length})</summary><p class="dim small">Klingel-Melder, Taster oder Ereignis der Türklingel (z. B. Reolink/Ring/Shelly).</p>${pick(this, "klingel", ["binary_sensor", "event", "sensor", "input_boolean", "input_button", "button", "switch"], c.klingel, (x) => /klingel|doorbell|ding|ring|button|visitor/.test(x.entity_id) || x.entity_id.startsWith("event.") || (c.klingel || []).includes(x.entity_id))}</details>
         <div class="zeile"><span>Kamera an der Tür</span><select data-uws="klingel_kamera"><option value="">automatisch</option>${(w.kameras || []).map((k) => `<option value="${esc(k.id)}" ${c.klingel_kamera === k.id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></div>
         ${chk("klingel_push", c.klingel_push, "🔔 Push mit Bild, wenn es klingelt")}
         <div class="zeile"><span>Ruhezeit (Push leise)</span><span><input type="time" data-uwt="ruhe_von" value="${esc(c.ruhe_von || "")}"> – <input type="time" data-uwt="ruhe_bis" value="${esc(c.ruhe_bis || "")}"></span></div>
@@ -807,7 +829,16 @@ export function installZentrale(cls, h) {
     const neu = {
       ...alt, aktiv: ch("aktiv"), push: ch("push"), licht_an: ch("licht_an"), protokoll_unscharf: ch("protokoll_unscharf"), bilder_unscharf: ch("bilder_unscharf"),
       sperre_s: n("sperre_s", 120), verzoegerung_s: Number((box.querySelector('[data-uwn="verzoegerung_s"]') || {}).value) || 0, tage: n("tage", 14), sirene_s: n("sirene_s", 60),
-      kameras: pickWert(box, "kameras"), ausloeser: pickWert(box, "ausloeser"), aussen: pickWert(box, "aussen"), ignorieren: pickWert(box, "ignorieren"), sirene: pickWert(box, "sirene"),
+      ...(() => {
+        const zuordnung = {};
+        box.querySelectorAll('[data-pick^="kam:"]').forEach((p) => {
+          const kam = p.dataset.pick.slice(4);
+          p.querySelectorAll("input[type=checkbox][value]:checked").forEach((i) => (zuordnung[i.value] = kam));
+        });
+        const ausloeser = [...new Set([...pickWert(box, "ausloeser"), ...Object.keys(zuordnung)])];
+        return { zuordnung, ausloeser };
+      })(),
+      kameras: pickWert(box, "kameras"), aussen: pickWert(box, "aussen"), ignorieren: pickWert(box, "ignorieren"), sirene: pickWert(box, "sirene"),
       klingel: pickWert(box, "klingel"), klingel_licht: pickWert(box, "klingel_licht"), klingel_push: ch("klingel_push"),
       klingel_kamera: (box.querySelector('[data-uws="klingel_kamera"]') || {}).value || "",
       ruhe_von: (box.querySelector('[data-uwt="ruhe_von"]') || {}).value || "", ruhe_bis: (box.querySelector('[data-uwt="ruhe_bis"]') || {}).value || "",
@@ -826,10 +857,16 @@ export function installZentrale(cls, h) {
     if (!haus || haus._init) return;
     haus._init = true;
     const filterInput = (ev) => {
-      const f = ev.target.closest("[data-pickfilter]");
+      const f = ev.target.closest("[data-pickfilter]") || ev.target.closest("[data-pickalle]");
       if (!f) return;
-      const q = f.value.toLowerCase();
-      f.parentElement.querySelectorAll("label[data-name]").forEach((l) => (l.hidden = q && !l.dataset.name.includes(q)));
+      const box = f.closest(".hz-pick");
+      const q = (box.querySelector("[data-pickfilter]") || {}).value?.toLowerCase() || "";
+      const alleZeigen = !!(box.querySelector("[data-pickalle]") || {}).checked;
+      box.querySelectorAll("label[data-name]").forEach((l) => {
+        const cb = l.querySelector("input");
+        const sichtbar = q ? l.dataset.name.includes(q) : !l.hasAttribute("data-neben") || alleZeigen || (cb && cb.checked);
+        l.hidden = !sichtbar;
+      });
     };
     haus.addEventListener("input", (ev) => {
       filterInput(ev);
@@ -848,7 +885,7 @@ export function installZentrale(cls, h) {
       const weg = t.closest("[data-hzszweg]");
       if (weg) {
         ev.stopPropagation();
-        if (confirm("Szene löschen?")) this._hzLaden("szene_loeschen", { id: weg.dataset.hzszweg });
+        if (confirm("Szene löschen?")) this._hzLaden("szene_loeschen", { ziel: weg.dataset.hzszweg });
         return;
       }
       const m = t.closest("[data-hzmodus]");
@@ -862,7 +899,7 @@ export function installZentrale(cls, h) {
         return this._hzLaden("modus", { modus: m.dataset.hzmodus, ...(stunden ? { stunden } : {}) });
       }
       const s = t.closest("[data-hzszene]");
-      if (s) return this._hzLaden("szene", { id: s.dataset.hzszene });
+      if (s) return this._hzLaden("szene", { ziel: s.dataset.hzszene });
       if (t.closest('[data-k="hz-szneu"]')) {
         const raeume = (this._hz.raeume || []).map((r, i) => `${i + 1} = ${r.name}`).join(", ");
         const name = prompt("Name der Szene (z. B. „Fernsehabend“):");
