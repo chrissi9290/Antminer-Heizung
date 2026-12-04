@@ -9,6 +9,15 @@ Eine Home-Assistant-Integration, die **wassergekühlte Antminer** (z. B. S21 Hyd
 
 > Die Bilder zeigen Beispieldaten. 🇬🇧 [English README](README.en.md)
 
+### Neu in 5.4 – Ansichten: ESP-Displays & Menü
+
+Neue Seite **🎛️ Ansichten**:
+
+- **Display-Baukasten** für ESPHome – 12 gängige Displays (OLED, TFT, Cheap Yellow Display mit Touch, TTGO T-Display, E-Paper), mehrere Displays, beliebig viele Seiten
+- **13 Bausteine** frei kombinierbar: große Werte, Wert-Zeilen, Balken, Puffer-Grafik, Energiefluss, Verlauf, Räume, Uhr, Status, An/Aus, Text, Linie – auch zwei nebeneinander
+- **Vorschau mit echten Werten** und fertiger ESPHome-Code zum Kopieren oder Herunterladen; Seitenwechsel automatisch, per Taste oder Touch
+- **Menü sortieren** – Reihenfolge der Seiten oben in der Leiste festlegen und Seiten ausblenden
+
 ### Neu in 5.3 – lernt mit & spart
 
 > 5.3.2: Jeder Raum kann einen eigenen Temperaturfühler bekommen – auf Wunsch nur zum Messen & Lernen, die Thermostate bleiben unberührt.

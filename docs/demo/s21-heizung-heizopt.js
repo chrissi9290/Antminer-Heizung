@@ -7,24 +7,24 @@ export const HO_HTML = `
   <div class="view" data-view="heizopt">
     <div data-k="ho-hinweise"></div>
     <div class="ho-grid">
-      <section class="card"><div class="card-head"><h3>📉 Vorlauf so niedrig wie möglich</h3></div><div data-k="ho-vorlauf"></div></section>
-      <section class="card"><div class="card-head"><h3>⚖️ Hydraulischer Abgleich</h3></div><div data-k="ho-abgleich"></div></section>
-      <section class="card" data-k="ho-wp-card"><div class="card-head"><h3>♨️ Wärmepumpe: Takten & Effizienz</h3></div><div data-k="ho-wp"></div></section>
-      <section class="card"><div class="card-head"><h3>🏠 Haus als Wärmespeicher</h3></div><div data-k="ho-speicher"></div></section>
-      <section class="card"><div class="card-head"><h3>👥 Heizen nach Anwesenheit</h3></div><div data-k="ho-praesenz"></div></section>
-      <section class="card"><div class="card-head"><h3>🪟 Fenster offen – ohne Kontakt</h3></div><div data-k="ho-fenster"></div></section>
-      <section class="card"><div class="card-head"><h3>🌙 Lohnt die Nachtabsenkung?</h3></div><div data-k="ho-exp"></div></section>
-      <section class="card"><div class="card-head"><h3>📊 Komfort & Kosten je Raum</h3><div class="r-kopf" data-k="ho-monate"></div></div><div data-k="ho-bericht"></div></section>
+      <section class="card"><div class="card-head"><h3>📉 Vorlauf so niedrig wie möglich</h3></div><div data-k="ho-vorlauf"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>⚖️ Hydraulischer Abgleich</h3></div><div data-k="ho-abgleich"><p class="dim small">lädt …</p></div></section>
+      <section class="card" data-k="ho-wp-card"><div class="card-head"><h3>♨️ Wärmepumpe: Takten & Effizienz</h3></div><div data-k="ho-wp"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🏠 Haus als Wärmespeicher</h3></div><div data-k="ho-speicher"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>👥 Heizen nach Anwesenheit</h3></div><div data-k="ho-praesenz"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🪟 Fenster offen – ohne Kontakt</h3></div><div data-k="ho-fenster"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🌙 Lohnt die Nachtabsenkung?</h3></div><div data-k="ho-exp"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>📊 Komfort & Kosten je Raum</h3><div class="r-kopf" data-k="ho-monate"></div></div><div data-k="ho-bericht"><p class="dim small">lädt …</p></div></section>
     </div>
-    <section class="card"><div class="card-head"><h3>🧾 Gebäude-Steckbrief</h3></div><div data-k="ho-steckbrief"></div></section>
+    <section class="card"><div class="card-head"><h3>🧾 Gebäude-Steckbrief</h3></div><div data-k="ho-steckbrief"><p class="dim small">lädt …</p></div></section>
     <h2 class="ho-h2">🧠 Lernt mit & spart</h2>
     <div class="ho-grid">
-      <section class="card"><div class="card-head"><h3>🌡️ Raum-Wärmemodell & Sonne</h3></div><div data-k="sp-modell"></div></section>
-      <section class="card"><div class="card-head"><h3>🌦️ Wetter-Vorsteuerung</h3></div><div data-k="sp-vs"></div></section>
-      <section class="card"><div class="card-head"><h3>🔁 Zeitpläne aus der Nutzung</h3></div><div data-k="sp-plan"></div></section>
-      <section class="card"><div class="card-head"><h3>🚿 Warmwasser nach Gewohnheit</h3></div><div data-k="sp-ww"></div></section>
-      <section class="card"><div class="card-head"><h3>🧺 Geräte zur besten Zeit</h3></div><div data-k="sp-geraete"></div></section>
-      <section class="card"><div class="card-head"><h3>📅 Energiekosten-Prognose</h3></div><div data-k="sp-kosten"></div></section>
+      <section class="card"><div class="card-head"><h3>🌡️ Raum-Wärmemodell & Sonne</h3></div><div data-k="sp-modell"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🌦️ Wetter-Vorsteuerung</h3></div><div data-k="sp-vs"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🔁 Zeitpläne aus der Nutzung</h3></div><div data-k="sp-plan"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🚿 Warmwasser nach Gewohnheit</h3></div><div data-k="sp-ww"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>🧺 Geräte zur besten Zeit</h3></div><div data-k="sp-geraete"><p class="dim small">lädt …</p></div></section>
+      <section class="card"><div class="card-head"><h3>📅 Energiekosten-Prognose</h3></div><div data-k="sp-kosten"><p class="dim small">lädt …</p></div></section>
     </div>
   </div>
 `;
@@ -92,8 +92,18 @@ export function installHeizopt(cls, h) {
         this._ho = r;
         this._hoBericht = null;
       }
+      this._hoFehler = "";
     } catch (e) {
-      this._hoFehler = e.message || String(e);
+      this._hoFehler = (e && (e.code === "not_ready" ? "not_ready" : e.message)) || String(e);
+      const box = this.$("ho-hinweise");
+      if (box)
+        box.innerHTML = this._hoFehler === "not_ready"
+          ? `<div class="ho-hinw">⏳ Die Hauszentrale startet noch – die Seite lädt in ein paar Sekunden von selbst.</div>`
+          : `<div class="ho-hinw" style="background:rgba(229,83,75,.12)">⚠️ Konnte nicht geladen werden: ${esc(this._hoFehler)} – neuer Versuch in 10 s. <button class="ghost small" data-honeu>Jetzt neu laden</button></div>`;
+      clearTimeout(this._hoRetry);
+      this._hoRetry = setTimeout(() => {
+        if (this._view === "heizopt") this._hoLaden(aktion, extra);
+      }, this._hoFehler === "not_ready" ? 4000 : 10000);
     }
     try {
       const r2 = await this._hass.callWS({ type: "s21_heizung/heizopt", aktion: "sparen" });
@@ -416,6 +426,7 @@ export function installHeizopt(cls, h) {
       }
       const flS = t.closest("[data-spfl] > summary");
       if (flS) this._spFlOffen = !flS.parentElement.open;
+      if (t.closest("[data-honeu]")) return this._hoLaden();
       const fz = t.closest("[data-spfsave]");
       if (fz) {
         const box = fz.closest("[data-spfz]");
