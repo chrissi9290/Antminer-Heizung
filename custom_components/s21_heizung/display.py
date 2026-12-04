@@ -114,3 +114,47 @@ def nav_pruefen(val: Any) -> list[str]:
         if re.match(r"^[a-z_]+$", s) and s not in out:
             out.append(s)
     return out
+
+
+def _sauber(v: Any, tiefe: int = 0) -> Any:
+    """Freie Baukasten-Daten begrenzen: Texte kurz, Listen kurz, nur einfache Werte."""
+    if tiefe > 4:
+        return None
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, (int, float)):
+        return max(-1e7, min(1e7, float(v))) if isinstance(v, float) else max(-10**7, min(10**7, v))
+    if isinstance(v, str):
+        return v.replace("\n", " ")[:120]
+    if isinstance(v, list):
+        return [_sauber(x, tiefe + 1) for x in v[:40]]
+    if isinstance(v, dict):
+        return {re.sub(r"[^a-z0-9_]", "", str(k).lower())[:30]: _sauber(x, tiefe + 1) for k, x in list(v.items())[:40]}
+    return None
+
+
+ESP_TEILE = {"ds18b20", "ultraschall", "sml", "impuls", "klima", "taster", "relais", "waechter"}
+
+
+def esp_sensoren_pruefen(val: Any) -> dict[str, Any]:
+    if not isinstance(val, dict):
+        raise vol.Invalid("ESP-Sensoren: Objekt erwartet")
+    liste = []
+    for i, g in enumerate((val.get("liste") or [])[:MAX_DISPLAYS]):
+        if not isinstance(g, dict):
+            continue
+        teile = []
+        for t in (g.get("teile") or [])[:20]:
+            if isinstance(t, dict) and t.get("typ") in ESP_TEILE:
+                teile.append(_sauber(t))
+        for t in teile:
+            for k in ("pin", "trig", "echo", "rx", "sda", "scl", "miner", "pumpe"):
+                if t.get(k):
+                    _pin(t[k])
+        liste.append({
+            "name": _str(g.get("name") or f"ESP {i + 1}", 30),
+            "geraet": re.sub(r"[^a-z0-9-]", "-", _str(g.get("geraet") or f"hauszentrale-sensoren-{i + 1}", 30).lower()).strip("-") or f"hauszentrale-sensoren-{i + 1}",
+            "board": _str(g.get("board") or "esp32dev", 30),
+            "teile": teile,
+        })
+    return {"liste": liste}

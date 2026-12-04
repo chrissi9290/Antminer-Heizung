@@ -1,3 +1,4 @@
+import { MONTEUR_HTML } from "./s21-heizung-berichte.js?v=5.7.1";
 /* Heizungs-Optimierer – auch ohne Miner: Vorlauf, Abgleich, Takt & JAZ, Wärmespeicher, Anwesenheit, Fenster, Experiment, Steckbrief, Raumbericht */
 
 export const HO_NAV = `<button data-view="heizopt">🔧 Heizung optimieren</button>`;
@@ -17,6 +18,7 @@ export const HO_HTML = `
       <section class="card"><div class="card-head"><h3>📊 Komfort & Kosten je Raum</h3><div class="r-kopf" data-k="ho-monate"></div></div><div data-k="ho-bericht"><p class="dim small">lädt …</p></div></section>
     </div>
     <section class="card"><div class="card-head"><h3>🧾 Gebäude-Steckbrief</h3></div><div data-k="ho-steckbrief"><p class="dim small">lädt …</p></div></section>
+${MONTEUR_HTML}
     <h2 class="ho-h2">🧠 Lernt mit & spart</h2>
     <div class="ho-grid">
       <section class="card"><div class="card-head"><h3>🌡️ Raum-Wärmemodell & Sonne</h3></div><div data-k="sp-modell"><p class="dim small">lädt …</p></div></section>
@@ -504,6 +506,7 @@ export function installHeizopt(cls, h) {
   };
 
   P._hoZeigen = function () {
+    if (this._mbEvents) this._mbEvents();
     this._hoInit();
     this._hoLaden();
   };

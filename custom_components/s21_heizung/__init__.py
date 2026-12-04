@@ -219,6 +219,16 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .archiv import archiv_pruefen
 
             out[key] = archiv_pruefen(val)
+        elif key == "esp_sensoren":
+            from .display import esp_sensoren_pruefen
+
+            out[key] = esp_sensoren_pruefen(val)
+        elif key == "notfallmappe":
+            from .display import _sauber
+
+            if not isinstance(val, dict):
+                raise vol.Invalid("Notfall-Mappe: Objekt erwartet")
+            out[key] = _sauber(val)
         elif key == "displays":
             from .display import displays_pruefen
 
@@ -1070,7 +1080,7 @@ async def ws_strategie(hass: HomeAssistant, connection: websocket_api.ActiveConn
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/haushalt",
-        vol.Required("aktion"): vol.In(["daten", "speichern", "bereit", "abbrechen", "ablesung", "ablesung_loeschen", "oel", "oel_messen", "holz", "erledigt", "hygiene_jetzt", "woche", "urlaub", "bericht_vorschau", "bericht_senden", "update_pruefen", "fehlerbericht"]),
+        vol.Required("aktion"): vol.In(["daten", "speichern", "bereit", "abbrechen", "ablesung", "ablesung_loeschen", "oel", "oel_messen", "oel_loeschen", "holz", "erledigt", "hygiene_jetzt", "woche", "urlaub", "bericht_vorschau", "bericht_senden", "update_pruefen", "fehlerbericht"]),
         vol.Optional("an"): bool,
         vol.Optional("notiz", default=""): str,
         vol.Optional("ziel", default=""): str,
@@ -1111,14 +1121,22 @@ async def ws_haushalt(hass: HomeAssistant, connection: websocket_api.ActiveConne
         elif aktion == "ablesung":
             if msg.get("wert") is None:
                 raise vol.Invalid("Zählerstand fehlt")
+            if msg["datum"][:10] > _date.today().isoformat():
+                raise vol.Invalid("Das Datum liegt in der Zukunft")
             h.ablesung(msg["ziel"], msg["datum"][:10] or _date.today().isoformat(), float(msg["wert"]))
         elif aktion == "ablesung_loeschen":
             h.ablesung_loeschen(msg["ziel"], msg["datum"][:10])
         elif aktion == "oel":
-            h.oel_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0))
+            if msg.get("datum") and msg["datum"][:10] > _date.today().isoformat():
+                raise vol.Invalid("Das Datum liegt in der Zukunft")
+            h.oel_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0), _date.fromisoformat(msg["datum"][:10]) if msg.get("datum") else None)
+        elif aktion == "oel_loeschen":
+            h.oel_loeschen(msg["ziel"], msg["datum"][:10])
         elif aktion == "oel_messen":
             if msg.get("wert") is None:
                 raise vol.Invalid("Messwert fehlt")
+            if msg.get("datum") and msg["datum"][:10] > _date.today().isoformat():
+                raise vol.Invalid("Das Datum liegt in der Zukunft")
             h.oel_messen(float(msg["wert"]), _date.fromisoformat(msg["datum"][:10]) if msg.get("datum") else None)
         elif aktion == "holz":
             h.holz_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0))

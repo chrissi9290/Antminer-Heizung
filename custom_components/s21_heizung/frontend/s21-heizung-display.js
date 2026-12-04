@@ -1,3 +1,4 @@
+import { ESPS_HTML, ESPS_CSS, installEspSensor } from "./s21-heizung-espsensor.js?v=5.7.1";
 /* Ansichten: ESP-Display-Baukasten (mehrere Displays, Seiten, Bausteine, Vorschau, ESPHome-Code) und Menü-Reihenfolge */
 
 export const DSP_NAV = `<button data-view="display">🎛️ Ansichten</button>`;
@@ -229,6 +230,10 @@ export function layout(d, ctx) {
 }
 
 /* ------------------------------------------------------------------ ESPHome-Code */
+const cf = (x) => {
+  const t = String(Number(x));
+  return (/[.e]/.test(t) ? t : t + ".0") + "f";
+};
 const cstrPlain = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const GLYPHEN_BASIS = " !%()+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöüß°€²³µ–·&#*_|@[]'„“…";
 /* nur Zeichen, die in der Roboto-Schrift sicher vorhanden sind (keine Emojis) */
@@ -303,7 +308,7 @@ export function yaml(d, ctx, info = {}) {
       if (!o.e) return `it.rectangle(${o.x}, ${o.y}, ${Math.round(o.w)}, ${o.h}, ${C("dim")});`;
       const id = reg("num", o.e);
       const span = o.max - o.min || 1;
-      return `{ float v = id(${id}).state; float f = std::isnan(v) ? 0.0f : std::max(0.0f, std::min(1.0f, (v - (${o.min}f)) / (${span}f))); it.rectangle(${o.x}, ${o.y}, ${Math.round(o.w)}, ${o.h}, ${C("dim")}); it.filled_rectangle(${o.x}, ${o.y}, (int) (${Math.round(o.w)} * f), ${o.h}, ${C("akz")}); }`;
+      return `{ float v = id(${id}).state; float f = std::isnan(v) ? 0.0f : std::max(0.0f, std::min(1.0f, (v - (${cf(o.min)})) / (${cf(span)}))); it.rectangle(${o.x}, ${o.y}, ${Math.round(o.w)}, ${o.h}, ${C("dim")}); it.filled_rectangle(${o.x}, ${o.y}, (int) (${Math.round(o.w)} * f), ${o.h}, ${C("akz")}); }`;
     }
     if (o.t === "tank") {
       const n = Math.max(1, o.es.length);
@@ -436,6 +441,7 @@ export const DSP_HTML = `
       <div class="dsp-tabs" data-k="dsp-tabs"></div>
     </section>
     <div class="dsp-grid" data-k="dsp-body"></div>
+    ${ESPS_HTML}
     <section class="card">
       <div class="card-head"><h3>🧭 Menü der Hauszentrale</h3></div>
       <p class="dim small">Reihenfolge der Seiten oben in der Leiste und welche angezeigt werden. Ausblenden versteckt nur den Menüpunkt – die Funktion läuft weiter.</p>
@@ -444,7 +450,7 @@ export const DSP_HTML = `
     </section>
   </div>`;
 
-export const DSP_CSS = `
+export const DSP_CSS = ESPS_CSS + `
 .dsp-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .dsp-tabs button, .dsp-stabs button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 13px; cursor: pointer; }
 .dsp-tabs button.sel, .dsp-stabs button.sel { background: var(--primary-color, #f08a24); color: #fff; border-color: transparent; }
@@ -473,6 +479,7 @@ export const DSP_CSS = `
 `;
 
 export function installDisplay(cls, h) {
+  installEspSensor(cls, h);
   const { escapeHtml } = h;
   const esc = escapeHtml;
   const P = cls.prototype;
@@ -616,6 +623,7 @@ export function installDisplay(cls, h) {
   };
 
   P._dspZeigen = function () {
+    if (this._esZeigen) this._esZeigen();
     this._dspInitEvents();
     this._dspLaden();
     this._dspRender();

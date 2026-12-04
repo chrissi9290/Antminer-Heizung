@@ -13,8 +13,11 @@ import voluptuous as vol
 MAX_GERAETE = 12
 MAX_ZAEHLER = 12
 MAX_WARTUNG = 40
-ARTEN = ("strom", "wasser", "gas", "oel", "holz", "waerme", "sonstiges")
-EINHEIT = {"strom": "kWh", "wasser": "m³", "gas": "m³", "oel": "l", "holz": "Ster", "waerme": "kWh", "sonstiges": ""}
+ARTEN = ("strom", "wp", "wasser", "gas", "oel", "holz", "waerme", "sonstiges")
+EINHEIT = {"strom": "kWh", "wp": "kWh", "wasser": "m³", "gas": "m³", "oel": "l", "holz": "Ster", "waerme": "kWh", "sonstiges": ""}
+# kWh je Einheit (Gas: Brennwert × Zustandszahl laut Rechnung, typisch 10–11)
+KWH_JE = {"strom": 1.0, "wp": 1.0, "wasser": 0.0, "gas": 10.5, "oel": 10.0, "holz": 1400.0, "waerme": 1.0, "sonstiges": 0.0}
+GRADTAGE_JAHR = 3400.0  # Deutschland, 20/15 – bis eigene Werte da sind
 DATUM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # Vorschläge für den Wartungskalender (Name, Intervall in Tagen)
@@ -98,6 +101,9 @@ def haushalt_pruefen(value: Any) -> dict[str, Any]:
             "grund_jahr": _f(z.get("grund_jahr"), 0, 0, 100000),
             "abschlag": _f(z.get("abschlag"), 0, 0, 100000),
             "start": _datum(z.get("start")),
+            "kwh_je": _f(z.get("kwh_je"), KWH_JE[art], 0, 100000) if z.get("kwh_je") not in (None, "") else KWH_JE[art],
+            "preis_basis": "kwh" if z.get("preis_basis") == "kwh" else "einheit",
+            "waerme_zaehler": str(z.get("waerme_zaehler") or "")[:40],
         })
         if len(out["zaehler"]) >= MAX_ZAEHLER:
             break
@@ -218,6 +224,9 @@ class Haushalt:
         self._heiz_mono: float | None = None
         self._hyg_erreicht: float | None = None
         self._tank_gewarnt = False
+        self.temps: dict[str, float] = {}  # Tagesmittel Außentemperatur JJJJ-MM-TT → °C (für Gradtage)
+        self._temp_heute: list[Any] = ["", 0.0, 0]
+        self._temps_geladen = False
 
     def laden(self, d: dict[str, Any] | None) -> None:
         d = d or {}
@@ -227,9 +236,64 @@ class Haushalt:
         self.holz = dict(d.get("holz") or {})
         self.hyg = dict(d.get("hyg") or {})
         self.heiz = {**self.heiz, **(d.get("heiz") or {})}
+        self.temps = {k: float(v) for k, v in (d.get("temps") or {}).items() if isinstance(v, (int, float))}
 
     def daten(self) -> dict[str, Any]:
-        return {"plan": self.plan, "ablesungen": self.ablesungen, "oel": self.oel, "holz": self.holz, "hyg": self.hyg, "heiz": self.heiz}
+        return {"plan": self.plan, "ablesungen": self.ablesungen, "oel": self.oel, "holz": self.holz, "hyg": self.hyg, "heiz": self.heiz,
+                "temps": dict(sorted(self.temps.items())[-800:])}
+
+    # ============================================================ Außentemperatur je Tag (Gradtage)
+    def _temp_tick(self) -> None:
+        t = self.c.aussen() if hasattr(self.c, "aussen") else None
+        heute = date.today().isoformat()
+        if self._temp_heute[0] != heute:
+            if self._temp_heute[0] and self._temp_heute[2] >= 20:
+                self.temps[self._temp_heute[0]] = round(self._temp_heute[1] / self._temp_heute[2], 2)
+                if len(self.temps) > 820:
+                    self.temps = dict(sorted(self.temps.items())[-800:])
+            self._temp_heute = [heute, 0.0, 0]
+        if isinstance(t, (int, float)):
+            self._temp_heute[1] += float(t)
+            self._temp_heute[2] += 1
+
+    async def temps_nachladen(self) -> int:
+        """Fehlende Tage aus der Langzeit-Statistik von Home Assistant holen (einmalig nach dem Start)."""
+        eid = self.c.ent("aussentemp") if hasattr(self.c, "ent") else None
+        if not eid:
+            return 0
+        try:
+            from homeassistant.components.recorder import get_instance
+            from homeassistant.components.recorder.statistics import statistics_during_period
+            from homeassistant.util import dt as dt_util
+
+            start = dt_util.now() - timedelta(days=800)
+            res = await get_instance(self.c.hass).async_add_executor_job(statistics_during_period, self.c.hass, start, None, {eid}, "day", None, {"mean"})
+        except Exception:  # noqa: BLE001
+            return 0
+        n = 0
+        for p in (res or {}).get(eid, []):
+            st = p.get("start")
+            m = p.get("mean")
+            if st is None or m is None:
+                continue
+            from homeassistant.util import dt as dt_util2
+
+            tag = (dt_util2.as_local(dt_util2.utc_from_timestamp(st)) if isinstance(st, (int, float)) else dt_util2.as_local(st)).date().isoformat()
+            if tag not in self.temps:
+                self.temps[tag] = round(float(m), 2)
+                n += 1
+        if n:
+            self.c.save()
+        return n
+
+    def gradtage_jahr(self) -> float:
+        """Gradtage eines Jahres aus den eigenen Werten (wenn ein Jahr da ist), sonst typischer Wert."""
+        from .verbrauch import gradtag
+
+        letzte = sorted(self.temps.items())[-365:]
+        if len(letzte) >= 330:
+            return sum(gradtag(t) or 0.0 for _d, t in letzte) * 365 / len(letzte)
+        return GRADTAGE_JAHR
 
     def cfg(self) -> dict[str, Any]:
         try:
@@ -378,9 +442,24 @@ class Haushalt:
         for z in self.cfg()["zaehler"]:
             abl = self.ablesungen.get(z["id"], [])
             h = hochrechnen(abl, z["start"], heute)
-            e: dict[str, Any] = {**z, "ablesungen": abl[-24:], "anzahl": len(abl), "hoch": h}
+            e: dict[str, Any] = {**z, "ablesungen": abl[-120:], "anzahl": len(abl), "hoch": h}
+            # Stand kleiner als davor: Tippfehler oder Zählertausch – zeigen, damit man es prüfen kann
+            e["unstimmig"] = [b[0] for a, b in zip(abl, abl[1:]) if float(b[1]) < float(a[1])]
+            preis_einheit = z["preis"] * (z["kwh_je"] if z["preis_basis"] == "kwh" and z["kwh_je"] > 0 else 1.0)
+            e["preis_einheit"] = round(preis_einheit, 4)
+            try:
+                from .verbrauch import auswerten, perioden_aus_ablesungen
+
+                e["auswertung"] = auswerten(perioden_aus_ablesungen(abl), preis=preis_einheit, kwh_je=z["kwh_je"] if z["einheit"].lower() != "kwh" else 0.0,
+                                            temps=self.temps, heute=heute, gradtage_jahr=self.gradtage_jahr() if z["art"] in ("gas", "oel", "wp", "waerme", "holz") else None)
+            except Exception:  # noqa: BLE001
+                e["auswertung"] = None
+            if h and e["auswertung"] and e["auswertung"]["kennzahlen"].get("jahr_hoch"):
+                # Hochrechnung aus der Auswertung (letzte 12 Monate bzw. Grundlast + Gradtage) statt „Ø × 365“
+                h = {**h, "jahr": e["auswertung"]["kennzahlen"]["jahr_hoch"]}
+                e["hoch"] = h
             if h and z["preis"] > 0:
-                kosten = h["jahr"] * z["preis"] + z["grund_jahr"]
+                kosten = h["jahr"] * preis_einheit + z["grund_jahr"]
                 e["kosten_jahr"] = round(kosten, 2)
                 if z["abschlag"] > 0:
                     e["abschlag_jahr"] = round(z["abschlag"] * 12, 2)
@@ -398,59 +477,119 @@ class Haushalt:
                     mon[m] = mon.get(m, 0.0) + je_tag
             e["monate"] = [[m, round(v, 2)] for m, v in sorted(mon.items())[-13:]]
             out.append(e)
+        # Wärmepumpe: Jahresarbeitszahl je Monat, wenn ein Wärmemengenzähler zugeordnet ist
+        nach_id = {e["id"]: e for e in out} | {e["name"].strip().lower(): e for e in out}
+        for e in out:
+            w = nach_id.get((e.get("waerme_zaehler") or "").strip().lower()) or nach_id.get(e.get("waerme_zaehler") or "")
+            if e["art"] == "wp" and w and e.get("auswertung") and w.get("auswertung"):
+                wm = {m["monat"]: m["menge"] for m in w["auswertung"]["monate"]}
+                for m in e["auswertung"]["monate"]:
+                    if m["menge"] > 1 and m["monat"] in wm:
+                        m["jaz"] = round(wm[m["monat"]] / m["menge"], 2)
+                sw = sum(wm.get(m["monat"], 0) for m in e["auswertung"]["monate"][-12:] if m["monat"] in wm)
+                ss = sum(m["menge"] for m in e["auswertung"]["monate"][-12:] if m["monat"] in wm)
+                if ss > 10:
+                    e["auswertung"]["kennzahlen"]["jaz"] = round(sw / ss, 2)
         return out
 
     # ============================================================ Öl & Holz
-    def oel_setzen(self, liter: float, getankt: float = 0.0) -> None:
-        cfg = self.c._settings()
-        tank = _f(cfg.get("oel_tank_l"), 0)
+    def oel_setzen(self, liter: float, getankt: float = 0.0, tag: date | None = None) -> None:
+        """„＋ getankt“ (mit Datum) oder „Stand setzen“ in Litern (zählt wie eine Messung) – auch nachträglich."""
+        tag = tag or date.today()
         if getankt > 0:
-            self.oel["stand_l"] = min(tank or 1e9, _f(self.oel.get("stand_l"), 0) + getankt)
-            self.oel.setdefault("tankungen", []).append([date.today().isoformat(), round(getankt, 0)])
-            self.oel["tankungen"] = self.oel["tankungen"][-20:]
-            self.oel["getankt_seit"] = _f(self.oel.get("getankt_seit"), 0) + getankt
+            self.oel.setdefault("tankungen", []).append([tag.isoformat(), round(getankt, 0)])
+            if len(self.oel.get("messungen") or []) == 0:
+                tank = _f(self.c._settings().get("oel_tank_l"), 0)
+                self.oel["stand_l"] = min(tank or 1e9, _f(self.oel.get("stand_l"), 0) + getankt)
+                self.oel["datum"] = date.today().isoformat()
         else:
-            self.oel["stand_l"] = max(0.0, liter)
-        self.oel["datum"] = date.today().isoformat()
-        self._tank_gewarnt = False
+            self._oel_messung(tag, None, max(0.0, liter))
+            return
+        self._oel_neu()
         self.c.save()
 
     def oel_messen(self, messwert_cm: float, tag: date | None = None) -> dict[str, Any]:
-        """Peilstab/Zollstock gemessen → Liter aus der Tankform. Verbrauch seit der letzten Messung wird verbucht."""
+        """Peilstab/Zollstock gemessen → Liter aus der Tankform – auch für ein vergangenes Datum."""
         from .oeltank import liter, oeltank_pruefen
 
         cfg = oeltank_pruefen(self.c._settings().get("oeltank") or {})
         r = liter(cfg, messwert_cm)
-        tag = tag or date.today()
-        mess = self.oel.setdefault("messungen", [])
-        vorher = mess[-1] if mess else None
-        verbrauch = None
-        if vorher:
-            getankt = _f(self.oel.get("getankt_seit"), 0)
-            verbrauch = max(0.0, float(vorher[2]) + getankt - r["liter"])
-            schaetzung = _f(self.oel.get("schaetzung_seit"), 0)
-            monate = self.oel.setdefault("monate", {})
-            if schaetzung > 0:
-                # Brenner-Schätzung ist schon verbucht – nur die Abweichung in den aktuellen Monat
-                m = tag.strftime("%Y-%m")
-                monate[m] = round(max(0.0, monate.get(m, 0.0) + verbrauch - schaetzung), 2)
-                self.oel["faktor"] = round(verbrauch / schaetzung, 3) if schaetzung >= 20 else self.oel.get("faktor")
-            else:
-                # gleichmäßig auf die Tage seit der letzten Messung verteilen
-                d0 = date.fromisoformat(str(vorher[0])[:10])
-                tage = max(1, (tag - d0).days)
-                for i in range(tage):
-                    m = (d0 + timedelta(days=i + 1)).strftime("%Y-%m")
-                    monate[m] = round(monate.get(m, 0.0) + verbrauch / tage, 3)
-        mess.append([tag.isoformat(), round(messwert_cm, 1), r["liter"], round(verbrauch, 0) if verbrauch is not None else None])
-        self.oel["messungen"] = mess[-60:]
-        self.oel["stand_l"] = r["liter"]
-        self.oel["datum"] = tag.isoformat()
-        self.oel["getankt_seit"] = 0.0
-        self.oel["schaetzung_seit"] = 0.0
+        self._oel_messung(tag or date.today(), round(messwert_cm, 1), r["liter"])
+        return r
+
+    def _oel_messung(self, tag: date, cm: float | None, liter_jetzt: float) -> None:
+        d = tag.isoformat()
+        mess = [m for m in (self.oel.get("messungen") or []) if str(m[0])[:10] != d]
+        mess.append([d, cm, round(float(liter_jetzt), 0), None])
+        self.oel["messungen"] = mess
+        self._oel_neu()
         self._tank_gewarnt = False
         self.c.save()
-        return r
+
+    def oel_loeschen(self, art: str, datum: str) -> None:
+        """Eine Messung oder Tankung wieder entfernen (z. B. falsches Datum)."""
+        key = "tankungen" if art == "tankung" else "messungen"
+        liste = self.oel.get(key) or []
+        for i in range(len(liste) - 1, -1, -1):
+            if str(liste[i][0])[:10] == datum[:10]:
+                liste.pop(i)
+                break
+        self.oel[key] = liste
+        self._oel_neu()
+        self.c.save()
+
+    def _oel_neu(self) -> None:
+        """Alles neu durchrechnen: Verbrauch zwischen den Messungen, Monate, Stand, Brenner-Faktor.
+        Dadurch dürfen Messungen und Tankungen in beliebiger Reihenfolge und nachträglich eingetragen werden.
+        Eine Tankung am selben Tag wie eine Messung zählt vor dieser Messung (erst tanken, dann messen)."""
+        def gut(x: Any) -> bool:
+            return isinstance(x, (list, tuple)) and len(x) >= 2 and _datum(str(x[0])[:10]) != ""
+        mess = sorted(([str(m[0])[:10], m[1] if len(m) > 1 else None, float(m[2] if len(m) > 2 else m[1])] for m in (self.oel.get("messungen") or []) if gut(m) and len(m) >= 3), key=lambda m: m[0])
+        tank = sorted(([str(t[0])[:10], float(t[1])] for t in (self.oel.get("tankungen") or []) if gut(t)), key=lambda t: t[0])
+        sch: dict[str, float] = {k: float(v) for k, v in (self.oel.get("schaetz_tage") or {}).items()}
+        out: list[list[Any]] = []
+        mon_mess: dict[str, float] = {}
+        faktor = self.oel.get("faktor")
+        for m in mess:
+            v = None
+            if out:
+                a = out[-1]
+                getankt = sum(l for d, l in tank if a[0] < d <= m[0])
+                v = max(0.0, float(a[2]) + getankt - m[2])
+                d0, d1 = date.fromisoformat(a[0]), date.fromisoformat(m[0])
+                n = max(1, (d1 - d0).days)
+                for i in range(n):
+                    k = (d0 + timedelta(days=i + 1)).strftime("%Y-%m")
+                    mon_mess[k] = mon_mess.get(k, 0.0) + v / n
+                s_sum = sum(l for d, l in sch.items() if a[0] < d <= m[0])
+                if s_sum >= 20:
+                    faktor = round(v / s_sum, 3)
+            out.append([m[0], m[1], round(m[2], 0), round(v, 0) if v is not None else None])
+        self.oel["messungen"] = out[-200:]
+        self.oel["tankungen"] = [[d, round(l, 0)] for d, l in tank][-80:]
+        if faktor is not None:
+            self.oel["faktor"] = faktor
+        if not out:
+            return
+        letzte = out[-1]
+        nach = [l for d, l in sch.items() if d > letzte[0]]
+        # Monate: vor der ersten Messung bleibt die alte Schätzung, danach Messungen, nach der letzten Messung die Brenner-Schätzung
+        alt = self.oel.get("monate") or {}
+        erste_m = out[0][0][:7]
+        monate = {k: v for k, v in alt.items() if k < erste_m} if len(out) >= 2 else dict(alt)
+        for k, v in mon_mess.items():
+            monate[k] = round(v, 2)
+        for d, l in sch.items():
+            if d > letzte[0]:
+                k = d[:7]
+                monate[k] = round(monate.get(k, 0.0) + l, 3)
+        self.oel["monate"] = monate
+        tank_l = _f(self.c._settings().get("oel_tank_l"), 0)
+        stand = float(letzte[2]) + sum(l for d, l in tank if d > letzte[0]) - sum(nach)
+        self.oel["stand_l"] = max(0.0, min(tank_l or 1e9, stand))
+        self.oel["datum"] = letzte[0]
+        self.oel["getankt_seit"] = sum(l for d, l in tank if d > letzte[0])
+        self.oel["schaetzung_seit"] = sum(nach)
 
     def holz_setzen(self, ster: float, dazu: float = 0.0) -> None:
         if dazu:
@@ -483,6 +622,11 @@ class Haushalt:
                 l = _f(cfg.get("oel_duese_lh"), 2) * dt_h
                 self.oel["stand_l"] = max(0.0, self.oel["stand_l"] - l)
                 self.oel["schaetzung_seit"] = _f(self.oel.get("schaetzung_seit"), 0) + l
+                st_ = self.oel.setdefault("schaetz_tage", {})
+                heute_ = date.today().isoformat()
+                st_[heute_] = round(st_.get(heute_, 0.0) + l, 4)
+                if len(st_) > 420:
+                    self.oel["schaetz_tage"] = dict(sorted(st_.items())[-400:])
                 m = self.oel.setdefault("monate", {})
                 m[monat] = round(m.get(monat, 0.0) + l, 3)
             st = self.oel.get("stand_l")
@@ -525,6 +669,15 @@ class Haushalt:
             return None
         return (date.today() + timedelta(days=int(st / j))).strftime("%d.%m.%Y")
 
+    def _oel_auswertung(self, cfg: dict[str, Any]) -> dict[str, Any] | None:
+        from .verbrauch import auswerten, perioden_aus_messungen
+
+        try:
+            return auswerten(perioden_aus_messungen(self.oel.get("messungen") or []), preis=_f(cfg.get("oelpreis"), 1.0), kwh_je=10.0,
+                             temps=self.temps, gradtage_jahr=self.gradtage_jahr())
+        except Exception:  # noqa: BLE001
+            return None
+
     def _tank_info(self, cfg: dict[str, Any]) -> dict[str, Any] | None:
         from .oeltank import hoehe_max, oeltank_pruefen, voll_je
 
@@ -546,10 +699,11 @@ class Haushalt:
                 "aktiv": tank > 0, "tank_l": tank, "stand_l": round(st, 0) if isinstance(st, (int, float)) else None,
                 "pct": round(st / tank * 100, 0) if tank and isinstance(st, (int, float)) else None,
                 "je_monat": round(oel_tag * 30.4, 0) if oel_tag else None, "reicht": self.oel_reicht(),
-                "monate": sorted((self.oel.get("monate") or {}).items())[-13:], "tankungen": (self.oel.get("tankungen") or [])[-5:],
+                "monate": sorted((self.oel.get("monate") or {}).items())[-13:], "tankungen": (self.oel.get("tankungen") or [])[-40:][::-1],
                 "datum": self.oel.get("datum"), "sensor": bool(self.c.ent("oel_fuellstand")),
-                "messungen": (self.oel.get("messungen") or [])[-12:][::-1], "faktor": self.oel.get("faktor"),
+                "messungen": (self.oel.get("messungen") or [])[-60:][::-1], "faktor": self.oel.get("faktor"),
                 "tank": self._tank_info(cfg),
+                "auswertung": self._oel_auswertung(cfg),
                 "kosten_monat": round(oel_tag * 30.4 * _f(cfg.get("oelpreis"), 1.0), 0) if oel_tag else None,
             },
             "holz": {
@@ -702,7 +856,13 @@ class Haushalt:
 
     # ============================================================ Takt
     async def tick(self) -> None:
-        for f in (self._zaehler_tick, self._vorrat_tick, self._wartung_tick, self._hyg_tick, self._heiz_tick, self.c.raeume.klima_tick):
+        if not self._temps_geladen:
+            self._temps_geladen = True
+            try:
+                await self.temps_nachladen()
+            except Exception:  # noqa: BLE001
+                pass
+        for f in (self._temp_tick, self._zaehler_tick, self._vorrat_tick, self._wartung_tick, self._hyg_tick, self._heiz_tick, self.c.raeume.klima_tick):
             try:
                 f()
             except Exception:  # noqa: BLE001

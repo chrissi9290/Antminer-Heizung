@@ -2,24 +2,35 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.6.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.6.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.6.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.6.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.6.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.6.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.6.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.6.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=5.6.0";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=5.6.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.6.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.6.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.7.1";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.7.1";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.7.1";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.7.1";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.7.1";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.7.1";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.7.1";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.7.1";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=5.7.1";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=5.7.1";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=5.7.1";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.7.1";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.7.1";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "5.6.0";
+const PANEL_VERSION = "5.7.1";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["5.7.1", [
+    ["<b>📅 Nachträglich eintragen:</b> Öl-Messungen, „Stand setzen“, Tankungen und Zählerstände lassen sich mit beliebigem vergangenem Datum eintragen – die Auswertung wird jedes Mal komplett neu gerechnet, egal in welcher Reihenfolge. Alle Eingaben stehen in einer Liste und lassen sich einzeln löschen; ein Zählerstand, der kleiner ist als davor, wird angezeigt.", "<b>Enter readings retroactively.</b>"],
+  ]],
+  ["5.7.0", [
+    ["<b>📊 Verbrauchs-Auswertung für Öl, Gas, Strom, Wärmepumpe, Wasser:</b> Nach jeder Eingabe – Ø je Tag (zuletzt, 30 Tage, gesamt), Hochrechnung aufs Jahr mit Kosten, Monate mit Vorjahr, jeder Zeitraum zwischen zwei Eingaben, Jahre. Bei Heizung zusätzlich Grundlast (Warmwasser) und Verbrauch je Gradtag – so sind kalte und milde Monate vergleichbar. Gas in kWh (Brennwert × Zustandszahl), Preis je kWh wie auf der Rechnung; Wärmepumpen-Zähler mit Jahresarbeitszahl, wenn ein Wärmemengenzähler dabei ist. „Stand setzen“ beim Öl zählt jetzt wie eine Messung.", "<b>Consumption analysis for oil, gas, heat pump.</b>"],
+    ["<b>🔧 ESP-Sensor-Baukasten</b> (Seite Ansichten): Temperaturfühler DS18B20, Öltank-Füllstand per Ultraschall (rechnet gleich in Liter nach deiner Tankform), Stromzähler-Lesekopf, Impulszähler für Gas und Wasser, Raumklima, Taster, Relais – fertiger ESPHome-Code.", "<b>ESP sensor builder.</b>"],
+    ["<b>🛡️ Sicherheitswächter:</b> Notaus direkt am ESP – schaltet den Miner ab, wenn das Wasser zu heiß wird, der Fühler ausfällt oder (wahlweise) Home Assistant weg ist; die Pumpe läuft weiter.", "<b>Safety watchdog on the ESP.</b>"],
+    ["<b>🆘 Notfall-Mappe</b> (Seite Haushalt): wichtige Nummern, wo Wasser, Gas und Strom abgedreht werden, Sicherungen – zum Ausdrucken.", "<b>Emergency folder.</b>"],
+    ["<b>🧰 Bericht für den Heizungsbauer</b> (Seite Heizung optimieren): Anlage, Temperaturen im Zeitraum, wirksame Heizkurve, Takten, JAZ, Abgleich, Gebäude – zum Ausdrucken oder als PDF.", "<b>Report for the heating engineer.</b>"],
+  ]],
   ["5.6.0", [
     ["<b>🛢️ Öltank ohne Sensor:</b> Form (rechteckig, liegender oder stehender Rundtank, Peiltabelle), Maße oder Inhalt vom Typenschild und Anzahl verbundener Behälter eintragen – dann alle paar Wochen mit dem Zollstock messen. Die Hauszentrale rechnet die Liter aus, zeigt den Tank als Bild, verbucht den Verbrauch zwischen den Messungen und sagt, wie lange das Öl reicht (Seite Haushalt).", "<b>Oil tank by dipstick measurement.</b>"],
   ]],
@@ -7607,6 +7618,7 @@ ${ZENTRALE_CSS}
 ${HO_CSS}
 ${DSP_CSS}
 ${MEHR_CSS}
+${BERICHTE_CSS}
 ${FLUSS_CSS}
 .ef-card { margin-bottom: 16px; } .ef-card [data-k="ef-svg"] { max-width: 820px; margin: 0 auto; }
 .nav button[hidden] { display: none !important; }
@@ -8352,4 +8364,5 @@ installZentrale(S21HeizungPanel, { fmt, escapeHtml });
 installHeizopt(S21HeizungPanel, { fmt, escapeHtml });
 installDisplay(S21HeizungPanel, { fmt, escapeHtml });
 installMehr(S21HeizungPanel, { fmt, escapeHtml });
+installBerichte(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

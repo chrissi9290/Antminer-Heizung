@@ -1,6 +1,7 @@
+import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=5.7.1";
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=5.6.0";
+import { wmo } from "./s21-heizung-haus.js?v=5.7.1";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -33,6 +34,7 @@ export const HH_HTML = `
     <section class="card"><div class="card-head"><h3>📟 Zählerstände & Abschlag</h3></div><div data-k="hh-zaehler"></div></section>
     <div class="grid two">
       <section class="card"><div class="card-head"><h3>🛢️ Öl & 🪵 Holz</h3></div><div data-k="hh-vorrat"></div></section>
+${NOTFALL_HTML}
       <section class="card"><div class="card-head"><h3>🚿 Warmwasser-Hygiene</h3><span class="badge" data-k="hh-hy-badge">–</span></div><div data-k="hh-hyg"></div></section>
     </div>
 
@@ -135,10 +137,30 @@ textarea[data-k="fb-notiz"] { width: 100%; box-sizing: border-box; border-radius
 .hh-tank .t.oel i { background: linear-gradient(0deg, #c49000, #f2c94c); }
 .hh-tank .t.low i { background: linear-gradient(0deg, #c62828, #ef5350); }
 .hh-tanksvg { flex: none; color: var(--secondary-text-color); }
+details.aw { margin-top: 10px; border-top: 1px solid rgba(127,127,127,.15); padding-top: 8px; }
+details.aw > summary { cursor: pointer; }
+.aw-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.aw-kv div { display: flex; flex-direction: column; background: rgba(127,127,127,.06); border-radius: 10px; padding: 6px 10px; }
+.aw-kv span { font-size: 12px; color: var(--secondary-text-color); } .aw-kv b { font-size: 17px; }
+.aw-bars { display: flex; align-items: flex-end; gap: 4px; height: 90px; margin-top: 6px; }
+.aw-b { flex: 1; position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.aw-b i { position: relative; width: 70%; background: var(--primary-color, #f08a24); border-radius: 3px 3px 0 0; z-index: 1; }
+.aw-b i.teil { opacity: .45; }
+.aw-b u { position: absolute; bottom: 0; width: 90%; background: rgba(127,127,127,.25); border-radius: 3px 3px 0 0; }
+.aw-b span { position: absolute; bottom: -16px; font-size: 10px; color: var(--secondary-text-color); }
+.aw-bars + .dim { margin-top: 20px; }
+.aw-tabs { display: flex; gap: 6px; margin: 12px 0 6px; flex-wrap: wrap; }
+.aw-tabs button { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); font: inherit; font-size: 12.5px; cursor: pointer; }
+.aw-tabs button.on { background: var(--primary-color, #f08a24); color: #fff; border-color: transparent; }
+.aw-t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.aw-t th, .aw-t td { padding: 4px 6px; border-bottom: 1px solid rgba(127,127,127,.15); text-align: right; white-space: nowrap; }
+.aw-t th:first-child, .aw-t td:first-child { text-align: left; }
+.aw-t tr.teil td { color: var(--secondary-text-color); }
 .hh-tankf { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; margin-top: 8px; font-size: 13px; }
 .hh-tankf label { display: flex; flex-direction: column; gap: 3px; color: var(--secondary-text-color); }
 .hh-tankf input, .hh-tankf select, .hh-tankf textarea { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; font-size: 13px; min-width: 0; }
 .hh-tankf input:not([type]) { width: 90px; }
+.hh-mt button.mini { padding: 0 6px; border-radius: 6px; border: 1px solid var(--divider-color, #ccc); background: transparent; color: var(--primary-text-color); cursor: pointer; }
 .hh-mt { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
 .hh-mt td, .hh-mt th { padding: 3px 6px; border-bottom: 1px solid rgba(127,127,127,.15); text-align: right; }
 .hh-mt td:first-child, .hh-mt th:first-child { text-align: left; }
@@ -172,6 +194,46 @@ export function installHaushalt(cls, h) {
   const eur = (ct) => `${fmt(ct / 100, 2)} €`;
   const dat = (d) => (d ? new Date(d + "T12:00").toLocaleDateString(h.locale(), { day: "2-digit", month: "2-digit", year: "numeric" }) : "–");
   const heute = () => new Date().toISOString().slice(0, 10);
+
+  /* ---------------- Verbrauchs-Auswertung (Öl, Gas, Strom, Wärmepumpe, Wasser …) */
+  const monatKurz = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString(h.locale(), { month: "short", year: "2-digit" });
+  const auswertungHtml = (a, e, o = {}) => {
+    if (!a) return o.leer ? `<p class="dim small">📊 ${o.leer}</p>` : "";
+    const k = a.kennzahlen || {};
+    const z = (x, n = 1) => (x == null ? "–" : fmt(x, n));
+    const nk = (x) => (Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 10 ? 1 : 2);
+    const eur = (x) => (x == null ? "–" : `${fmt(x, x >= 100 ? 0 : 2)} €`);
+    const offen = (o.offen || {})[o.id];
+    const tab = (o.offen || {})[o.id + ":tab"] || "monate";
+    const mon = a.monate || [];
+    const mx = Math.max(1e-9, ...mon.map((m) => Math.max(m.je_tag, m.vorjahr != null ? m.vorjahr / m.tage : 0)));
+    const balken = mon.length
+      ? `<div class="aw-bars">${mon.slice(-13).map((m) => {
+          const vj = m.vorjahr != null ? m.vorjahr / m.tage : null;
+          return `<div class="aw-b" title="${monatKurz(m.monat)}: ${z(m.menge, nk(m.menge))} ${e} · Ø ${z(m.je_tag, nk(m.je_tag))} ${e}/Tag${vj != null ? ` · Vorjahr Ø ${z(vj, nk(vj))}` : ""}">${vj != null ? `<u style="height:${(vj / mx) * 100}%"></u>` : ""}<i class="${m.voll ? "" : "teil"}" style="height:${Math.max(2, (m.je_tag / mx) * 100)}%"></i><span>${monatKurz(m.monat).split(" ")[0]}</span></div>`;
+        }).join("")}</div><div class="dim small">Ø je Tag und Monat${mon.some((m) => m.vorjahr != null) ? " · grau = Vorjahr" : ""} · heller Balken = Monat noch nicht ganz erfasst</div>`
+      : "";
+    const kv = [
+      ["Ø je Tag zuletzt", `${z(k.je_tag_letzte, nk(k.je_tag_letzte))} ${e}`, k.kwh_tag != null && o.kwh ? `${z(k.kwh_tag, 0)} kWh · ${eur(k.kosten_tag)}` : k.kosten_tag != null ? eur(k.kosten_tag) : ""],
+      ["Ø je Tag (30 Tage)", `${z(k.je_tag_30, nk(k.je_tag_30 || 0))} ${e}`, ""],
+      ["Ø je Tag gesamt", `${z(k.je_tag_gesamt, nk(k.je_tag_gesamt))} ${e}`, `${fmt(k.erfasst_tage)} Tage erfasst`],
+      ["Hochrechnung Jahr", `${z(k.jahr_hoch, 0)} ${e}`, `${k.kosten_jahr_hoch != null ? eur(k.kosten_jahr_hoch) + " · " : ""}${k.hoch_art === "gradtage" ? "nach Gradtagen" : k.hoch_art === "jahr" ? "letzte 12 Monate" : "Ø × 365"}`],
+      ...(o.heiz && k.grundlast_tag != null ? [["Grundlast je Tag", `${z(k.grundlast_tag, nk(k.grundlast_tag || 1))} ${e}`, "ohne Heizen (Warmwasser, Verluste)"], ["Heizen je Gradtag", `${z(k.je_gradtag, 3)} ${e}`, "sinkt der Wert, heizt das Haus sparsamer"]] : []),
+      ...(k.jaz != null ? [["Jahresarbeitszahl", z(k.jaz, 2), "Wärme ÷ Strom, 12 Monate"]] : []),
+      ...(k.trend_pct != null ? [["Gegen Vorjahr", `${k.trend_pct > 0 ? "+" : ""}${k.trend_pct} %`, "letzte 12 Monate"]] : []),
+    ];
+    const kopf = `<div class="aw-kv">${kv.map(([t, w, u]) => `<div><span>${t}</span><b>${w}</b>${u ? `<small class="dim">${u}</small>` : ""}</div>`).join("")}</div>`;
+    const tMon = `<div class="sl-tblw"><table class="aw-t"><tr><th>Monat</th><th>Verbrauch</th><th>Ø/Tag</th>${o.kwh ? "<th>kWh</th>" : ""}<th>Kosten</th>${o.heiz ? "<th>je Gradtag</th>" : ""}${mon.some((m) => m.jaz != null) ? "<th>JAZ</th>" : ""}<th>Vorjahr</th></tr>${mon.slice().reverse().map((m) => `<tr class="${m.voll ? "" : "teil"}"><td>${monatKurz(m.monat)}${m.voll ? "" : ` <small class="dim">(${m.tage} T)</small>`}</td><td>${z(m.menge, nk(m.menge))} ${e}</td><td>${z(m.je_tag, nk(m.je_tag))}</td>${o.kwh ? `<td>${z(m.kwh, 0)}</td>` : ""}<td>${eur(m.kosten)}</td>${o.heiz ? `<td>${z(m.je_gradtag, 2)}</td>` : ""}${mon.some((x) => x.jaz != null) ? `<td>${z(m.jaz, 2)}</td>` : ""}<td>${m.vorjahr != null ? `${z(m.vorjahr, nk(m.vorjahr))} ${e}` : "–"}</td></tr>`).join("")}</table></div>`;
+    const tPer = `<div class="sl-tblw"><table class="aw-t"><tr><th>Zeitraum</th><th>Tage</th><th>Verbrauch</th><th>Ø/Tag</th><th>Kosten</th>${o.heiz ? "<th>Ø außen</th><th>je Gradtag</th>" : ""}</tr>${(a.perioden || []).map((p) => `<tr><td>${dat(p.von)} – ${dat(p.bis)}</td><td>${fmt(p.tage)}</td><td>${z(p.menge, nk(p.menge))} ${e}</td><td>${z(p.je_tag, nk(p.je_tag))}</td><td>${eur(p.kosten)}</td>${o.heiz ? `<td>${p.t_mittel != null ? z(p.t_mittel, 1) + " °C" : "–"}</td><td>${z(p.je_gradtag, 2)}</td>` : ""}</tr>`).join("")}</table></div>`;
+    const tJahr = `<div class="sl-tblw"><table class="aw-t"><tr><th>Jahr</th><th>Tage erfasst</th><th>Verbrauch</th><th>Ø/Tag</th>${o.kwh ? "<th>kWh</th>" : ""}<th>Kosten</th></tr>${(a.jahre || []).slice().reverse().map((j) => `<tr><td>${j.jahr}</td><td>${fmt(j.tage)}</td><td>${z(j.menge, 0)} ${e}</td><td>${z(j.je_tag, nk(j.je_tag))}</td>${o.kwh ? `<td>${z(j.kwh, 0)}</td>` : ""}<td>${eur(j.kosten)}</td></tr>`).join("")}</table></div>`;
+    return `<details class="aw" data-aw="${o.id}" ${offen === false ? "" : offen || o.id === "oel" ? "open" : ""}><summary><b>📊 Auswertung</b> <span class="dim small">Ø ${z(k.je_tag_letzte, nk(k.je_tag_letzte))} ${e} am Tag${k.kosten_tag != null ? ` · ${eur(k.kosten_tag)}` : ""}</span></summary>
+      ${kopf}${balken}
+      <div class="aw-tabs"><button data-aw-tab="monate" class="${tab === "monate" ? "on" : ""}">Monate</button><button data-aw-tab="perioden" class="${tab === "perioden" ? "on" : ""}">Zwischen den Eingaben</button><button data-aw-tab="jahre" class="${tab === "jahre" ? "on" : ""}">Jahre</button></div>
+      <div data-aw-sec="monate" ${tab === "monate" ? "" : "hidden"}>${tMon}</div><div data-aw-sec="perioden" ${tab === "perioden" ? "" : "hidden"}>${tPer}</div><div data-aw-sec="jahre" ${tab === "jahre" ? "" : "hidden"}>${tJahr}</div>
+      ${o.heiz ? `<p class="dim small">Je Gradtag = Verbrauch geteilt durch die Gradtage (je Tag unter 15 °C: 20 °C minus Außentemperatur). So sind kalte und milde Monate vergleichbar – sinkt der Wert, heizt das Haus sparsamer.</p>` : ""}
+      <p class="dim small">Zwischen zwei Eingaben wird der Verbrauch gleichmäßig auf die Tage verteilt. Je öfter du einträgst, desto genauer werden die Monate.</p>
+    </details>`;
+  };
 
   /* ---------------- Öltank: Form, Maße, Füllhöhe → Liter (gleiche Rechnung wie oeltank.py) */
   const anteil = (t, h) => {
@@ -320,6 +382,21 @@ export function installHaushalt(cls, h) {
     const vw = this.shadowRoot.querySelector('.view[data-view="haushalt"]');
     if (!vw || vw._ok) return;
     vw._ok = true;
+    vw.addEventListener("toggle", (ev) => {
+      const d = ev.target.closest && ev.target.closest("details[data-aw]");
+      if (!d) return;
+      this._hhOffen = this._hhOffen || {};
+      this._hhOffen[d.dataset.aw] = d.open;
+    }, true);
+    vw.addEventListener("click", (ev) => {
+      const t = ev.target.closest("[data-aw-tab]");
+      if (!t) return;
+      const box = t.closest("details[data-aw]");
+      box.querySelectorAll("[data-aw-tab]").forEach((x) => x.classList.toggle("on", x === t));
+      box.querySelectorAll("[data-aw-sec]").forEach((x) => (x.hidden = x.dataset.awSec !== t.dataset.awTab));
+      this._hhOffen = this._hhOffen || {};
+      this._hhOffen[box.dataset.aw + ":tab"] = t.dataset.awTab;
+    });
     vw.addEventListener("input", (ev) => {
       if (ev.target.closest("[data-tank-ed]") || ev.target.closest("[data-oel-cm]")) this._tankVorschau();
     });
@@ -365,10 +442,15 @@ export function installHaushalt(cls, h) {
       }
       if (d.hhVorrat) {
         const box = b.closest(".hh-in");
-        const x = Number(String(box.querySelector("input").value).replace(",", "."));
+        const x = Number(String(box.querySelector("input:not([type=date])").value).replace(",", "."));
         if (!Number.isFinite(x) || x < 0) return;
         const [art, wie] = d.hhVorrat.split(":");
-        return this._hhWs(wie === "dazu" ? { aktion: art, dazu: x } : { aktion: art, wert: x });
+        const datum = (box.querySelector("[data-hh-datum]") || {}).value || "";
+        return this._hhWs(wie === "dazu" ? { aktion: art, dazu: x, datum } : { aktion: art, wert: x, datum });
+      }
+      if (d.oelDel) {
+        if (!confirm(`${d.oelDel === "tankung" ? "Tankung" : "Eingabe"} vom ${dat(d.datum)} löschen?`)) return;
+        return this._hhWs({ aktion: "oel_loeschen", ziel: d.oelDel, datum: d.datum });
       }
       if (d.oelMessen != null) {
         const box = b.closest(".hh-mess");
@@ -406,6 +488,7 @@ export function installHaushalt(cls, h) {
 
   P._renderHaushalt = function () {
     this._hhSetup();
+    if (this._nfZeigen && !this._nfEdit) this._nfZeigen();
     if (!this._hh) {
       this._hhLaden(true);
       return;
@@ -473,10 +556,13 @@ export function installHaushalt(cls, h) {
               ${x.kosten_jahr != null ? `<div><span>Kosten Jahr</span><b>${fmt(x.kosten_jahr, 0)} €</b></div>` : ""}
               ${diff != null ? `<div><span>${diff >= 0 ? "Guthaben ca." : "Nachzahlung ca."}</span><b class="${diff >= 0 ? "pos" : "neg"}">${fmt(Math.abs(diff), 0)} €</b><small class="dim">Abschlag ${fmt(x.abschlag, 0)} € · passend ${fmt(x.abschlag_passend, 0)} €</small></div>` : ""}
             </div>
-            ${bars}
-            ${x.sensor ? "" : `<div class="hh-in"><input type="date" data-hh-datum value="${heute()}"><input data-hh-wert inputmode="decimal" placeholder="Stand in ${v(e)}"><button class="primary" data-hh-abl="${v(x.id)}">Ablesung speichern</button>${last ? `<button data-hh-abl-del="${v(x.id)}" data-datum="${v(last[0])}" title="Letzte Ablesung löschen">↶ ${dat(last[0])} löschen</button>` : ""}</div>`}
+            ${x.auswertung ? "" : bars}
+            ${x.sensor ? "" : `<div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}" title="auch ein vergangenes Datum – für vergessene Ablesungen"><input data-hh-wert inputmode="decimal" placeholder="Stand in ${v(e)}"><button class="primary" data-hh-abl="${v(x.id)}">Ablesung speichern</button>${last ? `<button data-hh-abl-del="${v(x.id)}" data-datum="${v(last[0])}" title="Letzte Ablesung löschen">↶ ${dat(last[0])} löschen</button>` : ""}</div>`}
+            ${(x.unstimmig || []).length ? `<p class="bad-line">⚠️ Am ${x.unstimmig.map((d) => dat(d)).join(", ")} ist der Stand kleiner als davor – Tippfehler? (Bei einem neuen Zähler ist das richtig.)</p>` : ""}
+            ${(x.ablesungen || []).length && !x.sensor ? `<details data-aw="abl-${v(x.id)}" ${(this._hhOffen || {})["abl-" + x.id] ? "open" : ""}><summary class="dim small">Alle Ablesungen (${x.anzahl}) – vergessene einfach mit Datum oben nachtragen</summary><table class="hh-mt"><tr><th>Datum</th><th>Stand</th><th>Verbrauch seit davor</th><th></th></tr>${x.ablesungen.slice().reverse().map((a, i, arr) => { const vor = arr[i + 1]; const d = vor ? a[1] - vor[1] : null; return `<tr><td>${dat(a[0])}</td><td>${fmt(a[1], a[1] % 1 ? 1 : 0)} ${v(e)}</td><td>${d == null ? "–" : `<span class="${d < 0 ? "neg" : ""}">${fmt(d, Math.abs(d) < 10 ? 2 : 0)} ${v(e)}</span>`}</td><td><button class="mini" data-hh-abl-del="${v(x.id)}" data-datum="${v(a[0])}" title="Ablesung löschen">✕</button></td></tr>`; }).join("")}</table></details>` : ""}
+            ${auswertungHtml(x.auswertung, e, { id: "z-" + x.id, offen: this._hhOffen, kwh: x.kwh_je > 0 && e.toLowerCase() !== "kwh", heiz: ["gas", "oel", "wp", "waerme", "holz"].includes(x.art) })}
           </div>`;
-        }).join("") + `<p class="dim small">Die Hochrechnung rechnet den bisherigen Verbrauch gleichmäßig aufs Jahr hoch – bei Heizöl, Gas und Wärme liegt sie im Winter zu hoch und im Sommer zu niedrig, bis ein ganzes Jahr erfasst ist.</p>`
+        }).join("") + `<p class="dim small">Hochrechnung: mit einem ganzen Jahr der echte Verbrauch der letzten 12 Monate; bei Heizung vorher über Grundlast und Gradtage, sonst Ø je Tag × 365.</p>`
       : `<p class="dim">Noch keine Zähler. Über „Bearbeiten“ › Zähler z. B. Strom, Wasser oder Gas mit Preis und Abschlag eintragen.</p>`;
 
     /* Öl & Holz */
@@ -493,10 +579,16 @@ export function installHaushalt(cls, h) {
         <div><b style="font-size:20px">${o.stand_l == null ? (T ? "Erste Messung eintragen" : "Stand eingeben") : `${fmt(o.stand_l)} l`}</b>${Number.isFinite(pct) ? ` <span class="dim">(${fmt(pct)} % von ${fmt(o.tank_l)} l)</span>` : ""}
         ${T && Number.isFinite(o.stand_l) ? `<small class="dim" style="display:block">≈ ${fmt(hr * T.hmax, 0)} cm Füllhöhe${T.anzahl > 1 ? ` · ${T.anzahl} Behälter à ${fmt(T.voll_je)} l` : ""}${o.datum ? ` · Stand vom ${dat(o.datum)}` : ""}</small>` : ""}
         <small class="dim" style="display:block">${o.je_monat != null ? `Verbrauch ca. ${fmt(o.je_monat)} l/Monat (${fmt(o.kosten_monat)} €) · reicht bis ca. ${o.reicht || "–"}` : `Verbrauch wird ${o.sensor ? "aus dem Füllstandsensor" : T ? "aus deinen Messungen" : "aus der Brennerlaufzeit × Düse"} gelernt (ab 14 Tagen).`}</small></div></div>
-        ${o.sensor ? "" : T ? `<div class="hh-in hh-mess"><input type="date" data-oel-datum value="${heute()}"><input data-oel-cm inputmode="decimal" placeholder="${T.messart === "abstand" ? "Abstand von oben" : "Füllhöhe"} in cm"><span class="dim small" data-oel-vorschau></span><button class="primary" data-oel-messen>Messung speichern</button></div>
-            <div class="hh-in"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:dazu">＋ getankt</button><span class="dim small">danach am besten gleich neu messen</span></div>`
-          : `<div class="hh-in"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:stand">Stand setzen</button><button class="primary" data-hh-vorrat="oel:dazu">＋ getankt</button></div>`}
-        ${(o.messungen || []).length ? `<details><summary class="dim small">Messungen (${o.messungen.length})</summary><table class="hh-mt"><tr><th>Datum</th><th>gemessen</th><th>Liter</th><th>verbraucht seit davor</th></tr>${o.messungen.map((m) => `<tr><td>${dat(m[0])}</td><td>${fmt(m[1], 1)} cm</td><td>${fmt(m[2])} l</td><td>${m[3] == null ? "–" : fmt(m[3]) + " l"}</td></tr>`).join("")}</table></details>` : ""}
+        ${o.sensor ? "" : T ? `<div class="hh-in hh-mess"><input type="date" data-oel-datum value="${heute()}" max="${heute()}"><input data-oel-cm inputmode="decimal" placeholder="${T.messart === "abstand" ? "Abstand von oben" : "Füllhöhe"} in cm"><span class="dim small" data-oel-vorschau></span><button class="primary" data-oel-messen>Messung speichern</button></div>
+            <div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}"><input inputmode="decimal" placeholder="getankte Liter"><button data-hh-vorrat="oel:dazu">＋ getankt</button><span class="dim small">danach am besten gleich neu messen</span></div>`
+          : `<div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:stand">Stand setzen</button><button class="primary" data-hh-vorrat="oel:dazu">＋ getankt</button></div>`}
+        ${auswertungHtml(o.auswertung, "l", { id: "oel", offen: this._hhOffen, kwh: true, heiz: true, leer: "Ab der zweiten Messung gibt es hier die Auswertung: Verbrauch je Zeitraum und Monat, Ø je Tag, Kosten und – sobald Außentemperaturen da sind – je Gradtag." })}
+        ${(o.messungen || []).length || (o.tankungen || []).length ? (() => {
+          const ein = [...(o.messungen || []).map((m) => ({ art: "messung", d: m[0], m })), ...(o.tankungen || []).map((t) => ({ art: "tankung", d: t[0], t }))].sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : a.art === "messung" ? -1 : 1));
+          return `<details data-aw="oel-ein" ${(this._hhOffen || {})["oel-ein"] ? "open" : ""}><summary class="dim small">Alle Eingaben (${ein.length}) – nachträglich eintragen: einfach das Datum oben ändern</summary><table class="hh-mt"><tr><th>Datum</th><th>Eingabe</th><th>Liter</th><th>verbraucht seit davor</th><th></th></tr>${ein.map((x) => x.art === "messung"
+            ? `<tr><td>${dat(x.d)}</td><td>${x.m[1] == null ? "Stand" : `gemessen ${fmt(x.m[1], 1)} cm`}</td><td>${fmt(x.m[2])} l</td><td>${x.m[3] == null ? "–" : fmt(x.m[3]) + " l"}</td><td><button class="mini" data-oel-del="messung" data-datum="${v(x.d)}" title="Eingabe löschen">✕</button></td></tr>`
+            : `<tr><td>${dat(x.d)}</td><td>⛽ getankt</td><td>+${fmt(x.t[1])} l</td><td></td><td><button class="mini" data-oel-del="tankung" data-datum="${v(x.d)}" title="Eingabe löschen">✕</button></td></tr>`).join("")}</table><p class="dim small">Alles wird nach jeder Eingabe neu durchgerechnet – egal in welcher Reihenfolge. Eine Tankung am selben Tag wie eine Messung zählt vor der Messung.</p></details>`;
+        })() : ""}
         ${o.faktor && Math.abs(o.faktor - 1) > 0.15 && Number(s.oel_aktiv) ? `<p class="dim small">ℹ️ Laut Messung verbraucht der Brenner ${o.faktor > 1 ? "mehr" : "weniger"} als geschätzt – die Düse liegt eher bei ${fmt((Number(s.oel_duese_lh) || 2) * o.faktor, 2)} l/h (Einstellungen › Kessel / Brenner).</p>` : ""}`;
     } else {
       vor += `<p class="dim small">🛢️ Öltank: unten die Form und Maße deines Tanks eintragen – oder unter ⚙ Einstellungen › Haushalt die Tankgröße. Dann rechnet die Hauszentrale Stand, Verbrauch und Reichweite.</p>`;
@@ -568,10 +660,13 @@ export function installHaushalt(cls, h) {
     if (art === "zaehler")
       return `<div class="hh-ed" data-art="zaehler" data-id="${v(x.id)}">
         <label>Name<input data-f="name" value="${v(x.name)}" placeholder="Strom"></label>
-        <label>Art<select data-f="art">${[["strom", "Strom"], ["wasser", "Wasser"], ["gas", "Gas"], ["oel", "Heizöl"], ["holz", "Holz"], ["waerme", "Wärme"], ["sonstiges", "Sonstiges"]].map(([k, t]) => `<option value="${k}" ${x.art === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Art<select data-f="art">${[["strom", "Strom"], ["wp", "Strom Wärmepumpe"], ["gas", "Gas"], ["waerme", "Wärme (Wärmemengenzähler)"], ["wasser", "Wasser"], ["oel", "Heizöl"], ["holz", "Holz"], ["sonstiges", "Sonstiges"]].map(([k, t]) => `<option value="${k}" ${x.art === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Einheit<input data-f="einheit" value="${v(x.einheit)}" placeholder="kWh"></label>
         <label>Sensor (optional)<input data-f="sensor" list="hh-dl-z" value="${v(x.sensor)}" placeholder="sensor.stromzaehler_bezug"></label>
-        <label>Preis je Einheit (€)<input data-f="preis" type="number" min="0" step="0.001" value="${v(x.preis ?? "")}"></label>
+        <label>Preis (€)<input data-f="preis" type="number" min="0" step="0.0001" value="${v(x.preis ?? "")}"></label>
+        <label>Preis gilt je<select data-f="preis_basis"><option value="einheit">Einheit (z. B. m³)</option><option value="kwh" ${x.preis_basis === "kwh" ? "selected" : ""}>kWh (wie auf der Gasrechnung)</option></select></label>
+        <label>kWh je Einheit<input data-f="kwh_je" type="number" min="0" step="0.01" value="${v(x.kwh_je ?? "")}" placeholder="Gas ≈ 10,5 (Brennwert × Zustandszahl)"></label>
+        <label>Wärmemengenzähler (für JAZ)<input data-f="waerme_zaehler" value="${v(x.waerme_zaehler || "")}" placeholder="Name/ID des Wärme-Zählers"></label>
         <label>Grundgebühr (€/Jahr)<input data-f="grund_jahr" type="number" min="0" step="1" value="${v(x.grund_jahr ?? "")}"></label>
         <label>Abschlag (€/Monat)<input data-f="abschlag" type="number" min="0" step="1" value="${v(x.abschlag ?? "")}"></label>
         <label>Abrechnung seit<input data-f="start" type="date" value="${v(x.start)}"></label>
