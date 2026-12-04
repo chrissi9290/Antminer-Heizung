@@ -55,4 +55,14 @@ async def main():
     p=h.bereit("waschmaschine"); print("plan",p)
     await h.tick()
 asyncio.run(main())
+# Öltank per Messung: 2 Batterietanks à 1000 l, 150 cm hoch
+cfg["oeltank"]={"form":"quader","anzahl":2,"hoehe_cm":150,"liter_je":1000}; cfg["oel_tank_l"]=2000
+hh=ctrl.haushalt; hh.oel={}
+d0=date.today()-timedelta(days=30)
+r=hh.oel_messen(120, d0); assert r["liter"]==1600, r
+hh.oel_setzen(0, 200)  # 200 l getankt
+r=hh.oel_messen(105, date.today()); assert r["liter"]==1400, r
+m=hh.oel["messungen"]; assert m[-1][3]==400, m  # 1600 + 200 − 1400
+assert abs(sum(hh.oel["monate"].values())-400)<0.5, hh.oel["monate"]
+v=hh.vorrat_anzeige()["oel"]; assert v["stand_l"]==1400 and v["tank"]["voll_je"]==1000 and v["messungen"][0][2]==1400
 print("v33 ok")

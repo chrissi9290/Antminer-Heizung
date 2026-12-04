@@ -54,6 +54,7 @@ Kein Miner? Kein Problem – unter **Funktionen** (oder im Einrichtungs-Assisten
 - **Haus als Wärmespeicher**, **Heizen nach Anwesenheit**, **Fenster offen ohne Kontakt**, **„Lohnt die Nachtabsenkung?“** als echter Test
 - **Gebäude-Steckbrief:** Heizlast, Heizgrenze, Jahresbedarf, Wärmepreise von Wärmepumpe, Gas, Öl und Pellets im Vergleich
 - **Anlagen-Baukasten:** bis 3 Puffer, 3 Heizkreise, Solarthermie, Kamin (z. B. Resol VBus), Ölheizung, Warmwasser
+- **Öltank ohne Sensor:** Tankform und Maße eintragen, ab und zu mit dem Zollstock messen – Liter, Verbrauch und Reichweite rechnet die Hauszentrale
 
 ![Heizung optimieren](docs/heizopt.png)
 

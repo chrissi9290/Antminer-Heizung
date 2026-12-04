@@ -2,6 +2,10 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 5.6.0
+
+- **Öltank ohne Sensor:** Form, Maße oder Typenschild-Inhalt und Anzahl verbundener Behälter eintragen, alle paar Wochen die Füllhöhe messen – die Hauszentrale rechnet die Liter aus (auch liegende Rundtanks und Peiltabellen), zeigt den Tank als Bild, verbucht den Verbrauch zwischen den Messungen und vergleicht ihn mit der Brenner-Schätzung
+
 ## 5.5.0
 
 - **Kamera- und Klingel-Melder selbst wählen:** je Kamera eigene Melder, alle Auswahllisten mit Suche und „alle anzeigen“; Ereignis-Entitäten (`event.*`) lösen aus
