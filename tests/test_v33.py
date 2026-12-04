@@ -65,4 +65,17 @@ r=hh.oel_messen(105, date.today()); assert r["liter"]==1400, r
 m=hh.oel["messungen"]; assert m[-1][3]==400, m  # 1600 + 200 − 1400
 assert abs(sum(hh.oel["monate"].values())-400)<0.5, hh.oel["monate"]
 v=hh.vorrat_anzeige()["oel"]; assert v["stand_l"]==1400 and v["tank"]["voll_je"]==1000 and v["messungen"][0][2]==1400
+assert v["auswertung"]["perioden"][0]["menge"]==400 and abs(v["auswertung"]["kennzahlen"]["je_tag_letzte"]-400/30)<0.01, v["auswertung"]
+hh.oel_setzen(1300, 0, date.today()+timedelta(days=10))  # „Stand setzen“ ohne Messung zählt mit
+assert hh.oel["messungen"][-1][1] is None and hh.oel["messungen"][-1][3]==100
+# nachträglich: Messung vor 15 Tagen vergessen → Zeiträume werden neu gerechnet
+hh.oel_loeschen("messung", (date.today()+timedelta(days=10)).isoformat())
+hh.oel_setzen(1500, 0, date.today()-timedelta(days=15))
+m=hh.oel["messungen"]; assert [x[2] for x in m]==[1600,1500,1400] and [x[3] for x in m]==[None,100,300], m
+assert hh.oel["stand_l"]==1400 and abs(sum(hh.oel["monate"].values())-400)<0.5
+# nachträglich vergessene Tankung vor 20 Tagen (300 l) → Verbrauch im ersten Zeitraum 400 statt 100
+hh.oel_setzen(0, 300, date.today()-timedelta(days=20))
+assert [x[3] for x in hh.oel["messungen"]]==[None,400,300], hh.oel["messungen"]
+hh.oel_loeschen("tankung", (date.today()-timedelta(days=20)).isoformat())
+assert [x[3] for x in hh.oel["messungen"]]==[None,100,300]
 print("v33 ok")

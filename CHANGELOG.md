@@ -2,6 +2,18 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 5.7.1
+
+- Öl-Messungen, Tankungen und Zählerstände auch **nachträglich mit Datum** – alles wird neu durchgerechnet; Liste aller Eingaben mit Löschen; Hinweis bei Zählerständen, die kleiner sind als davor
+
+## 5.7.0
+
+- **Verbrauchs-Auswertung** für Öl, Gas, Strom, Wärmepumpe, Wasser: Ø je Tag, Hochrechnung mit Kosten, Monate mit Vorjahr, Zeiträume zwischen den Eingaben, Jahre; bei Heizung Grundlast und Verbrauch je Gradtag; Gas in kWh; Wärmepumpe mit JAZ
+- **ESP-Sensor-Baukasten:** DS18B20, Öltank per Ultraschall (in Litern), Stromzähler-Lesekopf (SML), Impulszähler, Raumklima, Taster, Relais
+- **Sicherheitswächter** direkt am ESP (Notaus bei Übertemperatur, Fühlerausfall, optional ohne Home Assistant)
+- **Notfall-Mappe** zum Ausdrucken
+- **Bericht für den Heizungsbauer** zum Ausdrucken oder als PDF
+
 ## 5.6.0
 
 - **Öltank ohne Sensor:** Form, Maße oder Typenschild-Inhalt und Anzahl verbundener Behälter eintragen, alle paar Wochen die Füllhöhe messen – die Hauszentrale rechnet die Liter aus (auch liegende Rundtanks und Peiltabellen), zeigt den Tank als Bild, verbucht den Verbrauch zwischen den Messungen und vergleicht ihn mit der Brenner-Schätzung

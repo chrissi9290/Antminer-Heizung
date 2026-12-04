@@ -1,5 +1,5 @@
 /* Hauszentrale – Strategie: Miner oder Wärmepumpe? Plan für heute, morgen, übermorgen */
-import { wmo } from "./s21-heizung-haus.js?v=5.6.0";
+import { wmo } from "./s21-heizung-haus.js?v=5.7.1";
 
 export const STRAT_NAV = `<button data-view="strategie">🧭 Strategie</button>`;
 

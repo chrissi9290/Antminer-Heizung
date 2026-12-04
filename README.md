@@ -35,7 +35,8 @@ Kein Miner? Kein Problem – unter **Funktionen** (oder im Einrichtungs-Assisten
 - **Tarif-Check:** Lohnt ein dynamischer Tarif oder ein eigener Wärmepumpen-Tarif? Mit deinem echten Verbrauch und echten Börsenpreisen nachgerechnet
 - **Geräte zur besten Zeit:** Wasch- und Spülmaschine starten, wenn Sonne oder Strom am günstigsten ist – auf Wunsch automatisch per Steckdose
 - **Energiekosten-Prognose:** Monat für Monat, hochgerechnet aufs Abrechnungsjahr gegen deine Abschläge – mit Warnung, wenn eine Nachzahlung droht
-- **Zählerstände, Stromfresser-Finder, Tagesbericht, Steuer-Liste**
+- **Zählerstände mit Auswertung:** Öl, Gas, Strom, Wärmepumpe, Wasser – Ø je Tag, Monate mit Vorjahr, Hochrechnung, Kosten, bei Heizung je Gradtag
+- **Stromfresser-Finder, Tagesbericht, Steuer-Liste**
 
 ### ⛏️ Heizen und Überschuss-Mining mit Bitcoin-Minern
 - **Wassergekühlte Antminer** (S21/S19 Hydro u. a., Braiins OS, VNish, Bitmain-Firmware) als Heizung – bis zu vier im selben Kühlkreis, mit festem Start-/Stopp-Ablauf der Pumpen
@@ -52,6 +53,7 @@ Kein Miner? Kein Problem – unter **Funktionen** (oder im Einrichtungs-Assisten
 - **Hydraulischer Abgleich** je Raum mit konkretem Hinweis („Ventil 1–2 Stufen höher“)
 - **Wärmepumpe:** Takt-Analyse mit Ursache, JAZ 30 Tage/12 Monate, COP gegen Datenblatt, Abtau-Anteil, Puffer überladen bei Sonne, SG-Ready
 - **Haus als Wärmespeicher**, **Heizen nach Anwesenheit**, **Fenster offen ohne Kontakt**, **„Lohnt die Nachtabsenkung?“** als echter Test
+- **Bericht für den Heizungsbauer:** Temperaturen, wirksame Heizkurve, Takten, JAZ und Abgleich auf ein paar Seiten – zum Ausdrucken
 - **Gebäude-Steckbrief:** Heizlast, Heizgrenze, Jahresbedarf, Wärmepreise von Wärmepumpe, Gas, Öl und Pellets im Vergleich
 - **Anlagen-Baukasten:** bis 3 Puffer, 3 Heizkreise, Solarthermie, Kamin (z. B. Resol VBus), Ölheizung, Warmwasser
 - **Öltank ohne Sensor:** Tankform und Maße eintragen, ab und zu mit dem Zollstock messen – Liter, Verbrauch und Reichweite rechnet die Hauszentrale
@@ -75,12 +77,14 @@ Kein Miner? Kein Problem – unter **Funktionen** (oder im Einrichtungs-Assisten
 - **Türklingel** mit Live-Bild, **Bewegungslicht** je Raum, **Notfall-Melder** (Wasser → Hauptventil zu, Rauch/CO → Licht an, Rollläden hoch, Miner aus), Familien-Push
 - **Kalender:** „Urlaub“, „Gäste“, „Homeoffice“ im Kalender – Heizung, Anwesenheit und Warmwasser richten sich danach
 - **Kamera-Melder frei wählbar:** je Kamera eigene Melder, Klingel-Taster aus allen Entitäten
+- **Notfall-Mappe:** Nummern, Absperrungen, Sicherungen – zum Ausdrucken
 - **Wetter & Müll:** DWD-Unwetterwarnungen, Müllkalender mit Erinnerung
 
 ![Zuhause](docs/zuhause.png)
 
 ### 🎛️ Ansichten & Displays
 - **ESP-Display-Baukasten:** 12 gängige Displays (OLED, TFT, Cheap Yellow Display mit Touch, TTGO T-Display, E-Paper), beliebig viele Seiten, 13 Bausteine, Vorschau mit echten Werten – und fertiger ESPHome-Code zum Kopieren
+- **ESP-Sensor-Baukasten:** Temperaturfühler, Öltank per Ultraschall, Stromzähler-Lesekopf, Impulszähler, Raumklima, Relais – und ein **Sicherheitswächter**, der den Miner direkt am ESP abschaltet
 - **Menü sortieren und ausblenden** – die Leiste so, wie du sie brauchst
 - **Wandansicht** fürs Tablet, hell und dunkel, Handy und Tablet, 5 Sprachen (Deutsch, English, Français, Nederlands, Español)
 - **Dashboard-Karten** für Energiefluss, Räume, Müll, Wetter und die Heizung
