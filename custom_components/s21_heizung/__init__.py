@@ -207,6 +207,10 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .sparen import sparen_pruefen
 
             out[key] = sparen_pruefen(val)
+        elif key == "oeltank":
+            from .oeltank import oeltank_pruefen
+
+            out[key] = oeltank_pruefen(val) if val else {}
         elif key == "kalender":
             from .kalender import kalender_pruefen
 
@@ -1066,7 +1070,7 @@ async def ws_strategie(hass: HomeAssistant, connection: websocket_api.ActiveConn
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/haushalt",
-        vol.Required("aktion"): vol.In(["daten", "speichern", "bereit", "abbrechen", "ablesung", "ablesung_loeschen", "oel", "holz", "erledigt", "hygiene_jetzt", "woche", "urlaub", "bericht_vorschau", "bericht_senden", "update_pruefen", "fehlerbericht"]),
+        vol.Required("aktion"): vol.In(["daten", "speichern", "bereit", "abbrechen", "ablesung", "ablesung_loeschen", "oel", "oel_messen", "holz", "erledigt", "hygiene_jetzt", "woche", "urlaub", "bericht_vorschau", "bericht_senden", "update_pruefen", "fehlerbericht"]),
         vol.Optional("an"): bool,
         vol.Optional("notiz", default=""): str,
         vol.Optional("ziel", default=""): str,
@@ -1112,6 +1116,10 @@ async def ws_haushalt(hass: HomeAssistant, connection: websocket_api.ActiveConne
             h.ablesung_loeschen(msg["ziel"], msg["datum"][:10])
         elif aktion == "oel":
             h.oel_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0))
+        elif aktion == "oel_messen":
+            if msg.get("wert") is None:
+                raise vol.Invalid("Messwert fehlt")
+            h.oel_messen(float(msg["wert"]), _date.fromisoformat(msg["datum"][:10]) if msg.get("datum") else None)
         elif aktion == "holz":
             h.holz_setzen(float(msg.get("wert") or 0), float(msg.get("dazu") or 0))
         elif aktion == "erledigt":

@@ -1,6 +1,6 @@
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=5.5.0";
+import { wmo } from "./s21-heizung-haus.js?v=5.6.0";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -134,6 +134,14 @@ textarea[data-k="fb-notiz"] { width: 100%; box-sizing: border-box; border-radius
 .hh-tank .t i { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, #6d4c41, #a1887f); }
 .hh-tank .t.oel i { background: linear-gradient(0deg, #c49000, #f2c94c); }
 .hh-tank .t.low i { background: linear-gradient(0deg, #c62828, #ef5350); }
+.hh-tanksvg { flex: none; color: var(--secondary-text-color); }
+.hh-tankf { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; margin-top: 8px; font-size: 13px; }
+.hh-tankf label { display: flex; flex-direction: column; gap: 3px; color: var(--secondary-text-color); }
+.hh-tankf input, .hh-tankf select, .hh-tankf textarea { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; font-size: 13px; min-width: 0; }
+.hh-tankf input:not([type]) { width: 90px; }
+.hh-mt { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
+.hh-mt td, .hh-mt th { padding: 3px 6px; border-bottom: 1px solid rgba(127,127,127,.15); text-align: right; }
+.hh-mt td:first-child, .hh-mt th:first-child { text-align: left; }
 .hh-log { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; } .hh-log td { padding: 3px 6px; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.15)); }
 .hh-ed { border: 1px solid var(--divider-color, rgba(127,127,127,.25)); border-radius: 12px; padding: 10px; margin-bottom: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; align-items: end; }
 .hh-ed label { font-size: 12px; color: var(--secondary-text-color); display: flex; flex-direction: column; gap: 3px; }
@@ -165,6 +173,125 @@ export function installHaushalt(cls, h) {
   const dat = (d) => (d ? new Date(d + "T12:00").toLocaleDateString(h.locale(), { day: "2-digit", month: "2-digit", year: "numeric" }) : "–");
   const heute = () => new Date().toISOString().slice(0, 10);
 
+  /* ---------------- Öltank: Form, Maße, Füllhöhe → Liter (gleiche Rechnung wie oeltank.py) */
+  const anteil = (t, h) => {
+    const H = t.form === "tabelle" ? (t.tabelle[t.tabelle.length - 1] || [0])[0] : t.hoehe_cm;
+    if (!(H > 0)) return 0;
+    h = Math.max(0, Math.min(H, h));
+    if (t.form === "zylinder_liegend") {
+      const r = H / 2;
+      const a = r * r * Math.acos((r - h) / r) - (r - h) * Math.sqrt(Math.max(0, 2 * r * h - h * h));
+      return a / (Math.PI * r * r);
+    }
+    if (t.form === "tabelle") {
+      const tb = t.tabelle;
+      const voll = tb[tb.length - 1][1] || 1;
+      if (h <= tb[0][0]) return (tb[0][1] / voll) * (tb[0][0] > 0 ? h / tb[0][0] : 1);
+      for (let i = 1; i < tb.length; i++) if (h <= tb[i][0]) return (tb[i - 1][1] + (tb[i][1] - tb[i - 1][1]) * ((h - tb[i - 1][0]) / (tb[i][0] - tb[i - 1][0] || 1))) / voll;
+      return 1;
+    }
+    return h / H;
+  };
+  const tankHoehe = (t, f) => {
+    // Füllgrad → Höhe (0..1), für die Zeichnung
+    let lo = 0;
+    let hi = 1;
+    const H = t.hmax || t.hoehe_cm || 1;
+    for (let i = 0; i < 30; i++) {
+      const m = (lo + hi) / 2;
+      if (anteil(t, m * H) < f) lo = m;
+      else hi = m;
+    }
+    return Math.max(0, Math.min(1, (lo + hi) / 2));
+  };
+  const vollJe = (t) => {
+    if (t.form === "tabelle") return (t.tabelle[t.tabelle.length - 1] || [0, 0])[1];
+    if (t.liter_je > 0) return t.liter_je;
+    const L = t.laenge_cm;
+    const B = t.breite_cm;
+    const H = t.hoehe_cm;
+    if (t.form === "quader") return (L * B * H) / 1000;
+    if (t.form === "zylinder_liegend") return (Math.PI * (H / 2) ** 2 * L) / 1000;
+    return (Math.PI * ((B || L) / 2) ** 2 * H) / 1000;
+  };
+  const tankSvg = (t, hr, knapp) => {
+    const n = Math.min(4, t.anzahl || 1);
+    const liegend = t.form === "zylinder_liegend";
+    const w = liegend ? 96 : 46;
+    const hh = liegend ? 56 : 80;
+    const gap = 6;
+    const W = n * w + (n - 1) * gap + (t.anzahl > 4 ? 26 : 0);
+    const farbe = knapp ? "#e5534b" : "#e0b030";
+    const fy = 2 + (hh - 4) * (1 - hr);
+    const uid = Math.random().toString(36).slice(2, 7);
+    let svg = `<svg class="hh-tanksvg" viewBox="0 0 ${W} ${hh + 4}" width="${W * 1.2}" height="${(hh + 4) * 1.2}" role="img" aria-label="Öltank ${Math.round(hr * 100)} % Füllhöhe"><defs><linearGradient id="og${uid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${farbe}"/><stop offset="1" stop-color="${knapp ? "#b23b33" : "#a87800"}"/></linearGradient>`;
+    const rx = liegend ? hh / 2 - 1 : t.form === "zylinder_stehend" ? 10 : 7;
+    for (let i = 0; i < n; i++) svg += `<clipPath id="tc${uid}${i}"><rect x="${i * (w + gap) + 1}" y="2" width="${w - 2}" height="${hh - 2}" rx="${rx}"/></clipPath>`;
+    svg += "</defs>";
+    for (let i = 0; i < n; i++) {
+      const x = i * (w + gap);
+      svg += `<rect x="${x + 1}" y="2" width="${w - 2}" height="${hh - 2}" rx="${rx}" fill="rgba(127,127,127,.10)"/>`;
+      svg += `<rect clip-path="url(#tc${uid}${i})" x="${x}" y="${fy}" width="${w}" height="${hh}" fill="url(#og${uid})"/>`;
+      if (hr > 0.02 && hr < 0.98) svg += `<line clip-path="url(#tc${uid}${i})" x1="${x}" x2="${x + w}" y1="${fy}" y2="${fy}" stroke="rgba(255,255,255,.55)" stroke-width="1"/>`;
+      svg += `<rect x="${x + 1}" y="2" width="${w - 2}" height="${hh - 2}" rx="${rx}" fill="none" stroke="currentColor" stroke-width="1.6"/>`;
+      if (t.form === "zylinder_stehend") svg += `<ellipse cx="${x + w / 2}" cy="7" rx="${w / 2 - 3}" ry="4" fill="none" stroke="currentColor" stroke-width="1"/>`;
+    }
+    if (t.anzahl > 4) svg += `<text x="${W - 22}" y="${hh / 2 + 5}" font-size="12" fill="currentColor">+${t.anzahl - 4}</text>`;
+    return svg + "</svg>";
+  };
+  const tankEditor = (T) => {
+    const t = T || { form: "quader", anzahl: 1, laenge_cm: "", breite_cm: "", hoehe_cm: "", liter_je: "", messart: "hoehe", tabelle: [] };
+    const f = (k, l, e = "cm") => `<label>${l}<span><input data-tank="${k}" inputmode="decimal" value="${t[k] || ""}"> ${e}</span></label>`;
+    const formen = [["quader", "rechteckig (Kunststoff-Batterietank, Stahl-Kellertank)"], ["zylinder_liegend", "liegender Rundtank (Erdtank)"], ["zylinder_stehend", "stehender Rundtank"], ["tabelle", "Peiltabelle vom Hersteller"]];
+    return `<details data-tank-ed ${T ? "" : "open"}><summary class="dim small">🛢️ Tank einrichten (Form & Maße) – für die Messung per Zollstock</summary>
+      <div class="hh-tankf">
+        <label>Form<select data-tank="form">${formen.map(([k, n]) => `<option value="${k}" ${t.form === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label>Anzahl Behälter (verbunden)<span><input data-tank="anzahl" type="number" min="1" max="20" value="${t.anzahl || 1}"></span></label>
+        ${t.form === "tabelle" ? "" : `${f("hoehe_cm", t.form === "zylinder_liegend" ? "Höhe = Durchmesser" : "Höhe (innen)")}${f("laenge_cm", t.form === "zylinder_stehend" ? "Durchmesser" : "Länge")}${t.form === "quader" ? f("breite_cm", "Breite") : ""}${f("liter_je", "Inhalt je Behälter laut Typenschild (genauer als Maße)", "l")}`}
+        <label>Ich messe<select data-tank="messart"><option value="hoehe" ${t.messart !== "abstand" ? "selected" : ""}>Füllhöhe von unten (Peilstab)</option><option value="abstand" ${t.messart === "abstand" ? "selected" : ""}>Abstand von oben bis zum Öl</option></select></label>
+        ${t.form === "tabelle" ? `<label style="grid-column:1/-1">Peiltabelle je Behälter – eine Zeile „cm = Liter“<textarea data-tank="tabelle" rows="5" placeholder="10 = 80&#10;50 = 540&#10;100 = 1150&#10;140 = 1500">${(t.tabelle || []).map((z) => `${z[0]} = ${z[1]}`).join("\n")}</textarea></label>` : ""}
+      </div>
+      <p class="small" data-tank-info></p>
+      <div class="ed-actions static"><button class="primary small" data-tank-save>Tank speichern</button><span class="ed-msg" data-tank-msg></span></div>
+      <p class="dim small">Bei Batterietanks, die unten verbunden sind, steht das Öl überall gleich hoch – einmal messen reicht. Liegende Rundtanks werden über die Kreisform gerechnet (halbe Höhe = halber Inhalt, ein Viertel der Höhe ≈ 20 %). Mit dem Inhalt vom Typenschild stimmt das Ergebnis am besten, weil Wände und Rundungen mitzählen.</p>
+    </details>`;
+  };
+  const tankLesen = (box) => {
+    const g = (k) => box.querySelector(`[data-tank="${k}"]`);
+    const zahl = (k) => Number(String((g(k) || {}).value || "").replace(",", ".")) || 0;
+    const tab = String((g("tabelle") || {}).value || "")
+      .split(/\n/)
+      .map((z) => z.split(/[=;:\t]/).map((x) => Number(x.trim().replace(",", "."))))
+      .filter((z) => z.length === 2 && z.every(Number.isFinite))
+      .sort((a, b) => a[0] - b[0]);
+    return { form: g("form").value, anzahl: Math.max(1, Math.round(zahl("anzahl") || 1)), laenge_cm: zahl("laenge_cm"), breite_cm: zahl("breite_cm"), hoehe_cm: zahl("hoehe_cm"), liter_je: zahl("liter_je"), messart: g("messart").value, tabelle: tab };
+  };
+
+  P._tankVorschau = function () {
+    const vb = this.$("hh-vorrat");
+    if (!vb) return;
+    const ed = vb.querySelector("details[data-tank-ed]");
+    if (ed) {
+      const t = tankLesen(ed);
+      const je = vollJe(t);
+      const info = ed.querySelector("[data-tank-info]");
+      const H = t.form === "tabelle" ? (t.tabelle[t.tabelle.length - 1] || [0])[0] : t.hoehe_cm;
+      info.textContent = je > 0 && H > 0 ? `Randvoll ${fmt(je * t.anzahl)} l${t.anzahl > 1 ? ` (${t.anzahl} × ${fmt(je)} l)` : ""} · bei halber Höhe ${fmt(anteil(t, H / 2) * je * t.anzahl)} l · bei ${fmt(H / 4)} cm ${fmt(anteil(t, H / 4) * je * t.anzahl)} l` : "Maße eintragen …";
+    }
+    const T = (((this._hh || {}).vorrat || {}).oel || {}).tank;
+    const cm = vb.querySelector("[data-oel-cm]");
+    const out = vb.querySelector("[data-oel-vorschau]");
+    if (T && cm && out) {
+      const x = Number(String(cm.value).replace(",", "."));
+      if (!cm.value || !Number.isFinite(x)) out.textContent = "";
+      else {
+        const hmax = T.hmax || T.hoehe_cm;
+        const h = T.messart === "abstand" ? hmax - x : x;
+        out.textContent = `≈ ${fmt(anteil(T, h) * T.voll_je * T.anzahl)} l`;
+      }
+    }
+  };
+
   P._hhWs = async function (data) {
     try {
       const r = await this._hass.callWS({ type: "s21_heizung/haushalt", ...data });
@@ -193,6 +320,21 @@ export function installHaushalt(cls, h) {
     const vw = this.shadowRoot.querySelector('.view[data-view="haushalt"]');
     if (!vw || vw._ok) return;
     vw._ok = true;
+    vw.addEventListener("input", (ev) => {
+      if (ev.target.closest("[data-tank-ed]") || ev.target.closest("[data-oel-cm]")) this._tankVorschau();
+    });
+    vw.addEventListener("change", (ev) => {
+      const sel = ev.target.closest('[data-tank="form"]');
+      if (!sel) return;
+      // Form gewechselt: Felder neu aufbauen, Eingaben behalten
+      const ed = sel.closest("details[data-tank-ed]");
+      const tmp = document.createElement("div");
+      tmp.innerHTML = tankEditor(tankLesen(ed));
+      const neuEd = tmp.firstElementChild;
+      ed.replaceWith(neuEd);
+      neuEd.open = true;
+      this._tankVorschau();
+    });
     vw.addEventListener("click", async (ev) => {
       const b = ev.target.closest("button");
       if (!b) return;
@@ -227,6 +369,27 @@ export function installHaushalt(cls, h) {
         if (!Number.isFinite(x) || x < 0) return;
         const [art, wie] = d.hhVorrat.split(":");
         return this._hhWs(wie === "dazu" ? { aktion: art, dazu: x } : { aktion: art, wert: x });
+      }
+      if (d.oelMessen != null) {
+        const box = b.closest(".hh-mess");
+        const x = Number(String(box.querySelector("[data-oel-cm]").value).replace(",", "."));
+        if (!Number.isFinite(x) || x < 0) return;
+        return this._hhWs({ aktion: "oel_messen", wert: x, datum: box.querySelector("[data-oel-datum]").value || heute() });
+      }
+      if (d.tankSave != null) {
+        const ed = b.closest("details[data-tank-ed]");
+        const t = tankLesen(ed);
+        const msg = ed.querySelector("[data-tank-msg]");
+        const je = vollJe(t);
+        if (!(je > 0)) {
+          msg.textContent = "Bitte Maße oder Inhalt eintragen.";
+          return;
+        }
+        if (await this._putSettings({ oeltank: t, oel_tank_l: Math.round(je * t.anzahl) })) {
+          msg.textContent = "✓ gespeichert";
+          this._hhLaden(true);
+        }
+        return;
       }
       if (d.k === "hh-hyg-jetzt") return this._hhWs({ aktion: "hygiene_jetzt" });
       if (d.k === "hh-urlaub-an") {
@@ -321,15 +484,24 @@ export function installHaushalt(cls, h) {
     const o = vo.oel || {};
     const ho = vo.holz || {};
     let vor = "";
+    const T = o.tank;
     if (o.aktiv) {
       const pct = Number(o.pct);
-      vor += `<div class="hh-tank"><div class="t oel ${Number.isFinite(pct) && pct < (Number(s.oel_warn_pct) || 20) ? "low" : ""}"><i style="height:${Number.isFinite(pct) ? pct : 0}%"></i></div>
-        <div><b style="font-size:20px">${o.stand_l == null ? "Stand eingeben" : `${fmt(o.stand_l)} l`}</b>${Number.isFinite(pct) ? ` <span class="dim">(${fmt(pct)} % von ${fmt(o.tank_l)} l)</span>` : ""}
-        <small class="dim" style="display:block">${o.je_monat != null ? `Verbrauch ca. ${fmt(o.je_monat)} l/Monat (${fmt(o.kosten_monat)} €) · reicht bis ca. ${o.reicht || "–"}` : `Verbrauch wird ${o.sensor ? "aus dem Füllstandsensor" : "aus der Brennerlaufzeit × Düse"} gelernt (ab 14 Tagen).`}</small></div></div>
-        ${o.sensor ? "" : `<div class="hh-in"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:stand">Stand setzen</button><button class="primary" data-hh-vorrat="oel:dazu">＋ getankt</button></div>`}`;
+      const knapp = Number.isFinite(pct) && pct < (Number(s.oel_warn_pct) || 20);
+      const hr = T && Number.isFinite(o.stand_l) ? tankHoehe(T, o.stand_l / Math.max(1, o.tank_l)) : Number.isFinite(pct) ? pct / 100 : 0;
+      vor += `<div class="hh-tank">${T ? tankSvg(T, hr, knapp) : `<div class="t oel ${knapp ? "low" : ""}"><i style="height:${Number.isFinite(pct) ? pct : 0}%"></i></div>`}
+        <div><b style="font-size:20px">${o.stand_l == null ? (T ? "Erste Messung eintragen" : "Stand eingeben") : `${fmt(o.stand_l)} l`}</b>${Number.isFinite(pct) ? ` <span class="dim">(${fmt(pct)} % von ${fmt(o.tank_l)} l)</span>` : ""}
+        ${T && Number.isFinite(o.stand_l) ? `<small class="dim" style="display:block">≈ ${fmt(hr * T.hmax, 0)} cm Füllhöhe${T.anzahl > 1 ? ` · ${T.anzahl} Behälter à ${fmt(T.voll_je)} l` : ""}${o.datum ? ` · Stand vom ${dat(o.datum)}` : ""}</small>` : ""}
+        <small class="dim" style="display:block">${o.je_monat != null ? `Verbrauch ca. ${fmt(o.je_monat)} l/Monat (${fmt(o.kosten_monat)} €) · reicht bis ca. ${o.reicht || "–"}` : `Verbrauch wird ${o.sensor ? "aus dem Füllstandsensor" : T ? "aus deinen Messungen" : "aus der Brennerlaufzeit × Düse"} gelernt (ab 14 Tagen).`}</small></div></div>
+        ${o.sensor ? "" : T ? `<div class="hh-in hh-mess"><input type="date" data-oel-datum value="${heute()}"><input data-oel-cm inputmode="decimal" placeholder="${T.messart === "abstand" ? "Abstand von oben" : "Füllhöhe"} in cm"><span class="dim small" data-oel-vorschau></span><button class="primary" data-oel-messen>Messung speichern</button></div>
+            <div class="hh-in"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:dazu">＋ getankt</button><span class="dim small">danach am besten gleich neu messen</span></div>`
+          : `<div class="hh-in"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:stand">Stand setzen</button><button class="primary" data-hh-vorrat="oel:dazu">＋ getankt</button></div>`}
+        ${(o.messungen || []).length ? `<details><summary class="dim small">Messungen (${o.messungen.length})</summary><table class="hh-mt"><tr><th>Datum</th><th>gemessen</th><th>Liter</th><th>verbraucht seit davor</th></tr>${o.messungen.map((m) => `<tr><td>${dat(m[0])}</td><td>${fmt(m[1], 1)} cm</td><td>${fmt(m[2])} l</td><td>${m[3] == null ? "–" : fmt(m[3]) + " l"}</td></tr>`).join("")}</table></details>` : ""}
+        ${o.faktor && Math.abs(o.faktor - 1) > 0.15 && Number(s.oel_aktiv) ? `<p class="dim small">ℹ️ Laut Messung verbraucht der Brenner ${o.faktor > 1 ? "mehr" : "weniger"} als geschätzt – die Düse liegt eher bei ${fmt((Number(s.oel_duese_lh) || 2) * o.faktor, 2)} l/h (Einstellungen › Kessel / Brenner).</p>` : ""}`;
     } else {
-      vor += `<p class="dim small">🛢️ Öltank: unter ⚙ Einstellungen › Haushalt die Tankgröße eintragen – dann rechnet die Hauszentrale Verbrauch und Reichweite.</p>`;
+      vor += `<p class="dim small">🛢️ Öltank: unten die Form und Maße deines Tanks eintragen – oder unter ⚙ Einstellungen › Haushalt die Tankgröße. Dann rechnet die Hauszentrale Stand, Verbrauch und Reichweite.</p>`;
     }
+    if (!o.sensor) vor += tankEditor(T, s);
     if (ho.aktiv) {
       vor += `<div class="hh-tank" style="margin-top:14px"><div class="t"><i style="height:${Math.min(100, ((Number(ho.ster) || 0) / Math.max(1, Number(ho.ster) || 1, 10)) * 100)}%"></i></div>
         <div><b style="font-size:20px">${ho.ster == null ? "Vorrat eingeben" : `${fmt(ho.ster, 1)} Ster`}</b>
@@ -338,7 +510,13 @@ export function installHaushalt(cls, h) {
     } else {
       vor += `<p class="dim small" style="margin-top:10px">🪵 Holzvorrat: unter ⚙ Einstellungen › Haushalt einschalten.</p>`;
     }
-    this.$("hh-vorrat").innerHTML = vor;
+    const vb = this.$("hh-vorrat");
+    if (!vb.contains(this.shadowRoot.activeElement)) {
+      const offen = !!vb.querySelector("details[data-tank-ed][open]");
+      vb.innerHTML = vor;
+      if (offen) vb.querySelector("details[data-tank-ed]").open = true;
+      this._tankVorschau();
+    }
 
     /* Urlaub */
     const u = H.urlaub || {};

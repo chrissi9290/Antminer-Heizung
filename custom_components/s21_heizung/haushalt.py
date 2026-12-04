@@ -408,11 +408,49 @@ class Haushalt:
             self.oel["stand_l"] = min(tank or 1e9, _f(self.oel.get("stand_l"), 0) + getankt)
             self.oel.setdefault("tankungen", []).append([date.today().isoformat(), round(getankt, 0)])
             self.oel["tankungen"] = self.oel["tankungen"][-20:]
+            self.oel["getankt_seit"] = _f(self.oel.get("getankt_seit"), 0) + getankt
         else:
             self.oel["stand_l"] = max(0.0, liter)
         self.oel["datum"] = date.today().isoformat()
         self._tank_gewarnt = False
         self.c.save()
+
+    def oel_messen(self, messwert_cm: float, tag: date | None = None) -> dict[str, Any]:
+        """Peilstab/Zollstock gemessen → Liter aus der Tankform. Verbrauch seit der letzten Messung wird verbucht."""
+        from .oeltank import liter, oeltank_pruefen
+
+        cfg = oeltank_pruefen(self.c._settings().get("oeltank") or {})
+        r = liter(cfg, messwert_cm)
+        tag = tag or date.today()
+        mess = self.oel.setdefault("messungen", [])
+        vorher = mess[-1] if mess else None
+        verbrauch = None
+        if vorher:
+            getankt = _f(self.oel.get("getankt_seit"), 0)
+            verbrauch = max(0.0, float(vorher[2]) + getankt - r["liter"])
+            schaetzung = _f(self.oel.get("schaetzung_seit"), 0)
+            monate = self.oel.setdefault("monate", {})
+            if schaetzung > 0:
+                # Brenner-Schätzung ist schon verbucht – nur die Abweichung in den aktuellen Monat
+                m = tag.strftime("%Y-%m")
+                monate[m] = round(max(0.0, monate.get(m, 0.0) + verbrauch - schaetzung), 2)
+                self.oel["faktor"] = round(verbrauch / schaetzung, 3) if schaetzung >= 20 else self.oel.get("faktor")
+            else:
+                # gleichmäßig auf die Tage seit der letzten Messung verteilen
+                d0 = date.fromisoformat(str(vorher[0])[:10])
+                tage = max(1, (tag - d0).days)
+                for i in range(tage):
+                    m = (d0 + timedelta(days=i + 1)).strftime("%Y-%m")
+                    monate[m] = round(monate.get(m, 0.0) + verbrauch / tage, 3)
+        mess.append([tag.isoformat(), round(messwert_cm, 1), r["liter"], round(verbrauch, 0) if verbrauch is not None else None])
+        self.oel["messungen"] = mess[-60:]
+        self.oel["stand_l"] = r["liter"]
+        self.oel["datum"] = tag.isoformat()
+        self.oel["getankt_seit"] = 0.0
+        self.oel["schaetzung_seit"] = 0.0
+        self._tank_gewarnt = False
+        self.c.save()
+        return r
 
     def holz_setzen(self, ster: float, dazu: float = 0.0) -> None:
         if dazu:
@@ -444,6 +482,7 @@ class Haushalt:
             elif 0 < dt_h < 0.1 and cfg.get("oel_aktiv") and c.labor._oel_an() and isinstance(self.oel.get("stand_l"), (int, float)):
                 l = _f(cfg.get("oel_duese_lh"), 2) * dt_h
                 self.oel["stand_l"] = max(0.0, self.oel["stand_l"] - l)
+                self.oel["schaetzung_seit"] = _f(self.oel.get("schaetzung_seit"), 0) + l
                 m = self.oel.setdefault("monate", {})
                 m[monat] = round(m.get(monat, 0.0) + l, 3)
             st = self.oel.get("stand_l")
@@ -486,6 +525,15 @@ class Haushalt:
             return None
         return (date.today() + timedelta(days=int(st / j))).strftime("%d.%m.%Y")
 
+    def _tank_info(self, cfg: dict[str, Any]) -> dict[str, Any] | None:
+        from .oeltank import hoehe_max, oeltank_pruefen, voll_je
+
+        try:
+            t = oeltank_pruefen(cfg.get("oeltank") or {})
+        except vol.Invalid:
+            return None
+        return {**t, "hmax": hoehe_max(t), "voll_je": round(voll_je(t), 0)}
+
     def vorrat_anzeige(self) -> dict[str, Any]:
         cfg = self.c._settings()
         tank = _f(cfg.get("oel_tank_l"), 0)
@@ -500,6 +548,8 @@ class Haushalt:
                 "je_monat": round(oel_tag * 30.4, 0) if oel_tag else None, "reicht": self.oel_reicht(),
                 "monate": sorted((self.oel.get("monate") or {}).items())[-13:], "tankungen": (self.oel.get("tankungen") or [])[-5:],
                 "datum": self.oel.get("datum"), "sensor": bool(self.c.ent("oel_fuellstand")),
+                "messungen": (self.oel.get("messungen") or [])[-12:][::-1], "faktor": self.oel.get("faktor"),
+                "tank": self._tank_info(cfg),
                 "kosten_monat": round(oel_tag * 30.4 * _f(cfg.get("oelpreis"), 1.0), 0) if oel_tag else None,
             },
             "holz": {

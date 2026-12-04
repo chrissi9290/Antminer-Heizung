@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "5.5.0"
+VERSION = "5.6.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -359,7 +359,8 @@ SETTINGS: dict[str, Any] = {
     "heizopt": {},  # Heizungs-Optimierer – siehe heizopt.py
     "sparen": {},  # Lernen & Sparen – siehe sparen.py
     "displays": {},
-    "kalender": {},  # Kalender-Regeln – siehe kalender.py
+    "kalender": {},
+    "oeltank": {},  # Öltank-Form und Maße für die Messung per Zollstock – siehe oeltank.py  # Kalender-Regeln – siehe kalender.py
     "archiv": {},  # eigenes Datenarchiv – siehe archiv.py
     "tarif_wp_ct": 26.0,  # Wärmepumpen-Tarif: Arbeitspreis brutto
     "tarif_wp_grund": 8.0,  # Wärmepumpen-Tarif: Grundpreis + Zähler €/Monat  # ESP-Displays (Baukasten) – siehe display.py
