@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "5.3.2"
+VERSION = "5.4.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -358,6 +358,9 @@ SETTINGS: dict[str, Any] = {
     "notfall": {},  # Notfall-Abläufe & Melder – siehe notfall.py
     "heizopt": {},  # Heizungs-Optimierer – siehe heizopt.py
     "sparen": {},  # Lernen & Sparen – siehe sparen.py
+    "displays": {},  # ESP-Displays (Baukasten) – siehe display.py
+    "nav_reihe": [],  # Reihenfolge der Menüpunkte
+    "nav_aus": [],  # ausgeblendete Menüpunkte
     "hat_miner": 1.0,  # 0 = kein Miner: nur Heizung, Räume und Hauszentrale
     "wache_kritisch": 0.0,  # Alarm-Push als kritische Mitteilung (iOS, durchbricht „Nicht stören“)  # Ersatzregel bei Sensor-Ausfall
     "ziel_sats": 0.0,  # Sats-Ziel (0 = aus)

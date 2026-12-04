@@ -158,15 +158,9 @@ export const KB_HTML = `
 
 export const ESP_HTML = `
   <section data-stab="check" class="card">
-    <div class="card-head"><h3>📟 ESPHome-Display</h3><span class="badge">Generator</span></div>
-    <p class="dim small">Fertiger ESPHome-Code für ein kleines Display neben der Heizung: Puffer, Miner, Status und Notaus. In ESPHome als neues Gerät einfügen, WLAN-Daten in secrets.yaml.</p>
-    <div class="lo-form esp-form">
-      <label>Display<select data-esp="typ"><option value="ssd1306">0,96" OLED SSD1306 (I²C, 128×64)</option><option value="st7789">1,3" TFT ST7789 (SPI, 240×240)</option><option value="ili9341">2,8" TFT ILI9341 (SPI, 320×240)</option></select></label>
-      <label>Board<select data-esp="board"><option value="esp32dev">ESP32 DevKit</option><option value="esp32-c3-devkitm-1">ESP32-C3</option><option value="d1_mini">ESP8266 D1 mini</option></select></label>
-      <label>Gerätename<input data-esp="name" value="energiezentrale-display"></label>
-    </div>
-    <div class="ed-actions static"><button class="primary small" data-k="esp-go">Code erzeugen</button><button class="ghost small" data-k="esp-copy">📋 Kopieren</button><span class="ed-msg" data-k="esp-msg"></span></div>
-    <textarea class="esp-code" data-k="esp-code" readonly hidden></textarea>
+    <div class="card-head"><h3>📟 ESP-Displays</h3><span class="badge">Baukasten</span></div>
+    <p class="dim small">Displays für ESPHome stellst du jetzt unter „🎛️ Ansichten“ zusammen: viele Display-Typen, mehrere Seiten, eigene Inhalte und eine Vorschau mit echten Werten.</p>
+    <div class="ed-actions static"><button class="primary small" data-gehe="display">Zu den Ansichten</button></div>
   </section>
   <section data-stab="check" class="card">
     <h3>❓ Begriffe einfach erklärt</h3>

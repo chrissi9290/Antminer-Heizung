@@ -2,22 +2,31 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.3.2";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.3.2";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.3.2";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.3.2";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.3.2";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.3.2";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.3.2";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.3.2";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.3.2";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.3.2";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.4.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.4.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.4.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.4.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.4.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.4.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.4.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.4.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=5.4.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.4.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.4.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "5.3.2";
+const PANEL_VERSION = "5.4.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["5.4.0", [
+    ["<b>📟 Display-Baukasten:</b> Neue Seite „🎛️ Ansichten“. 12 gängige ESP-Displays zur Auswahl (OLED SSD1306/SH1106/SSD1309, TFT ST7789/ILI9341/ILI9488, Cheap Yellow Display mit Touch, TTGO T-Display, E-Paper 2,9\"/4,2\"), beliebig viele Displays und Seiten, 13 Bausteine (große Werte, Puffer-Grafik, Energiefluss, Verlauf, Räume, Uhr …), Vorlagen, Vorschau mit echten Werten und fertiger ESPHome-Code zum Kopieren oder Herunterladen.", "<b>ESP display builder.</b>"],
+    ["<b>🧭 Menü sortieren:</b> Reihenfolge der Seiten oben in der Leiste selbst festlegen und einzelne Seiten ausblenden.", "<b>Reorder and hide menu tabs.</b>"],
+  ]],
+  ["5.3.3", [
+    ["<b>🔧 „Heizung optimieren“ blieb leer:</b> Wurde die Seite geöffnet, während die Hauszentrale noch startete, kam nichts mehr. Jetzt steht „lädt …“, die Seite lädt von selbst nach und zeigt bei einem Fehler den Grund an.", "<b>Heating optimiser page no longer stays empty.</b>"],
+    ["<b>„Startet …“ im Kopf:</b> Im Handbetrieb (und ohne Miner) blieb der Status nach einem Neustart auf „Startet …“ stehen – jetzt steht dort z. B. „Handbetrieb – Miner aus“.", "<b>Status no longer stuck at “Starting …”.</b>"],
+  ]],
   ["5.3.2", [
     ["<b>📍 Eigener Raumfühler je Raum:</b> Jeder Raum kann einen separaten Temperaturfühler bekommen – wahlweise nur zum Messen & Lernen, ohne die Thermostate zu beeinflussen. Ist ein Fühler eingetragen, lernt die Hauszentrale nur mit ihm. Einstellbar unter „🌡️ Räume“ und direkt bei „Lernt mit & spart“ › Raum-Wärmemodell.", "<b>Separate room sensor per room (measure & learn only).</b>"],
   ]],
@@ -1897,7 +1906,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "settings"];
+    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -1920,6 +1929,7 @@ class S21HeizungPanel extends HTMLElement {
       if (v === "anlage") this._loadAnlage();
       this._zentraleZeigen(v);
       if (v === "heizopt") this._hoZeigen();
+      if (v === "display") this._dspZeigen();
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
       if (v === "strategie") {
@@ -2897,8 +2907,15 @@ class S21HeizungPanel extends HTMLElement {
     this.classList.toggle("ohne-miner", ohneMiner);
     if (ohneMiner) ["mining", "labor", "fahrplan"].forEach((v) => (weg[v] = true));
     weg.strategie = !Number(s.wp_puffer) || s.kessel === "wp" || this._ueb() || ohneMiner;
-    const sig = JSON.stringify(weg);
+    (this._navStandard ? this._navStandard() : []).forEach((v) => {
+      if (!(v in weg)) weg[v] = false;
+    });
+    (s.nav_aus || []).forEach((v) => {
+      if (!["settings", "display"].includes(v)) weg[v] = true;
+    });
+    const sig = JSON.stringify([weg, s.nav_reihe || []]);
     if (sig === this._ansichtSig) return;
+    if (this._navOrdnen) this._navOrdnen();
     this._ansichtSig = sig;
     Object.entries(weg).forEach(([v, aus]) => {
       const b = this.shadowRoot.querySelector(`.nav [data-view="${v}"]`);
@@ -6677,6 +6694,7 @@ const TEMPLATE = `
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
   <button data-view="labor">🧪 Miner-Labor</button>
+  ${DSP_NAV}
   <button data-view="settings">⚙️ Einstellungen</button>
 </nav>
 
@@ -7148,6 +7166,7 @@ ${HH_HTML}
 ${STRAT_HTML}
 ${ZENTRALE_HTML}
 ${HO_HTML}
+${DSP_HTML}
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
@@ -7556,6 +7575,7 @@ ${STRAT_CSS}
 ${ZIEL_CSS}
 ${ZENTRALE_CSS}
 ${HO_CSS}
+${DSP_CSS}
 ${FLUSS_CSS}
 .ef-card { margin-bottom: 16px; } .ef-card [data-k="ef-svg"] { max-width: 820px; margin: 0 auto; }
 .nav button[hidden] { display: none !important; }
@@ -8298,4 +8318,5 @@ installStrategie(S21HeizungPanel, { fmt, escapeHtml, locale: () => LOCALE });
 installZiele(S21HeizungPanel, { fmt, escapeHtml });
 installZentrale(S21HeizungPanel, { fmt, escapeHtml });
 installHeizopt(S21HeizungPanel, { fmt, escapeHtml });
+installDisplay(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

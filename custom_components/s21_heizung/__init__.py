@@ -207,6 +207,14 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .sparen import sparen_pruefen
 
             out[key] = sparen_pruefen(val)
+        elif key == "displays":
+            from .display import displays_pruefen
+
+            out[key] = displays_pruefen(val)
+        elif key in ("nav_reihe", "nav_aus"):
+            from .display import nav_pruefen
+
+            out[key] = nav_pruefen(val)
         elif key == "heizopt":
             from .heizopt import heizopt_pruefen
 
@@ -1391,12 +1399,20 @@ def ws_heizopt(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     elif msg["aktion"] == "exp_stop":
         h.experiment_stoppen()
     elif msg["aktion"] == "bericht":
-        connection.send_result(msg["id"], {"bericht": h.raum_bericht(msg.get("monat"))})
+        try:
+            connection.send_result(msg["id"], {"bericht": h.raum_bericht(msg.get("monat"))})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Heizung optimieren: Raumbericht fehlgeschlagen", exc_info=True)
+            connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
         return
     elif msg["aktion"] in ("sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen", "raum_fuehler"):
         hass.async_create_task(_ws_sparen(hass, connection, msg, ctrl))
         return
-    connection.send_result(msg["id"], h.anzeige())
+    try:
+        connection.send_result(msg["id"], h.anzeige())
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Heizung optimieren: Anzeige fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
 
 
 async def _ws_sparen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict, ctrl: Any) -> None:
@@ -1436,7 +1452,15 @@ async def _ws_sparen(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     except (ValueError, vol.Invalid) as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
-    connection.send_result(msg["id"], {"sparen": sp.anzeige(), "info": info})
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Lernen & Sparen: %s fehlgeschlagen", msg["aktion"], exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
+        return
+    try:
+        connection.send_result(msg["id"], {"sparen": sp.anzeige(), "info": info})
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Lernen & Sparen: Anzeige fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/warum"})

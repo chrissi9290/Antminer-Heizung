@@ -790,6 +790,13 @@ class Controller:
                 self.save()
         except Exception:  # noqa: BLE001 – Regelung darf nie stehenbleiben
             _LOGGER.exception("Hauszentrale: Fehler in der Regelung")
+        try:
+            if self.status == "Startet …" and (self.mode() != "Automatik" or not self.hat_miner()):
+                # Im Handbetrieb (oder ohne Miner) setzt auto() keinen Status – sonst stünde dauerhaft „Startet …“ da
+                zeit = dt_util.now().strftime("%H:%M")
+                self.status = self.grund = (f"Nur Heizung & Haus ({zeit})" if not self.hat_miner() else f"Handbetrieb – {'Miner läuft' if self.running() else 'Miner aus'} ({zeit})")
+        except Exception:  # noqa: BLE001
+            pass
         self.publish()
 
     def busy(self) -> bool:
