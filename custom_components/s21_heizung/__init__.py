@@ -207,6 +207,14 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .sparen import sparen_pruefen
 
             out[key] = sparen_pruefen(val)
+        elif key == "kalender":
+            from .kalender import kalender_pruefen
+
+            out[key] = kalender_pruefen(val)
+        elif key == "archiv":
+            from .archiv import archiv_pruefen
+
+            out[key] = archiv_pruefen(val)
         elif key == "displays":
             from .display import displays_pruefen
 
@@ -1271,7 +1279,7 @@ def ws_ziele(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         vol.Optional("aktion", default="daten"): vol.In(["daten", "modus", "szene", "szene_speichern", "szene_loeschen", "schalten", "import_ha"]),
         vol.Optional("modus"): str,
         vol.Optional("stunden"): vol.Coerce(float),
-        vol.Optional("id"): str,
+        vol.Optional("ziel"): str,  # nie "id" – das ist die Nachrichten-Nummer von Home Assistant
         vol.Optional("name"): str,
         vol.Optional("raum"): str,
         vol.Optional("entities"): [str],
@@ -1294,7 +1302,7 @@ async def ws_haus(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
             h.modus_setzen(str(msg.get("modus") or "auto"), msg.get("stunden"))
             await h.tick()
         elif a == "szene":
-            info = await h.szene(str(msg.get("id") or ""))
+            info = await h.szene(str(msg.get("ziel") or ""))
         elif a == "import_ha":
             connection.send_result(msg["id"], {"haus": h.anzeige(), "vorschlag": h.import_ha(), "info": ""})
             return
@@ -1314,7 +1322,7 @@ async def ws_haus(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
                 cfg["szenen"] = [x for x in cfg["szenen"] if x["name"].lower() != name.lower()] + [sz]
                 info = f"Szene „{name}“ mit {len(sz['schritte'])} Geräten gespeichert"
             else:
-                cfg["szenen"] = [x for x in cfg["szenen"] if x["id"] != msg.get("id")]
+                cfg["szenen"] = [x for x in cfg["szenen"] if x["id"] != msg.get("ziel")]
             neu_cfg = haus_pruefen(cfg)
             stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
             hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "haus": neu_cfg}})
@@ -1378,10 +1386,41 @@ async def ws_wache(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/mehr",
+        vol.Required("teil"): vol.In(["akku", "kalender", "archiv"]),
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "abrufen"]),
+    }
+)
+@websocket_api.async_response
+async def ws_mehr(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Akku-Gesundheit, Kalender und Datenarchiv."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    try:
+        if msg["teil"] == "akku":
+            res: dict[str, Any] = {"akku": ctrl.akku.anzeige(time.time())}
+        elif msg["teil"] == "kalender":
+            if msg["aktion"] == "abrufen":
+                await ctrl.kalender.abrufen()
+                ctrl.save()
+            res = {"kalender": ctrl.kalender.anzeige()}
+        else:
+            res = {"archiv": await ctrl.archiv.anzeige()}
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Hauszentrale: %s fehlgeschlagen", msg["teil"], exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/heizopt",
         vol.Optional("aktion", default="daten"): vol.In(["daten", "exp_start", "exp_stop", "bericht", "sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen", "raum_fuehler"]),
         vol.Optional("monat"): str,
-        vol.Optional("id"): str,
+        vol.Optional("ziel"): str,  # nie "id" – das ist die Nachrichten-Nummer von Home Assistant
         vol.Optional("sensor"): str,
         vol.Optional("nachfuehren"): bool,
     }
@@ -1420,14 +1459,14 @@ async def _ws_sparen(hass: HomeAssistant, connection: websocket_api.ActiveConnec
     info = ""
     try:
         if msg["aktion"] == "geraet_bereit":
-            b = await sp.bereit(str(msg.get("id") or ""))
+            b = await sp.bereit(str(msg.get("ziel") or ""))
             info = f"Start {b['start_txt']}" + (f" – spart {b['spart']:.2f} €".replace(".", ",") if b["spart"] >= 0.01 else " – jetzt ist schon günstig")
         elif msg["aktion"] == "geraet_abbrechen":
-            await sp.abbrechen(str(msg.get("id") or ""))
+            await sp.abbrechen(str(msg.get("ziel") or ""))
         elif msg["aktion"] == "raum_fuehler":
             from .raeume import raeume_pruefen
 
-            rid = str(msg.get("id") or "")
+            rid = str(msg.get("ziel") or "")
             sensor = str(msg.get("sensor") or "").strip()
             if sensor and not sensor.startswith(("sensor.", "input_number.", "number.")):
                 raise ValueError("Bitte einen Temperatur-Sensor wählen")
@@ -1440,7 +1479,7 @@ async def _ws_sparen(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         elif msg["aktion"] == "plan_uebernehmen":
             from .raeume import raeume_pruefen
 
-            rid = str(msg.get("id") or "")
+            rid = str(msg.get("ziel") or "")
             r = next((x for x in sp._raeume() if x["id"] == rid), None)
             v = sp.zeitplan_vorschlag(r) if r else None
             if not v or not v.get("ok"):
@@ -1797,7 +1836,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren
@@ -1805,6 +1844,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             view_registrieren(hass)
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Überwachung: Bild-Adresse nicht registriert", exc_info=True)
+        try:
+            from .archiv import view_registrieren as archiv_view
+
+            archiv_view(hass, lambda: getattr(hass.data.get(DOMAIN, {}).get("controller"), "archiv", None))
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Archiv: Download-Adresse nicht registriert", exc_info=True)
         store["static_registered"] = True
 
     await panel_custom.async_register_panel(

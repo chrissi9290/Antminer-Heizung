@@ -43,9 +43,15 @@ class PvCheck:
         self.geaendert = False
         self._null_seit: dict[str, float] = {}
         self._gemeldet: dict[str, str] = dict(d.get("gemeldet") or {})
+        # Stundenprofil (Verschattung): je Uhrzeit erzeugt / Prognose in kWh, langsam vergessend
+        st = d.get("stunden") or []
+        self.stunden: list[list[float]] = [list(map(float, x)) for x in st] if len(st) == 24 else [[0.0, 0.0] for _ in range(24)]
+        # Monate (Verschmutzung, Alterung): erzeugt / Prognose je Monat
+        self.monate: dict[str, list[float]] = {k: list(map(float, v)) for k, v in (d.get("monate") or {}).items()}
 
     def daten(self) -> dict[str, Any]:
-        return {"tage": self.tage[-60:], "heute": self.heute, "gemeldet": self._gemeldet}
+        return {"tage": self.tage[-60:], "heute": self.heute, "gemeldet": self._gemeldet, "stunden": [[round(a, 3), round(b, 3)] for a, b in self.stunden],
+                "monate": dict(sorted(self.monate.items())[-48:])}
 
     def tick(self, tag: str, stunde: int, sek: float, pv1: float | None, pv2: float | None, prog_heute: float | None, prog_jetzt: float | None, sonne: bool, mono: float, grenze: float = 65.0) -> list[tuple[str, str]]:
         """Alle 15 s. Gibt zu sendende Meldungen [(art, text)] zurück."""
@@ -54,6 +60,12 @@ class PvCheck:
             if self.heute.get("d"):
                 self.tage.append({k: self.heute.get(k) for k in ("d", "ist", "ist1", "ist2", "prog")})
                 self.tage = self.tage[-60:]
+                if (self.heute.get("prog") or 0) >= 2 and self.heute.get("ist") is not None:
+                    m = self.monate.setdefault(str(self.heute["d"])[:7], [0.0, 0.0])
+                    m[0] += float(self.heute["ist"])
+                    m[1] += float(self.heute["prog"])
+                # Stundenprofil: ältere Tage zählen jeden Tag etwas weniger (≈ letzte 4–6 Wochen)
+                self.stunden = [[a * 0.97, b * 0.97] for a, b in self.stunden]
             self.heute = {"d": tag, "ist": 0.0, "ist1": 0.0, "ist2": None if pv2 is None else 0.0, "prog": None}
             self.geaendert = True
         h = sek / 3600
@@ -62,6 +74,9 @@ class PvCheck:
         if pv2 is not None:
             self.heute["ist2"] = (self.heute.get("ist2") or 0.0) + max(0.0, pv2) / 1000 * h
         self.heute["ist"] = (self.heute.get("ist1") or 0.0) + (self.heute.get("ist2") or 0.0)
+        if prog_jetzt is not None and 0 <= stunde < 24 and (pv1 is not None or pv2 is not None) and prog_jetzt >= 0:
+            self.stunden[stunde][0] += max(0.0, (pv1 or 0.0) + (pv2 or 0.0)) / 1000 * h
+            self.stunden[stunde][1] += max(0.0, prog_jetzt) / 1000 * h
         if prog_heute is not None and prog_heute > 0 and 5 <= stunde <= 11:
             self.heute["prog"] = max(float(self.heute.get("prog") or 0), prog_heute)
         # Ausfall am Tag: Prognose sagt Sonne, Wechselrichter liefert 30 min nichts
@@ -97,4 +112,56 @@ class PvCheck:
         alle = [*self.tage, {k: self.heute.get(k) for k in ("d", "ist", "ist1", "ist2", "prog")}]
         b = bewerten([t for t in alle if t.get("d")], grenze)
         b["heute"] = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in self.heute.items()}
+        b.update(profil(self.stunden))
+        b.update(monatstrend(self.monate))
         return b
+
+
+def profil(stunden: list[list[float]]) -> dict[str, Any]:
+    """Je Uhrzeit: erzeugt im Verhältnis zur Prognose. Deutlich schwächere Stunden deuten auf Verschattung."""
+    gesamt_prog = sum(b for _a, b in stunden)
+    out: dict[str, Any] = {"profil": [], "profil_text": ""}
+    if gesamt_prog < 20:
+        return out
+    werte = []
+    for h, (a, b) in enumerate(stunden):
+        if b >= gesamt_prog * 0.02:
+            werte.append((h, a / b))
+    out["profil"] = [{"h": h, "pct": round(r * 100)} for h, r in werte]
+    if len(werte) < 5:
+        return out
+    basis = median(r for _h, r in werte)
+    schwach = [h for h, r in werte if basis > 0 and r < basis * 0.6]
+    if schwach:
+        # zusammenhängende Bereiche
+        bereiche: list[list[int]] = []
+        for h in schwach:
+            if bereiche and h == bereiche[-1][-1] + 1:
+                bereiche[-1].append(h)
+            else:
+                bereiche.append([h])
+        teile = [f"{x[0]}–{x[-1] + 1} Uhr" for x in bereiche]
+        pct = round(sum(r for h, r in werte if h in schwach) / len(schwach) / basis * 100)
+        out["profil_text"] = f"{' und '.join(teile)} liefert die Anlage nur etwa {pct} % des Üblichen – Verschattung (Baum, Gebäude, Schnee) oder die Ausrichtung in der Prognose prüfen."
+        out["profil_schwach"] = schwach
+    return out
+
+
+def monatstrend(monate: dict[str, list[float]]) -> dict[str, Any]:
+    """Verhältnis erzeugt/Prognose je Monat und Vergleich mit dem Vorjahresmonat (Verschmutzung, Alterung)."""
+    liste = [{"monat": k, "pct": round(v[0] / v[1] * 100), "ist": round(v[0]), "prog": round(v[1])} for k, v in sorted(monate.items()) if v[1] >= 15]
+    out: dict[str, Any] = {"monate": liste[-13:], "trend_text": ""}
+    vergleiche = []
+    for m in liste[-3:]:
+        j, mo = m["monat"].split("-")
+        vj = next((x for x in liste if x["monat"] == f"{int(j) - 1}-{mo}"), None)
+        if vj and vj["pct"] > 0:
+            vergleiche.append(m["pct"] / vj["pct"] - 1)
+    if vergleiche:
+        d = sum(vergleiche) / len(vergleiche) * 100
+        out["trend_pct"] = round(d)
+        if d <= -8:
+            out["trend_text"] = f"Gegenüber dem Vorjahr liefert die Anlage im Verhältnis zur Prognose etwa {-d:.0f} % weniger – Verschmutzung (Pollen, Laub, Vogelkot) oder Alterung? Normal ist höchstens 0,5 % weniger pro Jahr."
+        else:
+            out["trend_text"] = f"Gegenüber dem Vorjahr {'+' if d >= 0 else ''}{d:.0f} % – unauffällig."
+    return out

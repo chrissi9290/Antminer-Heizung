@@ -432,7 +432,7 @@ export function installHeizopt(cls, h) {
         const box = fz.closest("[data-spfz]");
         const sensor = box.querySelector("[data-spfs]").value;
         try {
-          const r = await this._hass.callWS({ type: "s21_heizung/heizopt", aktion: "raum_fuehler", id: fz.dataset.spfsave, sensor, nachfuehren: !!sensor && box.querySelector("[data-spfn]").checked });
+          const r = await this._hass.callWS({ type: "s21_heizung/heizopt", aktion: "raum_fuehler", ziel: fz.dataset.spfsave, sensor, nachfuehren: !!sensor && box.querySelector("[data-spfn]").checked });
           this._sp = r.sparen;
           this._spInfo = "";
           fz.textContent = "✓";
@@ -485,7 +485,7 @@ export function installHeizopt(cls, h) {
       if (be || ab || pl) {
         if (pl && !confirm("Vorgeschlagenen Zeitplan für diesen Raum übernehmen? Der bisherige Plan wird ersetzt.")) return;
         try {
-          const r = await this._hass.callWS({ type: "s21_heizung/heizopt", aktion: be ? "geraet_bereit" : ab ? "geraet_abbrechen" : "plan_uebernehmen", id: (be || ab || pl).dataset[be ? "spbereit" : ab ? "spabbr" : "spplan"] });
+          const r = await this._hass.callWS({ type: "s21_heizung/heizopt", aktion: be ? "geraet_bereit" : ab ? "geraet_abbrechen" : "plan_uebernehmen", ziel: (be || ab || pl).dataset[be ? "spbereit" : ab ? "spabbr" : "spplan"] });
           this._sp = r.sparen;
           this._spInfo = r.info || "";
         } catch (e) {

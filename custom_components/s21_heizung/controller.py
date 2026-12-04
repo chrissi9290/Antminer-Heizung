@@ -387,6 +387,9 @@ class Controller:
         from .notfall import Notfall
         from .heizopt import Heizopt
         from .sparen import Sparen
+        from .akku import AkkuGesundheit
+        from .kalender import Kalender
+        from .archiv import Archiv
 
         self.ki = Lernen(self)
         self.hashmarkt = Hashmarkt(self)
@@ -400,6 +403,10 @@ class Controller:
         self.notfall = Notfall(self)
         self.heizopt = Heizopt(self)
         self.sparen = Sparen(self)
+        self.akku = AkkuGesundheit(self)
+        self.kalender = Kalender(self)
+        self.archiv = Archiv(self)
+        self._archiv_putz = -1e9
         self._wache_putz = -1e9
         self._ziele_at = -1e9
         self.warum_daten: dict[str, Any] = {}
@@ -525,14 +532,15 @@ class Controller:
     def akku_w(self) -> float | None:
         """Summe der Ladeleistung aller Speicher (W, Laden positiv)."""
         summe, da = 0.0, False
-        for _soc, rolle, _kwh in self.SPEICHER:
+        for i, (_soc, rolle, _kwh) in enumerate(self.SPEICHER):
             v = self.f(rolle)
             if v is None:
                 continue
             unit = (self.attr(rolle, "unit_of_measurement") or "W").lower()
             if unit == "kw":
                 v *= 1000
-            summe += -v if self.cfg("speicher_vorzeichen") else v
+            # je Speicher einstellbar: 1 = Sensor meldet Laden negativ (positiv = Abgabe ins Haus)
+            summe += -v if self.cfg("speicher_vorzeichen" if i == 0 else f"speicher{i + 1}_vorzeichen") else v
             da = True
         return summe if da else None
 
@@ -758,6 +766,18 @@ class Controller:
                 self.muell.tick_push()
             await self.netzladen_tick()
             self.pvcheck_tick()
+            for name, fn in (("Akku-Gesundheit", lambda: self.akku.tick(time.time(), dt_util.now().strftime("%Y-%m"))), ("Archiv", self.archiv.tick)):
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Hauszentrale: %s fehlgeschlagen", name, exc_info=True)
+            if time.monotonic() - self._archiv_putz > 86400:
+                self._archiv_putz = time.monotonic()
+                self.hass.async_add_executor_job(self.archiv.aufraeumen)
+            try:
+                await self.kalender.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Kalender: Fehler", exc_info=True)
             await self.prognose_tick()
             if not self.hat_puffer() and not self.kuehler() and self.hk_pumpe() is False and self.running() and self.mode() == "Automatik":
                 self.next_auto = 0  # ohne Puffer: Heizkreis steht – sofort abschalten, nicht erst beim nächsten Takt
@@ -2388,6 +2408,8 @@ class Controller:
         self.notfall.laden(data.get("notfall"))
         self.heizopt.laden(data.get("heizopt"))
         self.sparen.laden(data.get("sparen"))
+        self.akku.laden(data.get("akku"))
+        self.kalender.laden(data.get("kalender"))
         try:
             await self.vorschau.laden()
         except Exception:  # noqa: BLE001
@@ -2395,7 +2417,7 @@ class Controller:
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten()}, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen

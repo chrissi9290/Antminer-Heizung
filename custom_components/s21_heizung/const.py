@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "5.4.0"
+VERSION = "5.5.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -68,11 +68,11 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("pv_prognose_heute", "sensor.energy_production_today", ["sensor"], "PV-Prognose heute gesamt (kWh, optional)", "PV forecast today total (kWh)"),
         ("pv_prognose_jetzt", "sensor.power_production_now", ["sensor"], "PV-Prognose Leistung jetzt (W, optional)", "PV forecast power now (W)"),
         ("speicher_soc", "", ["sensor"], "Speicher 1 Ladestand (%)", "Battery 1 SOC (%)"),
-        ("speicher_leistung", "", ["sensor"], "Speicher 1 Leistung (W – Laden positiv)", "Battery 1 power (W, charge positive)"),
+        ("speicher_leistung", "", ["sensor"], "Speicher 1 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 1 power (W, charge positive)"),
         ("speicher2_soc", "", ["sensor"], "Speicher 2 Ladestand (%, optional)", "Battery 2 SOC (%)"),
-        ("speicher2_leistung", "", ["sensor"], "Speicher 2 Leistung (W – Laden positiv)", "Battery 2 power (W)"),
+        ("speicher2_leistung", "", ["sensor"], "Speicher 2 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 2 power (W)"),
         ("speicher3_soc", "", ["sensor"], "Speicher 3 Ladestand (%, optional)", "Battery 3 SOC (%)"),
-        ("speicher3_leistung", "", ["sensor"], "Speicher 3 Leistung (W – Laden positiv)", "Battery 3 power (W)"),
+        ("speicher3_leistung", "", ["sensor"], "Speicher 3 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 3 power (W)"),
         ("netzladen_schalter", "", ["switch", "input_boolean", "script"], "Speicher aus dem Netz laden (Schalter, optional)", "Charge battery from grid (switch)"),
     ],
     "miner": [
@@ -358,7 +358,11 @@ SETTINGS: dict[str, Any] = {
     "notfall": {},  # Notfall-Abläufe & Melder – siehe notfall.py
     "heizopt": {},  # Heizungs-Optimierer – siehe heizopt.py
     "sparen": {},  # Lernen & Sparen – siehe sparen.py
-    "displays": {},  # ESP-Displays (Baukasten) – siehe display.py
+    "displays": {},
+    "kalender": {},  # Kalender-Regeln – siehe kalender.py
+    "archiv": {},  # eigenes Datenarchiv – siehe archiv.py
+    "tarif_wp_ct": 26.0,  # Wärmepumpen-Tarif: Arbeitspreis brutto
+    "tarif_wp_grund": 8.0,  # Wärmepumpen-Tarif: Grundpreis + Zähler €/Monat  # ESP-Displays (Baukasten) – siehe display.py
     "nav_reihe": [],  # Reihenfolge der Menüpunkte
     "nav_aus": [],  # ausgeblendete Menüpunkte
     "hat_miner": 1.0,  # 0 = kein Miner: nur Heizung, Räume und Hauszentrale
@@ -501,7 +505,9 @@ SETTINGS: dict[str, Any] = {
     "speicher_min_soc": 80.0,  # % – darunter kein Miner aus PV
     "speicher_hyst": 5.0,  # % Hysterese
     "speicher_umleiten": 1.0,  # Ladeleistung über Mindest-SOC darf an den Miner
-    "speicher_vorzeichen": 0.0,  # 1 = Sensor meldet Laden negativ
+    "speicher_vorzeichen": 0.0,  # Speicher 1: 1 = Sensor meldet Laden negativ (positiv = Abgabe ins Haus)
+    "speicher2_vorzeichen": 0.0,  # Speicher 2
+    "speicher3_vorzeichen": 0.0,  # Speicher 3
     # Netzbezug
     "netz_max_w": 0.0,  # W – höchster Netzbezug des Hauses, 0 = aus
     # Kamin

@@ -466,6 +466,9 @@ class Sparen:
         cfg = self.cfg()
         if int(self.ww.get("n", 0)) < 20:
             return
+        kal = getattr(self.c, "kalender", None)
+        if kal is not None and kal.ww_pausiert():
+            return  # Urlaub laut Kalender: kein Warmwasser vorladen
         fenster = self.ww_fenster(n.weekday())
         h = n.hour + n.minute / 60
         # Laden kurz vor dem nächsten Zapf-Fenster

@@ -145,6 +145,17 @@ class Wache:
                 out.append(st.entity_id)
         return [x for x in sorted(set(out)) if x not in cfg["ignorieren"]]
 
+    def _melder_am_geraet(self, kam: str) -> list[str]:
+        """Melder (binary_sensor/event), die zum selben Gerät wie die Kamera gehören – als Vorschlag."""
+        try:
+            ereg, _ = self._registry()
+            ke = ereg.async_get(kam)
+            if ke is None or not ke.device_id:
+                return []
+            return sorted(e.entity_id for e in ereg.entities.values() if e.device_id == ke.device_id and e.entity_id.split(".")[0] in ("binary_sensor", "event"))
+        except Exception:  # noqa: BLE001
+            return []
+
     def ist_aussen(self, eid: str) -> bool:
         cfg = self.cfg()
         if cfg["aussen"]:
@@ -244,7 +255,13 @@ class Wache:
             if gedrueckt:
                 self.c.hass.async_create_task(self.klingel(gid))
             return
-        if neu is None or neu.wert != "on" or (alt is not None and alt.wert == "on"):
+        if neu is None:
+            return
+        if gid.startswith("event."):
+            # Ereignis-Entitäten (z. B. „Person erkannt“ mancher Kameras): jede neue Meldung zählt
+            if alt is None or neu.wert == alt.wert or neu.wert in ("unavailable", "unknown") or alt.wert == "unavailable":
+                return
+        elif neu.wert != "on" or (alt is not None and alt.wert == "on"):
             return
         self.c.hass.async_create_task(self.ausgeloest(gid))
 
@@ -419,7 +436,7 @@ class Wache:
             st = hass.states.get(k)
             if st is None:
                 continue
-            kams.append({"id": k, "name": st.attributes.get("friendly_name") or k, "zustand": st.state})
+            kams.append({"id": k, "name": st.attributes.get("friendly_name") or k, "zustand": st.state, "melder_geraet": self._melder_am_geraet(k)})
         ausl = []
         for a in self.ausloeser():
             st = hass.states.get(a)

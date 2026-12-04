@@ -155,6 +155,8 @@ export const SOLAR_CSS = `
 `;
 
 const FARBEN = { pv: "#f7931a", verb: "#4a90e2", einsp: "#3fb950", bezug: "#e5534b", akku: "#2fb7a5", miner: "#c678dd", prog: "#ffb74d" };
+/* je Speicher: Sensor meldet Laden negativ? (Einstellungen › Hausspeicher) */
+const VZ = (s, i) => Number((s || {})[i ? `speicher${i + 1}_vorzeichen` : "speicher_vorzeichen"]) === 1;
 const SPEICHER = [
   ["speicher_soc", "speicher_leistung", "speicher_kwh"],
   ["speicher2_soc", "speicher2_leistung", "speicher2_kwh"],
@@ -215,7 +217,7 @@ export function installSolar(cls, h) {
     return SPEICHER.map(([socR, wR, kwhK], i) => {
       if (!cfg[socR] && !cfg[wR]) return null;
       let w = this._sW(wR);
-      if (Number.isFinite(w) && Number(s.speicher_vorzeichen)) w = -w;
+      if (Number.isFinite(w) && VZ(s, i)) w = -w;
       return { nr: i + 1, soc: this.num(socR), w, kwh: Number(s[kwhK]) || 10 };
     }).filter(Boolean);
   };
@@ -420,7 +422,7 @@ export function installSolar(cls, h) {
           const imp = Number(s.netz_negativ) ? e : -e;
           add(t, imp >= 0 ? "bezug" : "einsp", Math.abs(imp));
         } else {
-          const l = Number(s.speicher_vorzeichen) ? -e : e;
+          const l = VZ(s, Math.max(0, SPEICHER.findIndex((x) => cfg[x[1]] === id))) ? -e : e;
           add(t, l >= 0 ? "laden" : "entladen", Math.abs(l));
         }
       })
@@ -618,7 +620,7 @@ export function installSolar(cls, h) {
     const pv = pv1.map(([t, v]) => [t, Math.max(0, v + weitere.reduce((a, m) => a + (m.get(t) || 0), 0))]);
     const netzRaw = ser("netz").map(([t, v]) => [t, Number(s.netz_negativ) ? v : -v]);
     const akkuM = new Map();
-    SPEICHER.forEach(([, wR]) => ser(wR).forEach(([t, v]) => akkuM.set(t, (akkuM.get(t) || 0) + (Number(s.speicher_vorzeichen) ? -v : v))));
+    SPEICHER.forEach(([, wR], i) => ser(wR).forEach(([t, v]) => akkuM.set(t, (akkuM.get(t) || 0) + (VZ(s, i) ? -v : v))));
     const pvM = map(pv);
     let verb = ser("haus_verbrauch");
     if (!verb.length) verb = netzRaw.map(([t, n]) => [t, Math.max(0, (pvM.get(t) || 0) + n - (akkuM.get(t) || 0))]);

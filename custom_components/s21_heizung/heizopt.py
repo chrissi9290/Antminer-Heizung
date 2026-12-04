@@ -241,6 +241,16 @@ class Heizopt:
     # ------------------------------------------------------------ Hook in die Raumregelung
     def anpassen(self, r: dict[str, Any], soll: float, grund: str, komfort: bool | None, jetzt: datetime) -> tuple[float, str]:
         cfg = self.cfg()
+        # Kalender (Urlaub, Gäste, Homeoffice …)
+        kal = getattr(self.c, "kalender", None)
+        if kal is not None:
+            try:
+                komfort_temp = max([p["temp"] for p in r.get("plan") or []] or [soll])
+                soll2, grund2 = kal.anpassen(r, soll, grund, komfort_temp)
+                if grund2 != grund:
+                    return soll2, grund2
+            except Exception:  # noqa: BLE001
+                pass
         # 9 Experiment „ohne Nachtabsenkung“
         if self.exp.get("aktiv") and self.exp.get("phase") == "ohne" and komfort is False and r.get("modus") == "auto":
             k = max([p["temp"] for p in r.get("plan") or []] or [soll])
