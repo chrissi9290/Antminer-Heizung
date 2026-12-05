@@ -3,7 +3,9 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
 ![Lizenz](https://img.shields.io/badge/Lizenz-MIT-green.svg)
 
-**Eine Seite für dein ganzes Haus:** PV und Strom, Heizung und Wärmepumpe, Räume, Licht und Geräte, Anwesenheit, Kameras – und wer mag, heizt mit der Abwärme von Bitcoin-Minern. Die Hauszentrale ist eine Integration für Home Assistant mit eigener Vollbild-Seite in der Seitenleiste. Sie **regelt selbst**, **lernt dein Haus kennen** und zeigt, wo sich Geld sparen lässt. Alles wird **direkt auf der Seite eingestellt** – ohne YAML, ohne Cloud, ohne Abo.
+**Dein eigener Energiemanager:** Sonne, Hausspeicher, dynamischer Strompreis, Wärmepumpe, E-Auto und Räume – vorausschauend geplant, jede Entscheidung mit Begründung. Dazu Heizung, Licht, Anwesenheit und Kameras auf einer Seite. Und wer einen Bitcoin-Miner hat, heizt mit seiner Abwärme – als Bonus.
+
+Die Hauszentrale läuft in Home Assistant mit eigener Vollbild-Seite – oder als **eigenständige Box** auf einem Raspberry Pi. Speicher (SMA, Huawei, Sungrow, Fox ESS, Marstek, Victron, Fronius, Zendure, Hoymiles …), Shelly, Tasmota und ESPHome spricht sie **direkt** an, Börsenstrompreise holt sie **selbst**. Sie **regelt selbst**, **lernt dein Haus kennen** und zeigt, wo sich Geld sparen lässt. Alles wird **direkt auf der Seite eingestellt** – ohne YAML, ohne Cloud, ohne Abo.
 
 ![Übersicht mit Energiefluss](docs/uebersicht.png)
 
@@ -13,18 +15,34 @@
 
 | Du hast … | Die Hauszentrale … |
 |---|---|
-| ☀️ **eine PV-Anlage** (mit oder ohne Akku) | verteilt den Überschuss klug auf Akku, E-Auto, Wärmepumpe, Heizstab, Geräte und Miner, plant mit PV-Prognose und Börsenstrompreis und zeigt Eigenverbrauch und Autarkie |
-| ⛏️ **Bitcoin-Miner** (Antminer Hydro, luftgekühlt, Bitaxe/NerdQAxe …) | macht sie zur Heizung oder zum Überschuss-Verbraucher – mit Pumpen-Ablauf, Notaus, Fahrplan, Ertrag und Gewinn nach Strom |
-| 🔥 **eine Heizung oder Wärmepumpe** | regelt Räume mit Zeitplänen, senkt den Vorlauf, findet Fehler im hydraulischen Abgleich, erkennt Takten und rechnet aus, was wirklich spart |
+| ☀️ **eine PV-Anlage** (auch Balkonkraftwerk) | plant mit eigener PV-Prognose, verteilt den Überschuss klug und zeigt Eigenverbrauch und Autarkie |
+| 🔋 **einen Hausspeicher** | lädt ihn in günstigen Stunden aus dem Netz, hebt ihn für teure Stunden auf, regelt Balkonspeicher auf Nulleinspeisung – direkt angebunden |
+| 📈 **einen dynamischen Tarif** (Tibber, Octopus, Rabot, Ostrom, aWATTar …) | holt die Börsenpreise selbst, rechnet deinen Aufschlag und das Netzentgelt nach Uhrzeit (§ 14a Modul 3) ein |
+| ♨️ **eine Wärmepumpe** | lässt sie bei Sonne und günstigem Strom vorwärmen, sperrt in teuren Stunden (SG-Ready), analysiert Takten, JAZ und COP |
+| 🚗 **ein E-Auto** | lädt bis zur Abfahrt in den günstigsten oder sonnigsten Stunden – ohne den Hausspeicher ins Auto zu leeren |
+| 🔥 **eine andere Heizung** | regelt Räume mit Zeitplänen, senkt den Vorlauf, findet Fehler im hydraulischen Abgleich |
 | 🏠 **ein smartes Zuhause** | bündelt Räume, Licht, Rollläden, Szenen, Anwesenheit, Kameras, Klingel und Notfall-Melder auf einer Seite |
+| ⛏️ **Bonus: Bitcoin-Miner** | macht sie zur Heizung oder zum Überschuss-Verbraucher – mit Pumpen-Ablauf, Notaus, Ertrag und Gewinn nach Strom |
 
-Kein Miner? Kein Problem – unter **Funktionen** (oder im Einrichtungs-Assistenten) schaltest du ab, was du nicht brauchst. Die Seiten dazu verschwinden dann.
+Der Einrichtungs-Assistent fragt, was du hast – und nur danach. Alles andere bleibt ausgeblendet.
 
 ---
 
 ## Was die Hauszentrale kann
 
+### ⚡ Energieplan & direkt verbundene Geräte
+
+- **Energieplan bis 48 Stunden:** Hausspeicher (normal / halten / aus dem Netz laden), Wärmepumpe (anheben / sperren), Räume, E-Auto, Warmwasser und Heizstab – optimiert über Preis, Sonne und gelernten Verbrauch, jede Stunde mit Begründung und Ersparnis
+- **Plan gegen Wirklichkeit:** jeden Tag nachgerechnet; der Plan korrigiert Verbrauch und Speicher-Wirkungsgrad selbst
+- **Speicher direkt (ohne weitere Integration):** SMA Smart Energy / Sunny Boy Storage, Huawei LUNA2000, Sungrow SH, Fox ESS H3, Marstek Venus, Victron ESS, Fronius GEN24 (SunSpec), Zendure SolarFlow/Hyper (lokale Schnittstelle), Hoymiles MS-A2 (MQTT) – dazu „eigene Register“ für jedes andere Modbus-Gerät; Verbindungstest und Probelauf prüfen alles vor dem ersten Schalten
+- **Shelly, Tasmota, ESPHome direkt:** Zähler, Steckdosen, Relais (z. B. SG-Ready, Heizstab) ohne Umweg
+- **Strompreise selbst geholt:** Börse (energy-charts.info, alle wichtigen Zonen Europas), aWATTar oder Tibber (Endpreise), mit Anbieter-Vorlagen und Netzentgelt nach Uhrzeit (§ 14a Modul 3)
+
 ### ☀️ PV & Strom
+
+- **⚡ Energieplan – eigener Energiemanager („eigene KI“, lokal):** plant bis zu 48 Stunden voraus, wann der Hausspeicher aus dem Netz lädt, wann er für teure Stunden aufgehoben wird und wann er normal arbeitet. Grundlage sind Strompreis, PV-Prognose und gelernter Verbrauch. Jede Entscheidung steht mit Begründung im Fahrplan, dazu die Ersparnis. Läuft auch ohne Miner.
+- **Wärmepumpe und Räume nach Preis und Sonne:** Vorwärmen in günstigen oder sonnigen Stunden, Sperre in teuren Stunden (SG-Ready). Räume auf Wunsch etwas wärmer oder kühler.
+- **Jederzeit von Hand:** Speicher laden, halten oder normal, Wärmepumpe anheben oder sperren. Feste Zeitfenster gehen immer vor.
 - **Energiefluss live und im Rückblick** (Tag, Woche, Monat, Jahr) – PV, Akku, Netz, Haus, Wärmepumpe, E-Auto, Miner, Einspeisung; auch als Dashboard-Karte
 - **Energiemanager:** Reihenfolge der Verbraucher frei wählbar (Akku, E-Auto/Wallbox, Wärmepumpe, Heizstab, Miner …), Einspeisegrenze und Nulleinspeisung, negative Strompreise ausnutzen
 - **48-Stunden-Plan** aus PV-Prognose, Strompreis, Wetter und gelerntem Hausverbrauch
@@ -82,6 +100,12 @@ Kein Miner? Kein Problem – unter **Funktionen** (oder im Einrichtungs-Assisten
 
 ![Zuhause](docs/zuhause.png)
 
+### 🧩 Geräte & System
+
+- Geräte und Dienste **direkt in der Hauszentrale hinzufügen** – Shelly, ESPHome, Fritz!Box, Wechselrichter, Tibber, Zigbee … über die Einrichtungs-Assistenten von Home Assistant
+- im Netz **gefundene Geräte** mit einem Klick übernehmen, **Zigbee anlernen**, Geräte umbenennen und **Räumen zuordnen**
+- **Updates**, Datensicherung und Neustart – und der **Box-Modus**: Hauszentrale als einzige Oberfläche (siehe *Hauszentrale-Box*)
+
 ### 🎛️ Ansichten & Displays
 - **ESP-Display-Baukasten:** 12 gängige Displays (OLED, TFT, Cheap Yellow Display mit Touch, TTGO T-Display, E-Paper), beliebig viele Seiten, 13 Bausteine, Vorschau mit echten Werten – und fertiger ESPHome-Code zum Kopieren
 - **ESP-Sensor-Baukasten:** Temperaturfühler, Öltank per Ultraschall, Stromzähler-Lesekopf, Impulszähler, Raumklima, Relais – und ein **Sicherheitswächter**, der den Miner direkt am ESP abschaltet
@@ -126,6 +150,43 @@ Der Assistent fragt Schritt für Schritt, was du hast (PV, Akku, Wärmepumpe, Mi
 7. Erst unsicher? **„Nur beobachten“** einschalten – die Hauszentrale rechnet und entscheidet, schaltet aber nichts.
 
 Ausprobieren ohne eigene Geräte: **Demo-Modus** im Assistenten.
+
+---
+
+## 📦 Hauszentrale-Box (Raspberry Pi)
+
+Die Hauszentrale kann auch als **eigenständiges Gerät** laufen: ein kleiner Raspberry Pi im Schrank, ein Tablet an der Wand – und man sieht nur die Hauszentrale. Home Assistant arbeitet unsichtbar im Hintergrund und kümmert sich um die Verbindung zu den Geräten.
+
+**Was du brauchst**
+
+- Raspberry Pi 5 (4 GB reichen, 8 GB mit Luft) mit offiziellem Netzteil
+- eine **SSD** (z. B. M.2-HAT + 128-GB-SSD) – SD-Karten halten den Dauerbetrieb nicht lange durch
+- Netzwerkkabel zum Router
+- optional: Zigbee-Stick (z. B. SONOFF ZBDongle-E, Home Assistant Connect ZBT-1) mit USB-Verlängerung
+- optional: ein Tablet als Wandanzeige
+
+**Einrichten (ca. 30 Minuten)**
+
+1. **Raspberry Pi Imager** am PC starten → *Gerät:* Raspberry Pi 5 → *Betriebssystem:* „Other specific-purpose OS › Home assistants and home automation › Home Assistant“ → auf die SSD schreiben.
+2. SSD an den Pi, Netzwerkkabel, Strom. Nach ein paar Minuten im Browser `http://homeassistant.local:8123` öffnen und das Konto anlegen.
+3. **HACS** installieren (Anleitung auf hacs.xyz), dann wie oben unter *Installation* die **Hauszentrale** hinzufügen.
+4. In der Hauszentrale den **Einrichtungs-Assistenten** durchlaufen.
+5. Seite **🧩 Geräte & System** → **Box-Modus** einschalten. Ab jetzt öffnet sich direkt die Hauszentrale, die Seitenleiste von Home Assistant ist weg.
+6. **Speicher, Shelly & Co.** verbindest du am einfachsten im Einrichtungs-Assistenten bzw. unter *Geräte & System › Direkt verbunden*. **Weitere Geräte hinzufügen** geht ab jetzt dort: Neue Geräte im Netz tauchen unter „Gefunden im Netz“ auf, alles andere unter „Gerät / Dienst hinzufügen“ suchen (Shelly, Fritz!Box, Wechselrichter, Tibber …). Zigbee-Geräte unter „Zigbee & Funk“ anlernen.
+7. Danach die neuen Werte zuordnen: **⚙️ Einstellungen › Sensoren › 🔎 Automatisch suchen**.
+
+**Tablet an der Wand**
+
+- Home-Assistant-App installieren, mit der Box verbinden – sie öffnet direkt die Hauszentrale.
+- Oder im Browser `http://homeassistant.local:8123/s21-heizung` als Startseite bzw. „Zum Startbildschirm hinzufügen“; Vollbild über das ⛶-Symbol oben rechts.
+- Tablet dauerhaft am Netzteil: Bildschirm-Zeitlimit hoch, Akku-Schutz (Laden bis 80 %) einschalten, falls vorhanden.
+
+**Gut zu wissen**
+
+- Updates für Home Assistant und die Hauszentrale erscheinen auf der Seite *Geräte & System* und lassen sich dort installieren. Vorher **💾 Datensicherung jetzt** drücken.
+- Sicherungen zusätzlich auf einen USB-Stick oder ins Netz legen (in Home Assistant: Einstellungen › System › Sicherungen) – fällt die SSD aus, ist mit einer Sicherung in 20 Minuten alles wieder da.
+- Wer doch mal in Home Assistant muss: *Geräte & System › Box-Modus › „Home Assistant kurz einblenden“*.
+- Die Hauszentrale als Integration funktioniert weiter wie bisher – der Box-Modus ist nur ein Schalter, kein eigenes System.
 
 ---
 
@@ -249,7 +310,9 @@ Hinweis für Deutschland: Steuerbare Verbraucher über 4,2 kW fallen unter § 14
 
 ## Kostenlos & privat
 
-Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Cloud. Daten verlassen dein Haus nur für öffentliche Abfragen, die du nutzt (Bitcoin-Kurs von mempool.space, Wetter von Open-Meteo, DWD-Warnungen über Bright Sky, NiceHash-Preis).
+Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Cloud. Daten verlassen dein Haus nur für öffentliche Abfragen, die du nutzt (Börsenstrompreise von energy-charts.info – Fraunhofer ISE, CC BY 4.0 – oder aWATTar, Tibber-Preise mit deinem Schlüssel, Bitcoin-Kurs von mempool.space, Wetter von Open-Meteo, DWD-Warnungen über Bright Sky, NiceHash-Preis).
+
+Die Registerangaben für die Speicher-Treiber stützen sich auf die Modbus-Dokumentationen der Hersteller und die erprobten Gerätevorlagen des Open-Source-Projekts [evcc](https://evcc.io) – danke dafür.
 
 ## Haftungsausschluss
 

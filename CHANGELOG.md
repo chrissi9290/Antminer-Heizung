@@ -2,6 +2,32 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 6.0.0 – Energiemanager für alle
+
+- **Neuer Einrichtungs-Assistent, Energie zuerst:** PV, Speicher, Wärmepumpe, E-Auto, Heizung – Miner als Bonus; Stromtarif mit Anbieter-Auswahl, Speicher mit Hersteller-Auswahl und Verbindungstest
+- **Speicher direkt verbunden** (eigener Modbus-Client, ohne fremde Bibliothek): SMA Smart Energy und Sunny Boy Storage, Huawei SUN2000/LUNA2000, Sungrow SH, Fox ESS H3, Marstek Venus (Gen 2/3, auch RS485-Wandler), Victron ESS, Fronius GEN24 und andere SunSpec-Speicher; Zendure SolarFlow/Hyper über die lokale Schnittstelle; Hoymiles MS-A2 über MQTT; „eigene Register“ für alle anderen Modbus-Geräte. Balkonspeicher werden auf Nulleinspeisung geregelt. Verbindungstest, Probelauf mit Vorzeichen-Prüfung, „Nur beobachten“ wird beachtet
+- **Shelly (Gen 1–4), Tasmota, ESPHome (web_server) direkt:** Werte als `sensor.hauszentrale_…`, Schalter als `switch.hauszentrale_…`
+- **Strompreise selbst geholt:** energy-charts.info (Fraunhofer ISE, alle wichtigen Gebotszonen), aWATTar, Tibber (Endpreise mit Zugangsschlüssel); Anbieter-Vorlagen für DE, AT, NL, BE, Skandinavien, PL; Endpreis = Börse × MwSt + Aufschlag; **§ 14a Modul 3** (Netzentgelt nach Uhrzeit, je Quartal)
+- **Energieplan:** Verbraucher mit Frist (E-Auto mit Ladestand, Warmwasser mit Legionellen-Tag, Heizstab, Sonstiges) werden in die günstigsten/sonnigsten Stunden gelegt und geschaltet; das E-Auto wird nicht aus dem Hausspeicher geladen; Speicher-Steuerungsart „direkt verbunden“
+- **Plan gegen Wirklichkeit:** tägliche Nachrechnung (Kosten, Sonne, Verbrauch), Selbstkorrektur des Verbrauchs, gemessener Speicher-Wirkungsgrad fließt in den Plan
+- **Box-Check** auf der Seite Geräte & System
+- README neu: Energie zuerst, Miner als Bonus
+
+## 5.9.0
+
+- **⚡ Energieplan (eigener Energiemanager):** plant bis zu 48 h voraus mit Strompreis (Börse, fehlende Stunden aus gelerntem Muster), PV-Prognose je Stunde, gelerntem Hausverbrauch und geplantem Miner-Netzstrom; Hausspeicher je Stunde *normal / halten / aus dem Netz laden* per dynamischer Programmierung über den Ladestand (mit Wirkungsgrad, Abnutzung je kWh und ruhigem Plan); jede Stunde mit Begründung, Ersparnis gegenüber „ohne Plan“, Diagramm und Liste „Was geplant ist“; rechnet alle 15 min mit dem echten Ladestand neu
+- **Speicher-Steuerung** wahlweise über Schalter (Netzladen + Entladesperre), Betriebsart-Auswahl des Wechselrichters, Reserve/Mindest-Ladestand oder eigene Skripte – oder nur als Empfehlung
+- **Wärmepumpe nach Preis und Sonne:** verschiebbarer Teil des Tagesverbrauchs (Tagesverbrauch je Außentemperatur gelernt) in günstige/sonnige Stunden, SG-Ready-Empfehlung bzw. Sperre; **Räume** auf Wunsch etwas wärmer/kühler und früher vorheizen
+- **Von Hand:** Speicher laden/halten/normal, Wärmepumpe anheben/sperren für 1–24 h; **feste Zeitfenster** im Fahrplan
+- Seite **Fahrplan** jetzt auch ohne Miner; Selbsttest prüft die Energieplan-Einrichtung
+- Ersetzt „Speicher aus dem Netz laden“, solange der Energieplan eingeschaltet ist
+
+## 5.8.0
+
+- **Neue Seite „🧩 Geräte & System“:** Geräte und Dienste direkt in der Hauszentrale hinzufügen – über die Einrichtungs-Assistenten von Home Assistant, ohne Home Assistant zu öffnen; im Netz gefundene Geräte mit einem Klick übernehmen; Zigbee anlernen (ZHA und Zigbee2MQTT); Geräte umbenennen und Räumen zuordnen (auch neue Räume); Dienste neu laden, Optionen ändern, entfernen; Updates installieren, Datensicherung, Neustart
+- **Box-Modus:** Hauszentrale als einzige Oberfläche – Seitenleiste von Home Assistant aus, Hauszentrale als Startseite, jederzeit kurz einblendbar
+- **Anleitung „Hauszentrale-Box“** für Raspberry Pi im README
+
 ## 5.7.1
 
 - Öl-Messungen, Tankungen und Zählerstände auch **nachträglich mit Datum** – alles wird neu durchgerechnet; Liste aller Eingaben mit Löschen; Hinweis bei Zählerständen, die kleiner sind als davor
