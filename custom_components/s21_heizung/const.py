@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "5.7.1"
+VERSION = "6.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -74,6 +74,12 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("speicher3_soc", "", ["sensor"], "Speicher 3 Ladestand (%, optional)", "Battery 3 SOC (%)"),
         ("speicher3_leistung", "", ["sensor"], "Speicher 3 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 3 power (W)"),
         ("netzladen_schalter", "", ["switch", "input_boolean", "script"], "Speicher aus dem Netz laden (Schalter, optional)", "Charge battery from grid (switch)"),
+        ("akku_entladesperre", "", ["switch", "input_boolean"], "Speicher: Entladen sperren (Schalter, an = nicht entladen)", "Battery: block discharge (switch)"),
+        ("akku_modus", "", ["select", "input_select"], "Speicher: Betriebsart (Auswahl-Entität des Wechselrichters)", "Battery: operating mode (select)"),
+        ("akku_reserve", "", ["number", "input_number"], "Speicher: Reserve / Mindest-Ladestand (%)", "Battery: reserve / minimum SOC (%)"),
+        ("akku_skript_normal", "", ["script"], "Speicher: Skript „Normal“ (Eigenverbrauch)", "Battery: script normal"),
+        ("akku_skript_halten", "", ["script"], "Speicher: Skript „Halten“ (nicht entladen)", "Battery: script hold"),
+        ("akku_skript_laden", "", ["script"], "Speicher: Skript „Aus dem Netz laden“", "Battery: script charge from grid"),
     ],
     "miner": [
         ("miner_switch", "switch.s21_active", ["switch"], "Miner 1 an/aus", "Miner on/off"),
@@ -368,6 +374,38 @@ SETTINGS: dict[str, Any] = {
     "tarif_wp_grund": 8.0,  # Wärmepumpen-Tarif: Grundpreis + Zähler €/Monat  # ESP-Displays (Baukasten) – siehe display.py
     "nav_reihe": [],  # Reihenfolge der Menüpunkte
     "nav_aus": [],  # ausgeblendete Menüpunkte
+    # Energieplan („eigene KI“) – siehe energieplan.py
+    "ep_aktiv": 0.0,
+    "ep_akku_art": "keine",  # keine (nur Plan) | schalter | select | reserve | skripte
+    "ep_netzladen": 1.0,  # Laden aus dem Netz erlaubt
+    "ep_ziel_soc": 90.0,
+    "ep_min_soc": 10.0,
+    "ep_lade_w": 3000.0,
+    "ep_entlade_w": 5000.0,
+    "ep_wirkungsgrad": 90.0,  # Laden + Entladen zusammen
+    "ep_verschleiss_ct": 2.0,  # Abnutzung je kWh aus dem Speicher
+    "ep_sel_normal": "",
+    "ep_sel_halten": "",
+    "ep_sel_laden": "",
+    "ep_reserve_normal": 10.0,
+    "ep_wp": 0.0,  # Wärmepumpe nach Plan
+    "ep_wp_verschieben": 30.0,  # % des Tagesverbrauchs verschiebbar
+    "ep_wp_sperren": 0.0,  # in teuren Stunden SG-Ready-Sperre
+    "ep_wp_spread_ct": 4.0,
+    "ep_wp_boost_kw": 1.5,
+    "ep_wp_kwh_0grad": 20.0,  # bis gelernt: Verbrauch bei 0 °C
+    "ep_wp_heizgrenze": 15.0,
+    "ep_wp_ww_kwh": 2.0,
+    "ep_raeume": 0.0,  # Räume folgen dem Plan
+    "ep_raeume_liste": [],  # leer = alle Räume
+    "ep_raum_plus": 1.0,
+    "ep_raum_minus": 0.5,
+    "ep_raum_vorlauf_h": 3.0,
+    "ep_fenster": [],  # feste Zeitfenster für Speicher und Wärmepumpe
+    "ep_lasten": [],  # E-Auto, Warmwasser, Heizstab … mit Frist – siehe energieplan.py
+    "ep_wirkungsgrad_auto": 1.0,  # gemessenen Speicher-Wirkungsgrad verwenden
+    "geraete": [],  # direkt angebundene Geräte (Speicher, Shelly, Tasmota, ESPHome) – siehe geraete/
+    "box_modus": 0.0,  # 1 = Hauszentrale-Box: Seitenleiste von Home Assistant aus, Hauszentrale ist Startseite
     "hat_miner": 1.0,  # 0 = kein Miner: nur Heizung, Räume und Hauszentrale
     "wache_kritisch": 0.0,  # Alarm-Push als kritische Mitteilung (iOS, durchbricht „Nicht stören“)  # Ersatzregel bei Sensor-Ausfall
     "ziel_sats": 0.0,  # Sats-Ziel (0 = aus)
@@ -473,6 +511,11 @@ SETTINGS: dict[str, Any] = {
     "netzladen_bis_uhr": 7.0,
     # 2.6: Tarif-Rechner
     "tarif_zone": "DE-LU",
+    "tarif_quelle": "sensor",  # sensor (Preis-Sensor aus HA) | boerse (energy-charts) | awattar | tibber
+    "tarif_anbieter": "",
+    "tarif_mwst_pct": 19.0,
+    "tibber_token": "",
+    "netz_m3": {},  # § 14a Modul 3: Netzentgelt nach Uhrzeit – siehe tarife.py
     "tarif_art": "",  # fest oder dynamisch (Strombörse); leer = aus der Zuordnung ableiten
     "tarif_netto": 0.0,  # Preis-Sensor liefert reinen Börsenpreis → Aufschlag dazurechnen
     "tarif_aufschlag_ct": 19.0,  # brutto je kWh zusätzlich zum Börsenpreis (Netzentgelt, Abgaben, Marge)
@@ -645,7 +688,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
+SETTINGS_TEXT = {"tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

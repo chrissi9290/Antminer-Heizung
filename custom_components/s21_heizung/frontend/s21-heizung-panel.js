@@ -2,25 +2,47 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=5.7.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=5.7.1";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=5.7.1";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=5.7.1";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=5.7.1";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=5.7.1";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=5.7.1";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=5.7.1";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=5.7.1";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=5.7.1";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=5.7.1";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=5.7.1";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=5.7.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=6.0.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=6.0.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=6.0.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=6.0.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=6.0.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=6.0.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=6.0.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=6.0.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=6.0.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=6.0.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=6.0.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=6.0.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=6.0.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=6.0.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=6.0.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=6.0.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=6.0.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "5.7.1";
+const PANEL_VERSION = "6.0.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["6.0.0", [
+    ["<b>🧭 Neuer Einrichtungs-Assistent – Energie zuerst:</b> Was hast du? PV, Speicher, Wärmepumpe, E-Auto, Heizung – und als Bonus einen Miner. Der Assistent fragt nur danach: Zähler, Stromtarif (Anbieter wählen), Speicher (Hersteller wählen, Verbindung testen), Wärmepumpe, E-Auto, Energieplan.", "<b>New setup wizard, energy first.</b>"],
+    ["<b>⚡ Speicher direkt verbunden – ohne weitere Integration:</b> SMA, Huawei, Sungrow, Fox ESS, Marstek, Victron, Fronius GEN24, Zendure SolarFlow/Hyper (lokal), Hoymiles MS-A2 (MQTT) und „eigene Register“ für jedes andere Modbus-Gerät. Balkonspeicher regelt die Hauszentrale selbst auf Nulleinspeisung. Mit Verbindungstest und Probelauf.", "<b>Batteries connected directly.</b>"],
+    ["<b>🔌 Shelly, Tasmota, ESPHome direkt:</b> Zähler, Steckdosen und Relais ohne Umweg – ihre Werte erscheinen als sensor.hauszentrale_… und lassen sich überall zuordnen.", "<b>Shelly, Tasmota, ESPHome directly.</b>"],
+    ["<b>📈 Strompreise selbst geholt:</b> Börse (alle wichtigen Zonen Europas), aWATTar oder Tibber – mit Vorlagen für Tibber, Octopus, Rabot, Ostrom, 1KOMMA5°, EWS, Frank Energie u. a. und dem Netzentgelt nach Uhrzeit (§ 14a Modul 3).", "<b>Spot prices fetched directly.</b>"],
+    ["<b>🚗 E-Auto, Warmwasser & Heizstab im Energieplan:</b> fertig bis zur Frist, in den günstigsten oder sonnigsten Stunden – der Hausspeicher wird nicht ins Auto entleert.", "<b>EV, hot water, heating rod in the energy plan.</b>"],
+    ["<b>🎯 Plan gegen Wirklichkeit:</b> Jeden Tag wird nachgerechnet, was der Plan erwartet hat und was wirklich war. Der Plan korrigiert Verbrauch und Speicher-Wirkungsgrad selbst.", "<b>Plan vs. reality.</b>"],
+    ["<b>🩺 Box-Check</b> (Geräte & System): Sicherung, Updates, Zeitzone, Standort, SD-Karte oder SSD, Speicherplatz.", "<b>Box check.</b>"],
+  ]],
+  ["5.9.0", [
+    ["<b>⚡ Energieplan – eigener Energiemanager:</b> Plant bis zu 48 Stunden voraus: Hausspeicher laden, halten oder normal, je nach Strompreis, Sonne und gelerntem Verbrauch. Zeigt jede Entscheidung mit Begründung und die Ersparnis (Seite 📅 Fahrplan). Funktioniert auch ganz ohne Miner.", "<b>Energy plan.</b>"],
+    ["<b>♨️ Wärmepumpe nach Preis und Sonne:</b> Ein Teil des Tagesverbrauchs wandert in günstige oder sonnige Stunden (SG-Ready-Empfehlung), in teuren Stunden auf Wunsch Sperre. Räume können mitziehen: etwas wärmer bei günstigem Strom, etwas kühler bei teurem.", "<b>Heat pump by price and sun.</b>"],
+    ["<b>✋ Von Hand & 📅 feste Zeiten:</b> Speicher jederzeit laden, halten oder normal – Wärmepumpe anheben oder sperren, für 1–24 h. Feste Zeitfenster im Fahrplan (z. B. täglich 02–05 Uhr laden) gehen immer vor.", "<b>Manual control and fixed windows.</b>"],
+  ]],
+  ["5.8.0", [
+    ["<b>🧩 Neue Seite „Geräte & System“:</b> Geräte und Dienste direkt in der Hauszentrale hinzufügen (Shelly, ESPHome, Fritz!Box, Wechselrichter, Zigbee …) – mit den Einrichtungs-Assistenten von Home Assistant, ohne Home Assistant zu öffnen. Dazu: im Netz gefundene Geräte, Zigbee anlernen, Geräte umbenennen und Räumen zuordnen, Dienste neu laden oder entfernen, Updates, Datensicherung, Neustart.", "<b>Devices & system page.</b>"],
+    ["<b>🖥️ Box-Modus:</b> Die Hauszentrale wird die einzige Oberfläche – Seitenleiste von Home Assistant aus, Hauszentrale als Startseite. Ideal für einen Raspberry Pi als „Hauszentrale-Box“ mit Tablet an der Wand. Anleitung im README.", "<b>Box mode.</b>"],
+  ]],
   ["5.7.1", [
     ["<b>📅 Nachträglich eintragen:</b> Öl-Messungen, „Stand setzen“, Tankungen und Zählerstände lassen sich mit beliebigem vergangenem Datum eintragen – die Auswertung wird jedes Mal komplett neu gerechnet, egal in welcher Reihenfolge. Alle Eingaben stehen in einer Liste und lassen sich einzeln löschen; ein Zählerstand, der kleiner ist als davor, wird angezeigt.", "<b>Enter readings retroactively.</b>"],
   ]],
@@ -318,6 +340,9 @@ const SETTINGS_DEFAULT = {
   pv_check: 1,
   pv_check_grenze: 65,
   netzladen_aktiv: 0,
+  ep_aktiv: 0, ep_akku_art: "keine", ep_netzladen: 1, ep_ziel_soc: 90, ep_min_soc: 10, ep_lade_w: 3000, ep_entlade_w: 5000, ep_wirkungsgrad: 90, ep_verschleiss_ct: 2,
+  ep_sel_normal: "", ep_sel_halten: "", ep_sel_laden: "", ep_reserve_normal: 10, ep_wp: 0, ep_wp_verschieben: 30, ep_wp_sperren: 0, ep_wp_spread_ct: 4, ep_wp_boost_kw: 1.5,
+  ep_wp_kwh_0grad: 20, ep_wp_heizgrenze: 15, ep_wp_ww_kwh: 2, ep_raeume: 0, ep_raeume_liste: [], ep_raum_plus: 1, ep_raum_minus: 0.5, ep_raum_vorlauf_h: 3, ep_fenster: [], ep_lasten: [], ep_wirkungsgrad_auto: 1, geraete: [], tarif_quelle: "sensor", tarif_anbieter: "", tarif_mwst_pct: 19, tibber_token: "", netz_m3: {},
   netzladen_ziel_soc: 80,
   netzladen_leistung_w: 3000,
   netzladen_max_ct: 25,
@@ -585,7 +610,7 @@ const HASSMINER = {
 const BZ_KATEGORIEN = [
   ["funktionen", "✅ Funktionen", ["Funktionen"]],
   ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
-  ["strom", "⚡ Strom & Speicher", ["Preise", "Negative Strompreise", "Einspeisegrenze", "Netzbezug", "Hausspeicher", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
+  ["strom", "⚡ Strom & Speicher", ["Preise", "Negative Strompreise", "Einspeisegrenze", "Netzbezug", "Hausspeicher", "Energieplan (Speicher & Wärmepumpe)", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
   ["heizung", "🔥 Heizung", ["Anlagen-Baukasten", "Sommer & Winter", "Handbetrieb & Pumpen", "Wärmepumpe (SG-Ready)", "Wärmepumpe – Daten & Strategie", "Solarthermie", "Frostschutz", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Tagesplan aus der Prognose", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
   ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Aufstellraum & Abwärme", "Abzeichen & Ziele", "Pool"]],
   ["haus", "🏡 Räume & Zuhause", ["Räume", "Raumklima", "Haushalt", "Wetter & Müll", "Sats-Spardose"]],
@@ -664,6 +689,32 @@ const SETTINGS_FIELDS = [
   ["Solar & Speicher", "speicher_max_w", "Größte Ladeleistung aller Speicher (für den Energiemanager)", "W", 100],
   ["PV-Überwachung", "pv_check", "Push, wenn die PV auffällig wenig liefert", "", 1, "bool"],
   ["PV-Überwachung", "pv_check_grenze", "Hinweis unter … des Üblichen", "%", 1],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_aktiv", "Energieplan einschalten: Speicher, Wärmepumpe und Räume vorausschauend nach Strompreis und Sonne steuern (ersetzt „Speicher aus dem Netz laden“)", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_akku_art", "So wird der Speicher angesprochen", "", 0, "sel", [["keine", "gar nicht – nur planen und anzeigen"], ["direkt", "direkt verbunden (🧩 Geräte › Direkt verbunden)"], ["schalter", "Schalter: „aus dem Netz laden“ und „Entladen sperren“"], ["select", "Betriebsart-Auswahl des Wechselrichters"], ["reserve", "Reserve / Mindest-Ladestand (%)"], ["skripte", "eigene Skripte je Betriebsart"]]],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_sel_normal", "Betriebsart für „Normal“ (genau wie in der Auswahl)", "", 0, "text"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_sel_halten", "Betriebsart für „Halten“ (nicht entladen)", "", 0, "text"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_sel_laden", "Betriebsart für „Aus dem Netz laden“", "", 0, "text"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_reserve_normal", "Reserve im Normalbetrieb", "%", 1],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_netzladen", "Laden aus dem Netz erlauben", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_ziel_soc", "Aus dem Netz höchstens laden bis", "%", 5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_min_soc", "Speicher nie unter", "%", 5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_lade_w", "Ladeleistung", "W", 100],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_entlade_w", "Entladeleistung", "W", 100],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wirkungsgrad", "Wirkungsgrad Laden + Entladen", "%", 1],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_verschleiss_ct", "Abnutzung je kWh aus dem Speicher", "ct/kWh", 0.5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wirkungsgrad_auto", "Gemessenen Wirkungsgrad des Speichers verwenden (sobald bekannt)", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp", "Wärmepumpe nach Plan laufen lassen (günstige/sonnige Stunden)", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_verschieben", "Davon verschiebbar (Haus und Wasser als Wärmespeicher)", "% je Tag", 5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_sperren", "In teuren Stunden sperren (SG-Ready)", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_spread_ct", "Nur verschieben ab Preisunterschied", "ct/kWh", 0.5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_boost_kw", "Mehrleistung beim Anheben", "kW", 0.1],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_kwh_0grad", "Verbrauch bei 0 °C, bis gelernt", "kWh/Tag", 1],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_heizgrenze", "Heizgrenze", "°C", 1],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_ww_kwh", "Warmwasser je Tag", "kWh", 0.5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_raeume", "Räume folgen dem Plan (günstig/Sonne: etwas wärmer, teuer: etwas kühler)", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_raum_plus", "Wärmer um", "K", 0.5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_raum_minus", "Kühler um", "K", 0.5],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_raum_vorlauf_h", "Früher vorheizen bis zu", "h", 1],
   ["Speicher aus dem Netz laden", "netzladen_aktiv", "Speicher nachts günstig aus dem Netz laden (dynamischer Tarif)", "", 1, "bool"],
   ["Speicher aus dem Netz laden", "netzladen_ziel_soc", "Laden bis", "%", 1],
   ["Speicher aus dem Netz laden", "netzladen_leistung_w", "Ladeleistung aus dem Netz", "W", 100],
@@ -1941,7 +1992,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "settings"];
+    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -1965,6 +2016,8 @@ class S21HeizungPanel extends HTMLElement {
       this._zentraleZeigen(v);
       if (v === "heizopt") this._hoZeigen();
       if (v === "display") this._dspZeigen();
+      if (v === "geraete") this._bxZeigen();
+      if (v === "fahrplan") this._epZeigen();
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
       if (v === "strategie") {
@@ -2897,10 +2950,10 @@ class S21HeizungPanel extends HTMLElement {
       if (pvn) return Number((this._settings || {}).pv_anlagen || 1) >= Number(pvn[1]) || !!(this._cfg || {})[key];
     }
     if (key === "haus_verbrauch") return c.solar;
-    if (key === "strompreis_dyn") return c.dyn;
+    if (key === "strompreis_dyn") return c.dyn && ((this._settings || {}).tarif_quelle || "sensor") === "sensor";
     {
       const st = this._settings || {};
-      if (key.startsWith("wp_sg")) return c.heiz && (!!Number(st.wp_sg_aktiv) || c.kessel === "wp");
+      if (key.startsWith("wp_sg")) return c.heiz && (!!Number(st.wp_sg_aktiv) || c.kessel === "wp" || (!!Number(st.ep_aktiv) && !!Number(st.ep_wp)));
       if (["wp_leistung", "wp_betrieb"].includes(key)) return c.heiz && (!!Number(st.wp_sg_aktiv) || !!Number(st.wp_puffer) || c.kessel === "wp");
       if (["wp_vorlauf", "wp_ruecklauf", "wp_waerme", "wp_durchfluss", "wp_strom_kwh", "wp_waerme_kwh"].includes(key)) return c.heiz && !!Number(st.wp_puffer);
       if (["wp_soll", "wp_ww_laden", "wp_legionellen"].includes(key)) return c.heiz && !!Number(st.wp_puffer) && c.kessel !== "wp";
@@ -2910,7 +2963,16 @@ class S21HeizungPanel extends HTMLElement {
       if (hk) return c.heiz && Number(st.hk_anzahl || 1) >= Number(hk[1]);
       if (key.startsWith("puffer3_")) return c.puffer && Number(st.puffer_anzahl || 2) >= 3;
     }
-    if (key === "netzladen_schalter") return c.dyn && c.speicher && !!Number((this._settings || {}).netzladen_aktiv);
+    {
+      const st = this._settings || {};
+      const art = st.ep_akku_art || "keine";
+      const ep = !!Number(st.ep_aktiv);
+      if (key === "netzladen_schalter") return c.speicher && ((c.dyn && !!Number(st.netzladen_aktiv)) || (ep && ["schalter", "reserve"].includes(art)));
+      if (key === "akku_entladesperre") return c.speicher && ep && art === "schalter";
+      if (key === "akku_modus") return c.speicher && ep && art === "select";
+      if (key === "akku_reserve") return c.speicher && ep && art === "reserve";
+      if (key.startsWith("akku_skript_")) return c.speicher && ep && art === "skripte";
+    }
     const brenner = ["oel", "gas", "wp", "pellets"].includes(c.kessel);
     const R = {
       puffer_oben: c.puffer, puffer_unten: c.puffer, puffer1_oben: c.puffer, puffer1_unten: c.puffer,
@@ -2945,14 +3007,16 @@ class S21HeizungPanel extends HTMLElement {
     ["haus", "sicherheit", "heizopt", "fahrplan", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor"].forEach((v) => (weg[v] = aus(v)));
     const ohneMiner = Number(s.hat_miner ?? 1) === 0;
     this.classList.toggle("ohne-miner", ohneMiner);
-    if (ohneMiner) ["mining", "labor", "fahrplan"].forEach((v) => (weg[v] = true));
+    if (ohneMiner) ["mining", "labor"].forEach((v) => (weg[v] = true));
     weg.strategie = !Number(s.wp_puffer) || s.kessel === "wp" || this._ueb() || ohneMiner;
     (this._navStandard ? this._navStandard() : []).forEach((v) => {
       if (!(v in weg)) weg[v] = false;
     });
     (s.nav_aus || []).forEach((v) => {
-      if (!["settings", "display"].includes(v)) weg[v] = true;
+      if (!["settings", "display", "geraete"].includes(v)) weg[v] = true;
     });
+    weg.geraete = !(this._hass && this._hass.user && this._hass.user.is_admin);
+    if (this._boxAnwenden) this._boxAnwenden();
     const sig = JSON.stringify([weg, s.nav_reihe || []]);
     if (sig === this._ansichtSig) return;
     if (this._navOrdnen) this._navOrdnen();
@@ -2999,8 +3063,25 @@ class S21HeizungPanel extends HTMLElement {
     }
     if (["pv_kosten", "pv_seit", "co2_g_kwh", "solar_tipp", "solar_tipp_w", "pv_check", "pv_check_grenze"].includes(key)) return c.solar;
     if (key === "speicher_max_w") return c.speicher && c.solar;
-    if (key === "netzladen_aktiv") return c.dyn && c.speicher && c.solar;
-    if (key.startsWith("netzladen_")) return c.dyn && c.speicher && c.solar && !!Number((this._settings || {}).netzladen_aktiv);
+    if (key === "netzladen_aktiv") return c.dyn && c.speicher && c.solar && !Number((this._settings || {}).ep_aktiv);
+    if (key.startsWith("netzladen_")) return c.dyn && c.speicher && c.solar && !!Number((this._settings || {}).netzladen_aktiv) && !Number((this._settings || {}).ep_aktiv);
+    if (key.startsWith("ep_")) {
+      const st = this._settings || {};
+      const wp = c.heiz && (c.kessel === "wp" || !!Number(st.wp_puffer) || !!Number(st.wp_sg_aktiv));
+      if (key === "ep_aktiv") return c.speicher || wp;
+      if (!Number(st.ep_aktiv)) return false;
+      const art = st.ep_akku_art || "keine";
+      if (key.startsWith("ep_sel_")) return c.speicher && art === "select";
+      if (key === "ep_reserve_normal") return c.speicher && art === "reserve";
+      if (key === "ep_wirkungsgrad_auto") return c.speicher;
+      if (["ep_akku_art", "ep_netzladen", "ep_ziel_soc", "ep_min_soc", "ep_lade_w", "ep_entlade_w", "ep_wirkungsgrad", "ep_verschleiss_ct"].includes(key)) return c.speicher;
+      if (key === "ep_wp") return wp;
+      if (key === "ep_wp_sperren") return wp && !!Number(st.ep_wp) && !!((this._cfg || {}).wp_sg1 || (this._cfg || {}).wp_sg2);
+      if (key.startsWith("ep_wp_")) return wp && !!Number(st.ep_wp);
+      if (key === "ep_raeume") return wp && !!Number(st.raeume_aktiv);
+      if (key.startsWith("ep_raum_")) return wp && !!Number(st.raeume_aktiv) && !!Number(st.ep_raeume);
+      return true;
+    }
     if (["puffer_liter", "puffer_min_nutz", "puffer_min_unten", "ventil_invert", "push_haehne"].includes(key)) return c.puffer;
     if (key.startsWith("vorheiz_")) return c.heiz;
     const st = this._settings || {};
@@ -4323,7 +4404,7 @@ class S21HeizungPanel extends HTMLElement {
           const keys = ["beobachten", "hat_miner", "wp_puffer", "f_raeume", "wp_nenn_kw", "wp_cop_a2", "wp_cop_a7", "wp_vl_puffer", "wp_el_min_kw", "wp_el_max_kw", "netz_negativ", "strompreis", "puffer_liter", "puffer_min_nutz", "puffer_min_unten", "hat_puffer", "kamin_aktiv", "kessel", "ww_vorhanden", "hat_speicher", "solar_seite", "einspeiseverguetung", "speicher_prio", "miner_anzahl"];
           if (this._wz.map.speicher_soc || this._wz.map.speicher_leistung) this._wz.set.hat_speicher = 1;
           if (this._wz.anw === "ueberschuss") delete this._wz.set.kessel;
-          await this._putSettings({ ...Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])), kuehlung: this._wz.kue || "hydro" });
+          await this._putSettings({ ...Object.fromEntries(keys.filter((k) => this._wz.set[k] !== undefined).map((k) => [k, this._wz.set[k]])), kuehlung: this._wz.kue || "hydro", ...(this._wzExtra ? this._wzExtra() : {}) });
           await this._hass.callService("select", "select_option", { entity_id: "select.s21_heizung_anwendung", option: this._wz.anw === "ueberschuss" ? "Überschuss-Mining" : "Heizung" });
           this._lastUeb = null;
           if (t.dataset.wzsave === "auto") {
@@ -4355,7 +4436,8 @@ class S21HeizungPanel extends HTMLElement {
     } catch (e) {}
     const c = this._cfg || {};
     const keinMiner = !c.miner_switch && !Object.keys(this._direkt || {}).length;
-    const fehlt = this._ueb() ? !c.netz || keinMiner : ["puffer_oben", "kuehlpumpe"].some((k) => !c[k]) || keinMiner;
+    const ohneMiner = Number((this._settings || {}).hat_miner ?? 1) === 0;
+    const fehlt = ohneMiner ? !c.netz : this._ueb() ? !c.netz || keinMiner : ["puffer_oben", "kuehlpumpe"].some((k) => !c[k]) || keinMiner;
     if (fehlt && !skip && this.$("wz-modal").hidden) this._wzOpen();
   }
 
@@ -6735,6 +6817,7 @@ const TEMPLATE = `
   <button data-view="auswertung">📊 Auswertung</button>
   <button data-view="labor">🧪 Miner-Labor</button>
   ${DSP_NAV}
+  ${BOX_NAV}
   <button data-view="settings">⚙️ Einstellungen</button>
 </nav>
 
@@ -6980,7 +7063,8 @@ const TEMPLATE = `
 
   <!-- ===================== FAHRPLAN ===================== -->
   <div class="view" data-view="fahrplan">
-    <section class="card fs-card">
+${EP_HTML}
+    <section class="card fs-card nur-miner">
       <div class="card-head"><h3>Fahrplan-Steuerung</h3><span class="badge" data-k="fs-badge">–</span></div>
       <div class="seg-group five" data-k="fs-seg">
         <button class="seg" data-fs="regelung"><span>⚙️</span>Regelung</button>
@@ -7012,7 +7096,7 @@ const TEMPLATE = `
       <p class="bad-line" data-k="fs-hand" hidden>Die Steuerung steht auf Hand – der Fahrplan greift nur in Automatik. <button class="primary small" data-k="fs-auto">Automatik einschalten</button></p>
       <p class="dim small">Sicherheit geht immer vor: Notaus, Wasser-Höchsttemperatur, Pumpenüberwachung, Kamin-Stopp und Netzbezug-Grenze gelten in jeder Strategie.</p>
     </section>
-  <section class="card fahrplan">
+  <section class="card fahrplan nur-miner">
     <div class="card-head"><h3>Fahrplan · heute &amp; morgen</h3><span class="badge" data-k="fp-badge">–</span><button class="ghost small" data-k="fp-neu" title="Neu rechnen">↻</button></div>
     <div class="fp-sum" data-k="fp-sum"></div>
     <div class="fp-chart" data-k="fp-chart"><p class="dim">Wird gerechnet …</p></div>
@@ -7025,7 +7109,7 @@ const TEMPLATE = `
         <div class="card-head"><h3>Strompreis</h3><span class="badge" data-k="fp-pr-badge">–</span></div>
         <div data-k="fp-preis"></div>
       </section>
-      <section class="card nur-heizung" data-k="dy-card">
+      <section class="card nur-heizung nur-miner" data-k="dy-card">
         <h3>Preisgrenzen (Strategie Regelung)</h3>
         <div class="lo-form fp-form">
           <label class="chk wide"><input type="checkbox" data-k="dy-an"> Miner nach Strompreis steuern (Automatik)</label>
@@ -7038,7 +7122,7 @@ const TEMPLATE = `
       </section>
     </div>
     <div class="grid two">
-      <section class="card">
+      <section class="card nur-miner">
         <div class="card-head"><h3>Lohnt sich das?</h3><span class="badge" data-k="rt-badge">–</span></div>
         <div data-k="rt-body"></div>
         <div class="ed-actions static"><label class="chk"><input type="checkbox" data-k="rt-an"> Netzstrom nur nutzen, wenn es sich lohnt</label><button class="primary small" data-k="rt-save">Speichern</button><span class="ed-msg" data-k="rt-msg"></span></div>
@@ -7050,7 +7134,7 @@ const TEMPLATE = `
         <div data-k="hw-body"></div>
       </section>
     </div>
-    <section class="card">
+    <section class="card nur-miner">
       <h3>Stunde für Stunde</h3>
       <div class="fp-tab-wrap" data-k="fp-tab"></div>
     </section>
@@ -7207,6 +7291,7 @@ ${STRAT_HTML}
 ${ZENTRALE_HTML}
 ${HO_HTML}
 ${DSP_HTML}
+${BOX_HTML}
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
@@ -7617,6 +7702,10 @@ ${ZIEL_CSS}
 ${ZENTRALE_CSS}
 ${HO_CSS}
 ${DSP_CSS}
+${BOX_CSS}
+${EP_CSS}
+${START_CSS}
+${DX_CSS}
 ${MEHR_CSS}
 ${BERICHTE_CSS}
 ${FLUSS_CSS}
@@ -8363,6 +8452,10 @@ installZiele(S21HeizungPanel, { fmt, escapeHtml });
 installZentrale(S21HeizungPanel, { fmt, escapeHtml });
 installHeizopt(S21HeizungPanel, { fmt, escapeHtml });
 installDisplay(S21HeizungPanel, { fmt, escapeHtml });
+installBox(S21HeizungPanel, { fmt, escapeHtml });
+installEplan(S21HeizungPanel, { fmt, escapeHtml });
+installStart(S21HeizungPanel, { fmt, escapeHtml });
+installDirekt(S21HeizungPanel, { fmt, escapeHtml });
 installMehr(S21HeizungPanel, { fmt, escapeHtml });
 installBerichte(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

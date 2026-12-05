@@ -392,6 +392,21 @@ class Controller:
         from .archiv import Archiv
 
         self.ki = Lernen(self)
+        from .geraete.manager import GeraeteManager, ha_umgebung
+
+        def _netz_w() -> float | None:
+            v = self.f("pv")  # + Einspeisung / − Bezug
+            return -v if v is not None else None
+
+        def _darf() -> bool:
+            from . import beobachten
+
+            return not beobachten.STATE.get("aktiv")
+
+        self.geraete = GeraeteManager(ha_umgebung(hass, _netz_w, _darf))
+        from .energieplan import Energieplan
+
+        self.eplan = Energieplan(self)
         self.hashmarkt = Hashmarkt(self)
         self.saison = Saison(self)
         self.vorschau = Vorschau(self)
@@ -429,6 +444,7 @@ class Controller:
         self.preis_klasse: dict[Any, str] = {}
         self._preise_at = -1e9
         self._preise_quelle = ""
+        self._preise_fehler = ""
 
     # ---------------------------------------------------------------- Lesen
     def ent(self, role: str) -> str | None:
@@ -657,6 +673,10 @@ class Controller:
             self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_safety_change))
         self.next_auto = 0
         self.hass.async_create_task(self._tick(None))
+        if hasattr(self.hass, "async_create_background_task"):
+            self.geraete.starten(lambda coro: self.hass.async_create_background_task(coro, "hauszentrale_geraete"))
+        else:
+            self.geraete.starten(self.hass.async_create_task)
 
     @callback
     def stop(self) -> None:
@@ -670,6 +690,8 @@ class Controller:
         if self._task and not self._task.done():
             self._task.cancel()
         self._task = None
+        if getattr(self, "geraete", None) is not None:
+            self.hass.async_create_task(self.geraete.stoppen())
 
     @callback
     def _on_safety_change(self, _event: Event) -> None:
@@ -692,6 +714,10 @@ class Controller:
                 await self.p14a_guard()
             finally:
                 beobachten.STATE["sicherheit"] = False
+            try:
+                await self.geraete.setzen(list(self.cfg("geraete") or []))
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Geräte: Einstellungen fehlerhaft", exc_info=True)
             await self.em.tick()
             await self.handb.tick()
             self.handb.zaehlen()
@@ -765,6 +791,10 @@ class Controller:
             if self.modul("zuhause"):
                 self.muell.tick_push()
             await self.netzladen_tick()
+            try:
+                await self.eplan.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Energieplan: Fehler", exc_info=True)
             self.pvcheck_tick()
             for name, fn in (("Akku-Gesundheit", lambda: self.akku.tick(time.time(), dt_util.now().strftime("%Y-%m"))), ("Archiv", self.archiv.tick)):
                 try:
@@ -828,6 +858,10 @@ class Controller:
         from . import beobachten
 
         if beobachten.blockiert(domain, service, daten, bool(kw.get("return_response"))):
+            return None
+        eid = (daten or {}).get("entity_id")
+        if domain in ("switch", "homeassistant") and isinstance(eid, str) and eid.startswith("switch.hauszentrale_") and service in ("turn_on", "turn_off"):
+            await self.geraete.schalten(eid, service == "turn_on")  # direkt angebundenes Gerät
             return None
         return await self.hass.services.async_call(domain, service, daten, **kw)
 
@@ -1427,6 +1461,26 @@ class Controller:
         self._preise_at = time.monotonic()
         from .tarif import aus_attributen, einordnen, je_stunde
 
+        cfg0 = self._settings()
+        if self.dyn_tarif() and str(cfg0.get("tarif_quelle") or "sensor") in ("boerse", "awattar", "tibber"):
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+            from . import tarife
+
+            try:
+                neu, quelle = await tarife.abrufen(async_get_clientsession(self.hass), cfg0, dt_util.now(), dt_util.as_local, dt_util.parse_datetime)
+                if neu:
+                    self.preise = neu
+                    self._preise_quelle = quelle
+                    self._preise_fehler = ""
+            except Exception as err:  # noqa: BLE001
+                self._preise_fehler = f"Strompreise nicht abrufbar: {err}"
+                self._preise_at = time.monotonic() - 600  # in 5 min erneut
+                _LOGGER.warning("Hauszentrale: %s", self._preise_fehler)
+            self.calc_rentabel()
+            self.preis_klasse = einordnen(self.preise, *self._schwellen())
+            return
+
         eid = self.ent("strompreis_dyn") if self.dyn_tarif() else None
         st = self.hass.states.get(eid) if eid else None
         if not st:
@@ -1722,6 +1776,10 @@ class Controller:
     async def netzladen_tick(self) -> None:
         cfg = self._settings()
         eid = self.ent("netzladen_schalter")
+        if self.eplan.aktiv():  # der Energieplan steuert den Speicher (auch den Netzlade-Schalter)
+            self.netzladen = {}
+            self._netzladen_an = None
+            return
         if not cfg.get("netzladen_aktiv") or not eid:
             if self._netzladen_an and eid:
                 await self._netzladen_schalten(eid, False)
@@ -2399,6 +2457,7 @@ class Controller:
         self.ex2.laden(data.get("ex2"))
         self.strat.laden(data.get("strat"))
         self.ki.laden(data.get("ki"))
+        self.eplan.laden(data.get("eplan"))
         self.saison.laden(data.get("saison"))
         self.notbetrieb.laden(data.get("notbetrieb"))
         self.flussbilanz.laden(data.get("fluss"))
@@ -2417,7 +2476,7 @@ class Controller:
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten()}, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen
@@ -2601,6 +2660,7 @@ class Controller:
             "spardose": self.spardose.anzeige(),
             "wp": {"sg": self.wq.sg, "grund": self.wq.sg_grund} if self.cfg("wp_sg_aktiv") else {},
             "strategie": self.strat.live(),
+            "eplan": self.eplan.kurz(),
             "fluss": self.fluss_daten(),
             "notbetrieb": self.notbetrieb.aktiv,
             "klingel": self.wache.klingel_zuletzt,

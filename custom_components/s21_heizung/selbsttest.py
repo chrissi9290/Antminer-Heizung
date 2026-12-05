@@ -122,6 +122,29 @@ def pruefen(c: Any) -> dict[str, Any]:
             add("warnung", "Wärmepumpe", "Keine Außentemperatur – COP und Wärmebedarf werden geschätzt.")
         if s.get("strat_aktiv") and (s.get("wp_steuerung") or "sg") == "sg" and not (c.ent("wp_sg1") or c.ent("wp_sg2")):
             add("fehler", "Wärmepumpe", "Strategie soll per SG-Ready steuern, aber kein SG-Ready-Kontakt ist zugeordnet.")
+    gm = getattr(c, "geraete", None)
+    if gm is not None:
+        for g in gm.anzeige().get("geraete") or []:
+            if g.get("fehler"):
+                add("warnung", "Geräte", f"{g['name']}: {g['fehler']}", "🧩 Geräte › Direkt verbunden: Adresse und Freigabe am Gerät prüfen.")
+    if str(s.get("tarif_art") or "") == "dynamisch" and str(s.get("tarif_quelle") or "sensor") != "sensor" and getattr(c, "_preise_fehler", ""):
+        add("warnung", "Strompreis", c._preise_fehler, "Internetverbindung und Preisquelle prüfen (📅 Fahrplan › Stromtarif).")
+    ep = getattr(c, "eplan", None)
+    if ep is not None and ep.aktiv():
+        art = ep.akku_art()
+        if (c.ent("speicher_soc") or c.ent("speicher2_soc")) and art != "keine" and not ep.akku_steuerbar():
+            add("fehler", "Energieplan", "Der Speicher soll gesteuert werden, aber die passende Entität fehlt.", "⚙ Sensoren › Heizung & Speicher: Schalter, Betriebsart, Reserve oder Skripte zuordnen.")
+        if art == "select" and c.ent("akku_modus"):
+            st = c.hass.states.get(c.ent("akku_modus"))
+            opts = list((st.attributes or {}).get("options") or []) if st is not None else []
+            for k in ("normal", "halten", "laden"):
+                v = str(s.get(f"ep_sel_{k}") or "")
+                if v and opts and v not in opts:
+                    add("fehler", "Energieplan", f"Betriebsart „{v}“ gibt es am Wechselrichter nicht.", "Möglich: " + ", ".join(opts))
+        if not (c.dyn_tarif() and c.preise):
+            add("hinweis", "Energieplan", "Ohne dynamischen Stromtarif plant der Energieplan nur mit der Sonne.")
+        if ep.fehler:
+            add("warnung", "Energieplan", f"Plan konnte nicht gerechnet werden: {ep.fehler}")
     if (c.ent("pv_erzeugung") or c.ent("netz")) and getattr(c, "prognose", None) is not None and not c.prognose.roh:
         add("hinweis", "Prognose", "Noch keine PV-Prognose geladen.", "Standort/Dachflächen unter ⚙ Solar eintragen oder ein paar Minuten warten.")
     if not c.miners() and not (s.get("km") or {}).get("liste"):

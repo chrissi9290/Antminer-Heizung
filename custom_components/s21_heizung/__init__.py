@@ -233,6 +233,46 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             from .display import displays_pruefen
 
             out[key] = displays_pruefen(val)
+        elif key == "ep_fenster":
+            from .energieplan import fenster_pruefen
+
+            try:
+                out[key] = fenster_pruefen(val)
+            except ValueError as err:
+                raise vol.Invalid(str(err)) from err
+        elif key == "ep_lasten":
+            from .energieplan import lasten_pruefen
+
+            try:
+                out[key] = lasten_pruefen(val)
+            except ValueError as err:
+                raise vol.Invalid(str(err)) from err
+        elif key == "ep_raeume_liste":
+            if not isinstance(val, list):
+                raise vol.Invalid("Räume: Liste erwartet")
+            out[key] = [str(x)[:40] for x in val[:50]]
+        elif key == "netz_m3":
+            from .tarife import m3_pruefen
+
+            try:
+                out[key] = m3_pruefen(val) if val else {}
+            except ValueError as err:
+                raise vol.Invalid(str(err)) from err
+        elif key == "tarif_quelle":
+            if val not in ("sensor", "boerse", "awattar", "tibber"):
+                raise vol.Invalid("Preisquelle unbekannt")
+            out[key] = val
+        elif key == "geraete":
+            from .geraete.manager import geraete_pruefen
+
+            try:
+                out[key] = geraete_pruefen(val)
+            except ValueError as err:
+                raise vol.Invalid(str(err)) from err
+        elif key == "ep_akku_art":
+            if val not in ("keine", "direkt", "schalter", "select", "reserve", "skripte"):
+                raise vol.Invalid("Speicher-Steuerung unbekannt")
+            out[key] = val
         elif key in ("nav_reihe", "nav_aus"):
             from .display import nav_pruefen
 
@@ -1443,6 +1483,84 @@ async def ws_mehr(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/geraete",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "katalog", "testen", "probelauf"]),
+        vol.Optional("geraet"): dict,
+        vol.Optional("ziel"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_geraete(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Direkt angebundene Geräte: Katalog, Verbindungstest, Probelauf, Zustand."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    from .geraete.katalog import katalog
+    from .geraete.manager import geraete_pruefen
+    from .geraete.speicher import GeraetFehler
+
+    try:
+        if msg["aktion"] == "katalog":
+            from .tarife import ANBIETER, ZONEN
+
+            res: dict[str, Any] = {**katalog(), "tarife": ANBIETER, "zonen": ZONEN, "preise_quelle": ctrl._preise_quelle, "preise_fehler": ctrl._preise_fehler, "preise_n": len(ctrl.preise)}
+        elif msg["aktion"] == "testen":
+            cfg = geraete_pruefen([msg.get("geraet") or {}])
+            if not cfg:
+                raise ValueError("Gerät unvollständig")
+            res = await ctrl.geraete.testen(cfg[0])
+        elif msg["aktion"] == "probelauf":
+            res = await ctrl.geraete.probelauf(str(msg.get("ziel") or ""))
+        else:
+            res = ctrl.geraete.anzeige()
+    except (ValueError, GeraetFehler) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Hauszentrale: Geräte fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/eplan",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "manuell"]),
+        vol.Optional("geraet"): vol.In(["akku", "wp"]),
+        vol.Optional("modus"): str,
+        vol.Optional("stunden"): vol.Coerce(float),
+        vol.Optional("soc"): vol.Coerce(float),
+    }
+)
+@callback
+def ws_eplan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Energieplan: Plan mit Begründung, neu rechnen, Speicher/Wärmepumpe von Hand."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    ep = ctrl.eplan
+    try:
+        if msg["aktion"] == "manuell":
+            ep.manuell_setzen(msg.get("geraet") or "akku", str(msg.get("modus") or "auto"), float(msg.get("stunden") or 2), msg.get("soc"))
+            ep.rechnen()
+            hass.async_create_task(ep.tick())
+        elif msg["aktion"] == "neu" or not ep.plan:
+            ep.rechnen()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Hauszentrale: Energieplan fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
+        return
+    connection.send_result(msg["id"], ep.anzeige())
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/heizopt",
         vol.Optional("aktion", default="daten"): vol.In(["daten", "exp_start", "exp_stop", "bericht", "sparen", "geraet_bereit", "geraet_abbrechen", "plan_uebernehmen", "raum_fuehler"]),
         vol.Optional("monat"): str,
@@ -1862,7 +1980,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

@@ -1,4 +1,4 @@
-import { ESPS_HTML, ESPS_CSS, installEspSensor } from "./s21-heizung-espsensor.js?v=5.7.1";
+import { ESPS_HTML, ESPS_CSS, installEspSensor } from "./s21-heizung-espsensor.js?v=6.0.0";
 /* Ansichten: ESP-Display-Baukasten (mehrere Displays, Seiten, Bausteine, Vorschau, ESPHome-Code) und Menü-Reihenfolge */
 
 export const DSP_NAV = `<button data-view="display">🎛️ Ansichten</button>`;
@@ -977,7 +977,7 @@ export function installDisplay(cls, h) {
     };
     const fAus = (v) => Number(s[`f_${v}`] ?? 1) === 0;
     box.innerHTML = this._navEntwurf
-      .map((x, i) => `<div class="z ${x.aus ? "aus" : ""}"><input type="checkbox" data-navaus="${i}" ${x.aus ? "" : "checked"} ${["settings", "display"].includes(x.v) ? "disabled" : ""}><span>${esc(name(x.v))}${fAus(x.v) ? ` <small class="dim">(Funktion in den Einstellungen aus)</small>` : ""}</span><button class="mini" data-navauf="${i}">↑</button><button class="mini" data-navab="${i}">↓</button></div>`)
+      .map((x, i) => `<div class="z ${x.aus ? "aus" : ""}"><input type="checkbox" data-navaus="${i}" ${x.aus ? "" : "checked"} ${["settings", "display", "geraete"].includes(x.v) ? "disabled" : ""}><span>${esc(name(x.v))}${fAus(x.v) ? ` <small class="dim">(Funktion in den Einstellungen aus)</small>` : ""}</span><button class="mini" data-navauf="${i}">↑</button><button class="mini" data-navab="${i}">↓</button></div>`)
       .join("");
   };
 }

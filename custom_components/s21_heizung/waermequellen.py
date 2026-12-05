@@ -54,8 +54,24 @@ class Waermequellen:
     async def wp_tick(self) -> None:
         c = self.c
         strat = c.strat.sg_ziel() if getattr(c, "strat", None) else None
-        if (not c.cfg("wp_sg_aktiv") and strat is None) or not (c.ent("wp_sg1") or c.ent("wp_sg2")):
+        ep = c.eplan.sg_ziel(strat is not None) if getattr(c, "eplan", None) else None
+        if (not c.cfg("wp_sg_aktiv") and strat is None and ep is None) or not (c.ent("wp_sg1") or c.ent("wp_sg2")):
             self.sg_grund = ""
+            return
+        if ep is not None:
+            gesperrt = bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()
+            ziel = 1 if gesperrt else ep[0]
+            halte = _f(c.cfg("wp_halte_min"), 15) * 60
+            hand = c.eplan._man("wp") is not None
+            if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1 and not hand:
+                return
+            if ziel != self.sg or time.monotonic() - self._sg_at > 3600:
+                k1, k2 = SG[ziel]
+                await c.switch("wp_sg1", k1)
+                await c.switch("wp_sg2", k2)
+                self.sg = ziel
+                self._sg_at = time.monotonic()
+            self.sg_grund = "Sperre (§14a)" if gesperrt else ep[1]
             return
         if strat is not None:
             gesperrt = bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()

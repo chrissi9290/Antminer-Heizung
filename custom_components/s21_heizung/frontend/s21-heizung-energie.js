@@ -1,5 +1,5 @@
 /* Hauszentrale – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
-import { AKKU_HTML } from "./s21-heizung-mehr.js?v=5.7.1";
+import { AKKU_HTML } from "./s21-heizung-mehr.js?v=6.0.0";
 
 export const EM_HTML = `
     <section class="card" data-k="em-card">
@@ -359,12 +359,16 @@ export function installEnergie(cls, h) {
     const s = this._settings || {};
     const nl = ((this.st("status") || {}).attributes || {}).netzladen || {};
     let html = "";
-    if (Number(s.netzladen_aktiv)) {
+    const ep = ((this.st("status") || {}).attributes || {}).eplan || {};
+    const N = { normal: "Normal", halten: "Halten (nicht entladen)", laden: "Laden aus dem Netz", anheben: "Anheben", sperren: "Sperren" };
+    if (ep.akku) {
+      html = `<div class="nl-box"><b>⚡ Energieplan: Speicher ${escapeHtml(N[ep.akku] || ep.akku)}</b>${escapeHtml(ep.akku_grund || "")}${ep.ersparnis != null ? `<br>Ersparnis laut Plan: ${fmt(ep.ersparnis, 2)} € · Details unter 📅 Fahrplan` : ""}</div>`;
+    } else if (Number(s.netzladen_aktiv)) {
       const stunden = (nl.stunden || []).map((t) => new Date(t));
       const txt = stunden.length ? stunden.map((d) => `${d.getHours()}–${(d.getHours() + 1) % 24} Uhr`).join(", ") : "";
       html = `<div class="nl-box"><b>🔌 Aus dem Netz laden${nl.laedt ? " – lädt gerade" : ""}</b>${escapeHtml(nl.grund || "Noch nicht berechnet")}${txt ? `<br>Geplant: ${escapeHtml(txt)}` : ""}${!(this._cfg || {}).netzladen_schalter ? "<br>⚠ Kein Schalter „Speicher aus dem Netz laden“ zugeordnet." : ""}</div>`;
     } else if ((this._cfg || {}).strompreis_dyn) {
-      html = `<p class="dim small">Tipp: Mit dynamischem Tarif kann der Speicher nachts günstig aus dem Netz laden, wenn morgen wenig Sonne kommt – einschalten unter ⚙ Einstellungen › Speicher aus dem Netz laden.</p>`;
+      html = `<p class="dim small">Tipp: Mit dynamischem Tarif kann der Speicher nachts günstig aus dem Netz laden, wenn morgen wenig Sonne kommt – einschalten unter ⚙ Einstellungen › Strom & Speicher › Energieplan (plant Speicher und Wärmepumpe nach Preis und Sonne).</p>`;
     }
     if (box.innerHTML !== html) box.innerHTML = html;
   };

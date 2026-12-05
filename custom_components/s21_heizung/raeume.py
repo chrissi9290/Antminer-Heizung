@@ -483,6 +483,12 @@ class Raeume:
                 soll, grund = ho.anpassen(r, soll, grund, komfort, jetzt)
             except Exception:  # noqa: BLE001
                 pass
+        ep = getattr(self.c, "eplan", None)
+        if ep is not None and not self.abwesend_aktiv():
+            try:
+                soll, grund = ep.raum_anpassen(r, soll, grund, komfort, jetzt)
+            except Exception:  # noqa: BLE001
+                pass
         if self.spar:
             st = _f(cfg("r_spar_temp"), 18)
             if soll > st:
