@@ -48,6 +48,11 @@ class Waermequellen:
         self._frost_an: float | None = None
         self._frost_last = -1e9
         self.frost = ""
+        self.ww_sonne_status: dict[str, Any] = {}
+        self._wws_an = False
+        self._wws_ueber: float | None = None
+        self._wws_unter: float | None = None
+        self._wws_tag = ""
         self._frost_push = ""
 
     # ------------------------------------------------------------ Wärmepumpe SG-Ready
@@ -139,6 +144,79 @@ class Waermequellen:
         return {"kollektor": c.f("st_kollektor"), "pumpe": c.on_or_pos("st_pumpe") if c.ent("st_pumpe") else None, "platz_k": self.st_platz_k()}
 
     # ------------------------------------------------------------ Frostschutz
+    # ------------------------------------------------------------ Warmwasser mit Sonnenstrom
+    async def ww_sonne_tick(self) -> None:
+        """Mittags mit PV-Überschuss das Warmwasser höher laden – über einen Heizstab-Schalter oder den
+        Warmwasser-Knopf der Wärmepumpe. Abends muss dann kein Netzstrom fürs Warmwasser her."""
+        c = self.c
+        if not c.cfg("ww_sonne_aktiv"):
+            if self._wws_an:
+                await self._wws_schalten(False)
+            self.ww_sonne_status = {}
+            return
+        from homeassistant.util import dt as dt_util
+
+        jetzt = dt_util.now()
+        ww = c.f("ww_temp")
+        ueb = c.f("pv")  # + Einspeisung / − Bezug
+        ziel = _f(c.cfg("ww_sonne_ziel"), 55)
+        ab = _f(c.cfg("ww_sonne_ab_w"), 1500)
+        von, bis = _f(c.cfg("ww_sonne_von"), 10), _f(c.cfg("ww_sonne_bis"), 16)
+        im_fenster = von <= jetzt.hour + jetzt.minute / 60 < bis
+        schalter = str(c.cfg("ww_sonne_schalter") or "").strip()
+        wp_knopf = c.ent("wp_ww_laden")
+        art = "schalter" if schalter else "wp" if wp_knopf else ""
+        mono = time.monotonic()
+        st: dict[str, Any] = {"aktiv": True, "art": art, "ww": ww, "ziel": ziel, "ueb": ueb, "an": self._wws_an}
+        if not art:
+            st["hinweis"] = "Heizstab-Schalter eintragen oder „Wärmepumpe Warmwasser einmal laden“ zuordnen."
+        elif ww is None:
+            st["hinweis"] = "Warmwasser-Temperatur zuordnen."
+        if not art or ww is None:
+            self.ww_sonne_status = st
+            return
+        # eigene Last zählt zum Überschuss dazu, solange der Heizstab läuft
+        eigen = _f(c.cfg("ww_sonne_leistung_w"), 0) if self._wws_an and art == "schalter" else 0.0
+        frei = (ueb or 0.0) + eigen
+        if frei >= ab:
+            self._wws_unter = None
+            self._wws_ueber = self._wws_ueber or mono
+        else:
+            self._wws_ueber = None
+            self._wws_unter = self._wws_unter or mono
+        if art == "schalter":
+            soll = self._wws_an
+            if not im_fenster or ww >= ziel:
+                soll = False
+            elif not self._wws_an and self._wws_ueber and mono - self._wws_ueber >= 120 and ww < ziel - 2:
+                soll = True
+            elif self._wws_an and self._wws_unter and mono - self._wws_unter >= 180:
+                soll = False
+            if soll != self._wws_an:
+                await self._wws_schalten(soll)
+            st["grund"] = ("lädt mit Sonnenstrom" if self._wws_an else f"warm genug ({ww:.0f} °C)" if ww >= ziel else
+                           "wartet auf Überschuss" if im_fenster else f"nur {von:.0f}–{bis:.0f} Uhr")
+        else:
+            tag = jetzt.date().isoformat()
+            if im_fenster and self._wws_tag != tag and ww < ziel - 5 and self._wws_ueber and mono - self._wws_ueber >= 300:
+                eid = c.ent("wp_ww_laden")
+                dom = eid.split(".")[0]
+                svc = "turn_on" if dom in ("switch", "input_boolean", "script") else "press"
+                await c.dienst(dom, svc, {"entity_id": eid})
+                self._wws_tag = tag
+                st["grund"] = "Wärmepumpe lädt Warmwasser mit Sonnenstrom"
+            else:
+                st["grund"] = "heute schon geladen" if self._wws_tag == tag else f"warm genug ({ww:.0f} °C)" if ww >= ziel - 5 else "wartet auf Überschuss" if im_fenster else f"nur {von:.0f}–{bis:.0f} Uhr"
+        st["an"] = self._wws_an
+        self.ww_sonne_status = st
+
+    async def _wws_schalten(self, an: bool) -> None:
+        c = self.c
+        eid = str(c.cfg("ww_sonne_schalter") or "").strip()
+        if eid and "." in eid:
+            await c.dienst(eid.split(".")[0], "turn_on" if an else "turn_off", {"entity_id": eid})
+        self._wws_an = an
+
     async def frost_tick(self) -> None:
         """Bei Frost den Notkühler-Kreis regelmäßig kurz umwälzen, wenn er sonst steht."""
         c = self.c

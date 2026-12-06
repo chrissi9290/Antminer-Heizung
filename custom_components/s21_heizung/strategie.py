@@ -631,9 +631,24 @@ class Strategie:
         return any(k == h for k in self.netz_stunden)
 
     # ---------------------------------------------------------- Regeln (jede Runde)
+    def wp_da(self) -> bool:
+        """Gibt es überhaupt eine Wärmepumpe mit Messwerten? (dann wird auch ohne Puffer-Strategie gemessen)"""
+        c = self.c
+        return bool(c.ent("wp_leistung") or c.ent("wp_betrieb") or c.ent("wp_strom_kwh") or c.ent("wp_waerme_kwh"))
+
     async def tick(self) -> None:
         if not self.aktiv():
             self.vorrang, self.grund, self.reserve, self.soll_lauf, self.will = "aus", "", 0.0, False, False
+            # Messen (COP je Außentemperatur, Takten, Abtauen) und Heizkurve trotzdem – für alle Heizungsarten
+            if self.wp_da():
+                try:
+                    self.messen()
+                except Exception:  # noqa: BLE001
+                    _LOGGER.debug("Strategie: Messen fehlgeschlagen", exc_info=True)
+            try:
+                self._hkb_sammeln()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Strategie: Heizkurve sammeln fehlgeschlagen", exc_info=True)
             return
         try:
             self.messen()
@@ -952,6 +967,44 @@ class Strategie:
         self._gemeldet[art] = jetzt
         self.meldungen = ([{"zeit": time.time(), "art": art, "text": text}] + self.meldungen)[:20]
         self.c.notifier._send(f"wp_{art}", titel, text, [], force=True)
+
+    def monate(self) -> list[dict[str, Any]]:
+        """Monatsbericht: Strom, Wärme, COP, Starts, kurze Läufe, Abtauungen."""
+        m: dict[str, dict[str, float]] = {}
+        for tag, v in self.tage.items():
+            x = m.setdefault(tag[:7], {"el": 0.0, "th": 0.0, "starts": 0.0, "kurz": 0.0, "lauf_min": 0.0, "abtau_n": 0.0, "abtau_kwh": 0.0, "tage": 0.0})
+            for k in ("el", "th", "starts", "kurz", "lauf_min", "abtau_n", "abtau_kwh"):
+                x[k] += float(v.get(k, 0) or 0)
+            x["tage"] += 1
+        out = []
+        for mon, x in sorted(m.items())[-13:]:
+            out.append({"monat": mon, "el": round(x["el"], 1), "th": round(x["th"], 1), "cop": round(x["th"] / x["el"], 2) if x["el"] > 1 and x["th"] > 0 else None,
+                        "starts_tag": round(x["starts"] / max(1, x["tage"]), 1), "lauf_min": round(x["lauf_min"] / max(1, x["starts"])) if x["starts"] else None,
+                        "kurz_anteil": round(100 * x["kurz"] / x["starts"]) if x["starts"] else None, "abtau_n": int(x["abtau_n"]),
+                        "abtau_kwh": round(x["abtau_kwh"], 1), "abtau_anteil": round(100 * x["abtau_kwh"] / x["th"], 1) if x["th"] > 1 else None})
+        return out
+
+    def takt(self) -> dict[str, Any]:
+        """Takten: Starts je Stunde (jetzt) und je Tag, mittlere Laufzeit – mit Einschätzung."""
+        from homeassistant.util import dt as dt_util
+
+        heute = self.tage.get(dt_util.now().date().isoformat(), {})
+        letzte = [v for _k, v in sorted(self.tage.items())[-7:]]
+        starts = sum(float(v.get("starts", 0) or 0) for v in letzte)
+        lauf = sum(float(v.get("lauf_min", 0) or 0) for v in letzte)
+        kurz = sum(float(v.get("kurz", 0) or 0) for v in letzte)
+        n_h = len([x for x in self._starts if time.monotonic() - x < 3600])
+        mittel = lauf / starts if starts else None
+        urteil, rat = "ok", ""
+        if starts and (kurz / starts > 0.3 or (mittel is not None and mittel < 15)):
+            urteil = "taktet"
+            rat = ("Die Wärmepumpe geht zu oft an und aus. Hilft meist: Heizkurve etwas flacher (weniger Leistung nötig), Schalthysterese größer, "
+                   "mehr Heizkreise offen lassen (Thermostate nicht zu), ggf. Puffer oder Mindestlaufzeit am Regler.")
+        elif starts and starts / max(1, len(letzte)) > 24:
+            urteil = "oft"
+            rat = "Mehr als ein Start pro Stunde im Schnitt – beobachten; ideal sind wenige lange Läufe."
+        return {"jetzt_h": n_h, "heute": int(heute.get("starts", 0) or 0), "starts_7t": int(starts), "lauf_min": round(mittel) if mittel else None,
+                "kurz_anteil": round(100 * kurz / starts) if starts else None, "urteil": urteil, "rat": rat, "max_h": self.cfg("wp_takt_max", 3)}
 
     def gesundheit(self) -> dict[str, Any]:
         from homeassistant.util import dt as dt_util

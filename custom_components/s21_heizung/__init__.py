@@ -184,6 +184,22 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
 
             out[key] = [str(x) for x in (val or []) if str(x) in QUELLEN][:10] if isinstance(val, list) else []
             continue
+        if key == "tarif_vergleich":
+            if not isinstance(val, list):
+                raise vol.Invalid("tarif_vergleich: Liste erwartet")
+            liste = []
+            for t in val[:6]:
+                if not isinstance(t, dict):
+                    continue
+                def zahl(x: Any, d: float = 0.0) -> float:
+                    try:
+                        return max(0.0, min(500.0, float(x)))
+                    except (TypeError, ValueError):
+                        return d
+                liste.append({"name": str(t.get("name") or "Tarif")[:40], "art": "dynamisch" if t.get("art") == "dynamisch" else "fest",
+                              "ct": zahl(t.get("ct")), "aufschlag_ct": zahl(t.get("aufschlag_ct")), "grund_eur_monat": zahl(t.get("grund_eur_monat"))})
+            out[key] = liste
+            continue
         if key in ("uebersicht_aus", "uebersicht_reihe"):
             out[key] = [str(x)[:30] for x in val][:60] if isinstance(val, list) else []
             continue
@@ -1544,6 +1560,36 @@ async def ws_geraete(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/effizienz",
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "waswaere", "tarife", "briefing"]),
+        vol.Optional("plus_kwp"): vol.Coerce(float),
+    }
+)
+@websocket_api.async_response
+async def ws_effizienz(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Effizienz: Autarkie-Ziel, Grundlast, PV-Gesundheit, Wärmepumpe, Was wäre wenn."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    try:
+        if msg["aktion"] == "tarife":
+            res = await ctrl.effizienz.tarif_vergleich()
+        elif msg["aktion"] == "briefing":
+            res = ctrl.effizienz.briefing()
+        elif msg["aktion"] == "waswaere":
+            res = ctrl.effizienz.was_waere(max(0.0, min(50.0, float(msg.get("plus_kwp") or 0))))
+        else:
+            res = ctrl.effizienz.anzeige()
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Hauszentrale: Effizienz fehlgeschlagen", exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
+        return
+    connection.send_result(msg["id"], res)
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/eplan",
         vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "manuell", "rechner", "notstrom"]),
         vol.Optional("geraet"): vol.In(["akku", "wp"]),
@@ -2006,7 +2052,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

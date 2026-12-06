@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import time
+from statistics import median
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -224,6 +225,8 @@ class Haushalt:
         self._heiz_mono: float | None = None
         self._hyg_erreicht: float | None = None
         self._tank_gewarnt = False
+        self._oel_werte: list[tuple[float, float, float | None]] = []  # (Zeit, Liter, cm) – Sensor-Werte, für den Tageswert
+        self._bestell_gewarnt = ""
         self.temps: dict[str, float] = {}  # Tagesmittel Außentemperatur JJJJ-MM-TT → °C (für Gradtage)
         self._temp_heute: list[Any] = ["", 0.0, 0]
         self._temps_geladen = False
@@ -608,16 +611,8 @@ class Haushalt:
         monat = date.today().strftime("%Y-%m")
         # Öl: Füllstandsensor oder Brennerlaufzeit × Düse
         if _f(cfg.get("oel_tank_l"), 0) > 0:
-            if c.ent("oel_fuellstand"):
-                v = c.f("oel_fuellstand")
-                if v is not None:
-                    unit = str(c.attr("oel_fuellstand", "unit_of_measurement") or "")
-                    liter = v / 100 * _f(cfg.get("oel_tank_l"), 0) if unit == "%" else v
-                    alt = self.oel.get("stand_l")
-                    if isinstance(alt, (int, float)) and alt > liter:
-                        m = self.oel.setdefault("monate", {})
-                        m[monat] = round(m.get(monat, 0.0) + (alt - liter), 2)
-                    self.oel["stand_l"] = liter
+            if c.ent("oel_fuellstand") or c.ent("oel_abstand"):
+                self._oel_sensor(cfg)
             elif 0 < dt_h < 0.1 and cfg.get("oel_aktiv") and c.labor._oel_an() and isinstance(self.oel.get("stand_l"), (int, float)):
                 l = _f(cfg.get("oel_duese_lh"), 2) * dt_h
                 self.oel["stand_l"] = max(0.0, self.oel["stand_l"] - l)
@@ -647,6 +642,103 @@ class Haushalt:
                     m = self.holz.setdefault("monate", {})
                     m[monat] = round(m.get(monat, 0.0) + ster, 4)
                 self.holz["kamin_kwh"] = kwh
+
+    # ------------------------------------------------------------ Füllstand-Sensor (Ultraschall, Liter oder %)
+    def _oel_sensor_liter(self, cfg: dict[str, Any]) -> tuple[float | None, float | None]:
+        """Aktueller Sensorwert in Litern (und cm, wenn ein Abstands-Sensor dran ist)."""
+        c = self.c
+        if c.ent("oel_abstand"):
+            v = c.f("oel_abstand")
+            if v is None or v <= 0:
+                return None, None
+            unit = str(c.attr("oel_abstand", "unit_of_measurement") or "cm").lower()
+            cm = v * 100 if unit == "m" else v / 10 if unit == "mm" else v
+            cm -= _f(cfg.get("oel_sensor_offset_cm"), 0)
+            from .oeltank import liter, oeltank_pruefen
+
+            try:
+                t = oeltank_pruefen(cfg.get("oeltank") or {})
+            except vol.Invalid:
+                return None, None
+            t["messart"] = "abstand"
+            return float(liter(t, cm)["liter"]), round(cm, 1)
+        v = c.f("oel_fuellstand")
+        if v is None:
+            return None, None
+        unit = str(c.attr("oel_fuellstand", "unit_of_measurement") or "")
+        return (v / 100 * _f(cfg.get("oel_tank_l"), 0) if unit == "%" else v), None
+
+    def _oel_sensor(self, cfg: dict[str, Any]) -> None:
+        """Sensor liefert laufend – gerechnet wird mit EINEM ruhigen Wert pro Tag (Median der letzten Stunde zur
+        Messzeit, nachts, wenn der Brenner selten läuft). So stören Messrauschen, Schaum und Temperatur nicht.
+        Steigt der Stand deutlich, war das eine Tankung – sie wird automatisch eingetragen."""
+        liter_jetzt, cm = self._oel_sensor_liter(cfg)
+        if liter_jetzt is None:
+            return
+        jetzt = time.time()
+        self._oel_werte = [w for w in self._oel_werte if jetzt - w[0] < 3 * 3600][-400:] + [(jetzt, liter_jetzt, cm)]
+        letzte_h = [w for w in self._oel_werte if jetzt - w[0] < 3600]
+        glatt = median(w[1] for w in letzte_h)
+        self.oel["stand_l"] = round(glatt, 0)
+        self.oel["sensor_l"] = round(liter_jetzt, 0)
+        if cm is not None:
+            self.oel["sensor_cm"] = cm
+        heute = date.today().isoformat()
+        stunde = int(_f(cfg.get("oel_mess_stunde"), 4, 0, 23))
+        if datetime.now().hour < stunde or self.oel.get("sensor_tag") == heute or len(letzte_h) < 5:
+            return
+        tank = _f(cfg.get("oel_tank_l"), 0)
+        mess = self.oel.get("messungen") or []
+        vorher = float(mess[-1][2]) if mess else None
+        if vorher is not None and glatt > vorher + max(50.0, tank * 0.03):
+            # Tankung erkannt: getankte Menge = Anstieg + was seit der letzten Messung verbraucht wurde (geschätzt)
+            je = self._je_tag(self.oel.get("monate") or {}) or 0.0
+            tage = max(0, (date.today() - date.fromisoformat(str(mess[-1][0])[:10])).days)
+            getankt = round(glatt - vorher + je * tage, 0)
+            self.oel.setdefault("tankungen", []).append([heute, getankt])
+            self._push("vorrat", "🛢️ Tankung erkannt", f"Der Füllstand ist gestiegen – eingetragen: ca. {getankt:.0f} l. Falls die Menge laut Lieferschein anders ist, unter Haushalt › Öl korrigieren.")
+        cm_med = median([w[2] for w in letzte_h if w[2] is not None]) if any(w[2] is not None for w in letzte_h) else None
+        self.oel["sensor_tag"] = heute
+        self._oel_messung(date.today(), round(cm_med, 1) if cm_med is not None else None, round(glatt, 0))
+
+    def oel_verbrauch(self, tage: int) -> float | None:
+        """Ø Liter je Tag in den letzten … Tagen (aus den Messungen, Tankungen herausgerechnet)."""
+        mess = [m for m in (self.oel.get("messungen") or []) if len(m) >= 4]
+        if len(mess) < 2:
+            return None
+        grenze = (date.today() - timedelta(days=tage)).isoformat()
+        teil = [m for m in mess if str(m[0])[:10] >= grenze]
+        if len(teil) < 2:
+            return None
+        verbr = sum(float(m[3] or 0) for m in teil[1:])
+        n = (date.fromisoformat(str(teil[-1][0])[:10]) - date.fromisoformat(str(teil[0][0])[:10])).days
+        return round(verbr / n, 1) if n >= 1 else None
+
+    def oel_bestellen(self) -> dict[str, Any] | None:
+        """Wann sollte man bestellen? Stand – Mindestmenge, geteilt durch den Verbrauch je Tag, minus Lieferzeit."""
+        cfg = self.c._settings()
+        st = self.oel.get("stand_l")
+        tank = _f(cfg.get("oel_tank_l"), 0)
+        je = self.oel_verbrauch(30) or self._je_tag(self.oel.get("monate") or {})
+        if not isinstance(st, (int, float)) or not tank or not je or je <= 0.05:
+            return None
+        rest = max(_f(cfg.get("oel_bestell_l"), 0), tank * _f(cfg.get("oel_warn_pct"), 20) / 100)
+        tage_bis_rest = (st - rest) / je
+        vorlauf = _f(cfg.get("oel_bestell_tage"), 21)
+        bestellen = date.today() + timedelta(days=max(0, int(tage_bis_rest - vorlauf)))
+        return {"rest_l": round(rest), "je_tag": round(je, 1), "bestellen_am": bestellen.isoformat(), "in_tagen": max(0, int(tage_bis_rest - vorlauf)),
+                "menge_l": round(tank * 0.95 - max(rest, st - je * vorlauf)), "leer_am": (date.today() + timedelta(days=int(st / je))).isoformat()}
+
+    def _bestell_tick(self) -> None:
+        b = self.oel_bestellen()
+        if not b or b["in_tagen"] > 0:
+            return
+        monat = date.today().strftime("%Y-%m")
+        if self._bestell_gewarnt == monat or self.oel.get("bestell_push") == monat:
+            return
+        self._bestell_gewarnt = monat
+        self.oel["bestell_push"] = monat
+        self._push("vorrat", "🛢️ Heizöl bestellen", f"Bei ca. {b['je_tag']:.0f} l/Tag ist in etwa {_f(self.c._settings().get('oel_bestell_tage'), 21):.0f} Tagen die Reserve erreicht – jetzt bestellen (ca. {b['menge_l']:.0f} l passen rein).")
 
     def _je_tag(self, monate: dict[str, float]) -> float | None:
         if not monate:
@@ -700,7 +792,9 @@ class Haushalt:
                 "pct": round(st / tank * 100, 0) if tank and isinstance(st, (int, float)) else None,
                 "je_monat": round(oel_tag * 30.4, 0) if oel_tag else None, "reicht": self.oel_reicht(),
                 "monate": sorted((self.oel.get("monate") or {}).items())[-13:], "tankungen": (self.oel.get("tankungen") or [])[-40:][::-1],
-                "datum": self.oel.get("datum"), "sensor": bool(self.c.ent("oel_fuellstand")),
+                "datum": self.oel.get("datum"), "sensor": bool(self.c.ent("oel_fuellstand") or self.c.ent("oel_abstand")),
+                "sensor_cm": self.oel.get("sensor_cm"), "sensor_l": self.oel.get("sensor_l"), "sensor_tag": self.oel.get("sensor_tag"),
+                "je_tag_7": self.oel_verbrauch(7), "je_tag_30": self.oel_verbrauch(30), "bestellen": self.oel_bestellen(),
                 "messungen": (self.oel.get("messungen") or [])[-60:][::-1], "faktor": self.oel.get("faktor"),
                 "tank": self._tank_info(cfg),
                 "auswertung": self._oel_auswertung(cfg),
@@ -862,7 +956,7 @@ class Haushalt:
                 await self.temps_nachladen()
             except Exception:  # noqa: BLE001
                 pass
-        for f in (self._temp_tick, self._zaehler_tick, self._vorrat_tick, self._wartung_tick, self._hyg_tick, self._heiz_tick, self.c.raeume.klima_tick):
+        for f in (self._temp_tick, self._zaehler_tick, self._vorrat_tick, self._bestell_tick, self._wartung_tick, self._hyg_tick, self._heiz_tick, self.c.raeume.klima_tick):
             try:
                 f()
             except Exception:  # noqa: BLE001

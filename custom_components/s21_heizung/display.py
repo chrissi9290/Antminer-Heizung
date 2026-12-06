@@ -133,7 +133,7 @@ def _sauber(v: Any, tiefe: int = 0) -> Any:
     return None
 
 
-ESP_TEILE = {"ds18b20", "ultraschall", "sml", "impuls", "klima", "taster", "relais", "waechter"}
+ESP_TEILE = {"ds18b20", "ultraschall", "sml", "impuls", "klima", "taster", "relais", "waechter", "pzem", "waerme", "druck", "thermo", "netz230", "leck"}
 
 
 def esp_sensoren_pruefen(val: Any) -> dict[str, Any]:
@@ -148,7 +148,7 @@ def esp_sensoren_pruefen(val: Any) -> dict[str, Any]:
             if isinstance(t, dict) and t.get("typ") in ESP_TEILE:
                 teile.append(_sauber(t))
         for t in teile:
-            for k in ("pin", "trig", "echo", "rx", "sda", "scl", "miner", "pumpe"):
+            for k in ("pin", "trig", "echo", "rx", "tx", "sda", "scl", "miner", "pumpe", "fluss", "clk", "miso", "cs"):
                 if t.get(k):
                     _pin(t[k])
         liste.append({

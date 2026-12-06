@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "6.3.0"
+VERSION = "6.5.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -22,6 +22,8 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("wasser2", "sensor.shelly1pmg4_e4b063786bc0_temperatur_5", ["sensor"], "Wasser Miner 2", "Miner water 2"),
         ("leistung", "sensor.miner_zyber_leistung", ["sensor"], "Miner-Leistung (gemessen)", "Miner power (measured)"),
         ("netz", "", ["sensor"], "Netz-/PV-Sensor (Rohwert in W oder kW)", "Grid/PV sensor (raw, W or kW)"),
+        ("netz_bezug_kwh", "", ["sensor"], "Stromzähler Bezug (kWh-Zählerstand, z. B. Lesekopf – optional)", "Grid meter import (kWh)"),
+        ("netz_einsp_kwh", "", ["sensor"], "Stromzähler Einspeisung (kWh-Zählerstand, optional)", "Grid meter export (kWh)"),
         ("pv", "sensor.s21_heizung_pv_ueberschuss", ["sensor"], "PV-Überschuss (positiv, von der Integration berechnet)", "PV surplus (positive, computed)"),
         ("durchfluss", "", ["sensor"], "Durchfluss Miner-Kreis (optional, l/min oder l/h)", "Flow miner loop (optional)"),
         ("kuehlpumpe", "switch.shelly1pm_e89f6d866c0e", ["switch"], "Umwälzpumpe Miner (läuft im Pufferbetrieb)", "Cooler pump"),
@@ -50,6 +52,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("puffer_heiz_vorlauf", "", ["sensor"], "Puffer → Heizung (Vorlauf aus dem Puffer)", "Buffer → heating (flow from buffer)"),
         ("heiz_durchfluss", "", ["sensor"], "Durchfluss Heizkreis (optional, l/h oder l/min)", "Heating circuit flow (optional)"),
         ("oel_fuellstand", "", ["sensor"], "Öltank Füllstand (optional, Liter oder %)", "Oil tank level (optional, l or %)"),
+        ("oel_abstand", "", ["sensor"], "Öltank Ultraschall-Abstand (cm von oben – die Hauszentrale rechnet mit der Tankform in Liter)", "Oil tank ultrasonic distance (cm)"),
         ("hk_vorlauf", "", ["sensor"], "Heizkreis Vorlauf (ohne Puffer: Miner → Heizkörper)", "Heating flow (no buffer)"),
         ("hk_ruecklauf", "", ["sensor"], "Heizkreis Rücklauf (ohne Puffer: Heizkörper → Miner)", "Heating return (no buffer)"),
     ],
@@ -303,6 +306,10 @@ SETTINGS: dict[str, Any] = {
     "heiz_durchfluss_lh": 0.0,  # l/h Nenn-Durchfluss Heizkreis (ohne Sensor), 0 = aus
     "oel_tank_l": 0.0,  # 0 = Öltank nicht verwalten
     "oel_warn_pct": 20.0,
+    "oel_mess_stunde": 4.0,  # Füllstand-Sensor: Tageswert um diese Uhrzeit (Median der letzten Stunde)
+    "oel_sensor_offset_cm": 0.0,  # Ultraschall: Sensor sitzt so viel über der Tankoberkante
+    "oel_bestell_tage": 21.0,  # Bestell-Erinnerung: so viele Tage vor Erreichen der Reserve (Lieferzeit)
+    "oel_bestell_l": 0.0,  # Reserve in Litern (0 = Warngrenze in %)
     "holz_aktiv": 0.0,
     "holz_kwh_ster": 1400.0,  # nutzbare Wärme je Ster (Buche ≈ 1.900 kWh × Wirkungsgrad)
     "wartung_push": 1.0,
@@ -603,6 +610,17 @@ SETTINGS: dict[str, Any] = {
     "wp_preis_art": "",  # "tarif" = eigener WP-Tarif, "haus" = Hausstrom (auch dynamisch); leer = automatisch
     "uebersicht_aus": [],  # in der Übersicht ausgeblendete Karten
     "uebersicht_reihe": [],  # Reihenfolge der Karten in der Übersicht
+    "autarkie_ziel": 0.0,
+    "tarif_vergleich": [],  # Tarife zum Vergleich: [{name, art fest|dynamisch, ct, aufschlag_ct, grund_eur_monat}]
+    "briefing_push": 0.0,  # Morgen-Briefing als Push
+    "briefing_uhr": 7.0,  # Autarkie-Ziel in % (0 = aus) – Seite Effizienz
+    "ww_sonne_aktiv": 0.0,  # Warmwasser mittags mit PV-Überschuss höher laden
+    "ww_sonne_ziel": 55.0,
+    "ww_sonne_ab_w": 1500.0,
+    "ww_sonne_von": 10.0,
+    "ww_sonne_bis": 16.0,
+    "ww_sonne_leistung_w": 2000.0,  # Leistung des Heizstabs (für die Überschuss-Rechnung)
+    "ww_sonne_schalter": "",  # switch.… des Heizstabs (leer = Wärmepumpe über „Warmwasser einmal laden“)
     "design": "modern",  # modern | klassisch (orange)
     "akzent": "teal",  # Akzentfarbe des modernen Designs
     "pelletpreis": 0.35,  # €/kg
@@ -698,7 +716,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
+SETTINGS_TEXT = {"ww_sonne_schalter", "wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

@@ -412,6 +412,9 @@ class Controller:
         from .notstrom import Notstrom
 
         self.notstrom = Notstrom(self)
+        from .effizienz import Effizienz
+
+        self.effizienz = Effizienz(self)
         self.hashmarkt = Hashmarkt(self)
         self.saison = Saison(self)
         self.vorschau = Vorschau(self)
@@ -797,6 +800,14 @@ class Controller:
             if self.modul("zuhause"):
                 self.muell.tick_push()
             await self.netzladen_tick()
+            try:
+                await self.wq.ww_sonne_tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Warmwasser mit Sonne: Fehler", exc_info=True)
+            try:
+                self.effizienz.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Effizienz: Fehler", exc_info=True)
             try:
                 await self.notstrom.tick()
             except Exception:  # noqa: BLE001
@@ -2524,6 +2535,8 @@ class Controller:
         self.strat.laden(data.get("strat"))
         self.ki.laden(data.get("ki"))
         self.eplan.laden(data.get("eplan"))
+        self.effizienz.grundlast.laden(data.get("effizienz"))
+        self.effizienz.zaehler.laden(data.get("eff_zaehler"))
         self.saison.laden(data.get("saison"))
         self.notbetrieb.laden(data.get("notbetrieb"))
         self.flussbilanz.laden(data.get("fluss"))
@@ -2542,7 +2555,7 @@ class Controller:
 
     def save(self) -> None:
         if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten()}, 10)
+            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten()}, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen
@@ -2585,9 +2598,11 @@ class Controller:
             ueb = self.f("pv")  # + Einspeisung / − Bezug
             akku = self.akku_w()
             miner = max(0.0, self.total_power() or 0.0)
-            wp = (self.strat.el_w() or 0.0) if self.strat.aktiv() else 0.0
+            wp = (self.strat.el_w() or 0.0) if (self.strat.aktiv() or self.ent("wp_leistung")) else 0.0
             wb = [e for e in self.em.cfg()["liste"] if e["typ"] == "wallbox"] if getattr(self, "em", None) else []
             auto = sum(float(self.em.ist(e) or 0) for e in wb)
+            if getattr(self, "geraete", None):
+                auto += sum(max(0.0, float(g.werte.get("w") or 0)) for g in self.geraete.geraete.values() if g.art == "wallbox" and not g.fehler)
             km = sum(float(a.get("power") or 0) for a in (self.km.api or {}).values() if isinstance(a, dict) and a.get("ok"))
             haus = None
             if ueb is not None:
