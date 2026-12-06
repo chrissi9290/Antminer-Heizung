@@ -34,7 +34,13 @@ Der Einrichtungs-Assistent fragt, was du hast – und nur danach. Alles andere b
 
 - **Energieplan bis 48 Stunden:** Hausspeicher (normal / halten / aus dem Netz laden), Wärmepumpe (anheben / sperren), Räume, E-Auto, Warmwasser und Heizstab – optimiert über Preis, Sonne und gelernten Verbrauch, jede Stunde mit Begründung und Ersparnis
 - **Plan gegen Wirklichkeit:** jeden Tag nachgerechnet; der Plan korrigiert Verbrauch und Speicher-Wirkungsgrad selbst
-- **Speicher direkt (ohne weitere Integration):** SMA Smart Energy / Sunny Boy Storage, Huawei LUNA2000, Sungrow SH, Fox ESS H3, Marstek Venus, Victron ESS, Fronius GEN24 (SunSpec), Zendure SolarFlow/Hyper (lokale Schnittstelle), Hoymiles MS-A2 (MQTT) – dazu „eigene Register“ für jedes andere Modbus-Gerät; Verbindungstest und Probelauf prüfen alles vor dem ersten Schalten
+- **Speicher direkt (ohne weitere Integration):** SMA Smart Energy / Sunny Boy Storage, Huawei LUNA2000, Sungrow SH, Fox ESS H3, Marstek Venus, Victron ESS, Fronius GEN24 (SunSpec), Zendure SolarFlow/Hyper (lokale Schnittstelle), Hoymiles MS-A2 (MQTT), Hoymiles HYS/HAS/HYT-Hybrid (S-Miles Cloud) – dazu „eigene Register“ für jedes andere Modbus-Gerät; Verbindungstest und Probelauf prüfen alles vor dem ersten Schalten
+- **Mehrere Speicher** (z. B. Zendure + Hoymiles) teilen sich die Arbeit nach Ladestand, Größe und Rangfolge – ohne gegeneinander zu regeln
+- **Wallboxen direkt:** go-e, KEBA, Alfen, openWB 2.x, Easee – Ladestrom folgt dem PV-Überschuss, 1/3 Phasen automatisch, Modi PV / Min+PV / Schnell
+- **Wärmepumpen direkt über Modbus:** Lambda und iDM bekommen den PV-Überschuss; Stiebel Eltron (ISG) und NIBE S-Serie SG-Ready ohne Relais
+- **Notstrom-Reserve bei Unwetter** (amtliche DWD-Warnungen) und **Speicher-Rechner** („Lohnt sich ein größerer Speicher?“ aus deinen echten Messwerten)
+- **Anleitungen Schritt für Schritt** für jedes Gerät direkt im Einrichtungs-Assistenten
+- **Seite 🔋 Speicher:** Wechselrichter und Batterien als Live-Bild, Steuerung von Hand, Plan der nächsten 24 Stunden und die Einrichtung mit Hersteller-Auswahl, Verbindungstest und Probelauf
 - **Shelly, Tasmota, ESPHome direkt:** Zähler, Steckdosen, Relais (z. B. SG-Ready, Heizstab) ohne Umweg
 - **Strompreise selbst geholt:** Börse (energy-charts.info, alle wichtigen Zonen Europas), aWATTar oder Tibber (Endpreise), mit Anbieter-Vorlagen und Netzentgelt nach Uhrzeit (§ 14a Modul 3)
 
@@ -310,9 +316,9 @@ Hinweis für Deutschland: Steuerbare Verbraucher über 4,2 kW fallen unter § 14
 
 ## Kostenlos & privat
 
-Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Cloud. Daten verlassen dein Haus nur für öffentliche Abfragen, die du nutzt (Börsenstrompreise von energy-charts.info – Fraunhofer ISE, CC BY 4.0 – oder aWATTar, Tibber-Preise mit deinem Schlüssel, Bitcoin-Kurs von mempool.space, Wetter von Open-Meteo, DWD-Warnungen über Bright Sky, NiceHash-Preis).
+Alle Funktionen sind kostenlos und Open Source – ohne Lizenzschlüssel, ohne Konto, ohne Cloud. Daten verlassen dein Haus nur für öffentliche Abfragen, die du nutzt, und für Geräte, die nur eine Hersteller-Cloud haben und die du selbst einträgst (Hoymiles HYS über S-Miles, Easee) (Börsenstrompreise von energy-charts.info – Fraunhofer ISE, CC BY 4.0 – oder aWATTar, Tibber-Preise mit deinem Schlüssel, Bitcoin-Kurs von mempool.space, Wetter von Open-Meteo, DWD-Warnungen über Bright Sky, NiceHash-Preis).
 
-Die Registerangaben für die Speicher-Treiber stützen sich auf die Modbus-Dokumentationen der Hersteller und die erprobten Gerätevorlagen des Open-Source-Projekts [evcc](https://evcc.io) – danke dafür.
+Die Registerangaben für die Speicher-Treiber stützen sich auf die Modbus-Dokumentationen der Hersteller und die erprobten Gerätevorlagen und Treiber des Open-Source-Projekts [evcc](https://evcc.io) – danke dafür. Der Ablauf der S-Miles-Cloud (Hoymiles) folgt der Untersuchung im Projekt homeassistant-hoymiles-cloud.
 
 ## Haftungsausschluss
 

@@ -2,6 +2,29 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 6.3.0
+
+- **Was kostet die Wärme gerade?** (Fahrplan): Kosten je kWh Wärme für alle gewählten Heizungen – Wärmepumpe mit COP je Außentemperatur (gelernt aus Strom-/Wärmezähler, sonst Datenblatt A2/W35 und A7/W35 mit Vorlauf-Korrektur), Miner (Strom − Bitcoin-Ertrag), Heizstab, Öl, Gas, Pellets, Holz, Fernwärme; Auswahl per Antippen, WP-Strom wahlweise eigener Tarif oder Hausstrom/Börse; Prognose heute/morgen; Hinweise, was für eine genaue Rechnung fehlt
+- „Lohnt sich das?“ vergleicht den Miner jetzt mit der günstigsten automatisch laufenden Heizung – also auch mit der Wärmepumpe bei der aktuellen Außentemperatur
+- **Neues Design** (Modern, Akzentfarbe wählbar; Klassisch weiter verfügbar)
+- **Heizung live** in der Übersicht: alle Wärmequellen, alle Puffer (1–3) und Warmwasser mit Füllstand und Temperaturen, Heizkreise
+- **Übersicht anpassen:** Karten aus-/einblenden und sortieren
+
+## 6.2.0
+
+- **Hoymiles HYS-LV / HAS-LV / HYT-HV direkt** (Treiber „hoymiles_cloud“): Werte und Betriebsart über die S-Miles Cloud – Normal = Eigenverbrauch mit Mindest-Ladestand, Halten = Reserve auf aktuellem Ladestand, Laden = Zwangsladen bzw. Notstrom-Modus bis zum Ziel. Schaltet nur bei Änderung. Erkennt fehlende Bedienrechte des Kontos und erklärt die Lösung. Neue Abhängigkeit: `argon2-cffi` (für die S-Miles-Anmeldung)
+- **Anleitungen** Schritt für Schritt im Einrichtungs-Assistenten, auf der Speicher-Seite und unter Geräte – für Speicher, Wallboxen und Wärmepumpen
+- **Mehrere Speicher**: Speicher mit Leistungsvorgabe teilen sich die Regelung nach verfügbarer Energie bzw. freiem Platz und Rangfolge – kein Gegeneinander-Regeln mehr; im Assistenten lassen sich mehrere Speicher übernehmen (Speicher 1–3)
+- **Wallboxen direkt**: go-e (API v2), KEBA (UDP), Alfen (Modbus), openWB 2.x (Modbus), Easee (Cloud); Modi PV / Min+PV / Schnell / Aus, Start- und Stoppverzögerung, 1/3-Phasen-Umschaltung, optional Vorrang vor dem Hausspeicher
+- **Wärmepumpen direkt über Modbus**: Lambda und iDM bekommen laufend den PV-Überschuss; Stiebel Eltron (ISG) und NIBE S-Serie über SG-Ready per Modbus; folgt Energieplan, Strategie und §14a-Sperre
+- **Notstrom-Reserve bei Unwetter**: amtliche DWD-Warnungen (über Bright Sky) für den Standort; Reserve wird gehalten bzw. vorher geladen; Handbetrieb 12 h
+- **Speicher-Rechner**: „Lohnt sich ein (größerer) Speicher?“ aus den gemessenen Stundenwerten, mit Amortisation
+
+## 6.1.0
+
+- **Neue Seite „🔋 Speicher“:** Wechselrichter und Batterien als Live-Bild (PV, Haus, Netz, bis zu 3 Speicher mit Füllstand, Leistung, kWh und Restlaufzeit); Steuerung mit Automatik/Laden/Halten/Normal, Dauer, Ladeziel und Grenzen; Plan der nächsten 24 Stunden; Einrichtung mit Hersteller-Auswahl, Verbindungstest, Probelauf und „Speichern & zuordnen“ – direkt verbunden oder über Home-Assistant-Entitäten mit Steuerungsart
+- Energieplan und Einstellungen verweisen für die Speicher-Einrichtung auf die neue Seite
+
 ## 6.0.0 – Energiemanager für alle
 
 - **Neuer Einrichtungs-Assistent, Energie zuerst:** PV, Speicher, Wärmepumpe, E-Auto, Heizung – Miner als Bonus; Stromtarif mit Anbieter-Auswahl, Speicher mit Hersteller-Auswahl und Verbindungstest
