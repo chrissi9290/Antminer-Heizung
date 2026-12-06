@@ -17,6 +17,13 @@ for (const board of ["esp32dev", "esp32-c3-devkitm-1", "d1_mini"]) {
       { typ: "klima", chip: "sht3x", sda: "GPIO21", scl: "GPIO22", name: "Bad" },
       { typ: "taster", pin: "GPIO0", name: "Taster" },
       { typ: "relais", pin: "GPIO26", name: "Pumpe Garten", invert: true },
+      { typ: "ultraschall", us_typ: "a02", rx: "GPIO32", einbau_cm: 0, name: "Tank 2" },
+      { typ: "pzem", rx: "GPIO16", tx: "GPIO17", name: "Heizstab" },
+      { typ: "waerme", pin: "GPIO4", vl_adr: "0x1", rl_adr: "0x2", fluss: "GPIO14", imp_je_l: 360, name: "WP" },
+      { typ: "druck", pin: board === "d1_mini" ? "A0" : "GPIO34", max_bar: 5, teiler: 1.5, min_bar: 1, name: "Heizung" },
+      { typ: "thermo", clk: "GPIO19", miso: "GPIO23", cs: "GPIO15", name: "Abgas" },
+      { typ: "netz230", pin: "GPIO33", name: "Brenner" },
+      { typ: "leck", pin: "GPIO35", name: "Leck" },
       { typ: "waechter", pin: "GPIO4", adresse: "", miner: "GPIO27", pumpe: "GPIO25", invert: false, grenze: 60, wieder: 50, auto: ti % 2 === 0, fehler_s: 30, offline_min: ti },
     ] };
     const r = espYaml(g, { tank });

@@ -2,6 +2,24 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 6.5.0
+
+- **Öltank-Sensor:** neue Rolle „Öltank Ultraschall-Abstand“ (cm → Liter über die Tankform), weiterhin „Öltank Füllstand“ (l/%). Einmal am Tag (einstellbar, Standard 4 Uhr) ein Median-Wert als Messung → Verbrauch zwischen den Tagen, Ø je Tag (7/30 Tage), Monate, Gradtage; Tankungen werden am Anstieg erkannt und eingetragen; Rauschen erzeugt keinen Schein-Verbrauch mehr
+- **Öl-Bestellhelfer:** Bestell-Datum aus Stand, Verbrauch, Reserve und Lieferzeit, Push „Heizöl bestellen“, passende Menge
+- **ESP-Baukasten:** A02YYUW (UART) neben JSN-SR04T, PZEM-004T, Wärmemengenzähler (2 Fühler + Durchfluss), Anlagendruck (0,5–4,5 V), Thermoelement MAX6675, 230-V-Optokoppler (Brenner/Pumpe/Verdichter läuft), Wassermelder; je Baustein „Wofür in der Hauszentrale“, Einkaufsliste mit Richtpreisen, Übersicht „Was kann ich bauen?“; Anleitung in `docs/ESP-Bausteine.md`
+- **Morgen-Briefing** (Übersicht + optional Push zur gewählten Uhrzeit)
+- **Effizienz:** Stromrechnung im Voraus (Abschlag vs. Hochrechnung), Einspeise-/Bezugs-Check gegen Zählerstände (neue Rollen „Stromzähler Bezug/Einspeisung“), Tarif-Vergleich (feste und dynamische Tarife, Börse der letzten 4 Wochen gewichtet mit dem eigenen Verbrauchsprofil), hydraulischer Abgleich je Raum
+
+## 6.4.0
+
+- **Seite 📈 Effizienz:** Autarkie-Ziel (Jahr/Monat/Heute, Netzstrom je Verbraucher), Dauerverbraucher (Grundlast 1–5 Uhr, Kosten im Jahr, Trend, je Shelly/Tasmota-Gerät), PV-Gesundheit, Wärmepumpe (Takten mit Rat, Effizienz und Abtauen je Monat, Arbeitszahl), Heizkurven-Vorschlag aus Räumen und Vorlauf, „Was wäre wenn?“ (mehr kWp, dynamischer Tarif, Wärmepumpe statt Öl/Gas)
+- Wärmepumpen-Messung (COP je Außentemperatur, Takten, Abtauen) läuft jetzt für jede Wärmepumpe mit Messwerten, nicht nur mit Puffer-Strategie
+- **Warmwasser mit Sonnenstrom** (Heizstab-Schalter oder „Warmwasser einmal laden“ der Wärmepumpe, Zeitfenster, Ziel, Verzögerungen)
+- **Dashboard-Karte** `custom:energiezentrale-heizung-card` („Heizung live“)
+- Korrekturen „Heizung live“: Füllstand wie Seite Anlage, Kessel „heizt (Regulär)“ bei getrenntem Puffer, Vorlauf-Beschriftung, Sonne mit Erzeugung statt negativem Überschuss, Außentemperatur auch aus Wetter, lesbare Beschriftung; Seite Anlage erklärt 0 % („nutzbar ab … °C“)
+- Wallboxen fließen in den Energiefluss ein
+- **Hoymiles HYS:** Anmeldung über Web-, Installer- und S-Miles-Home-Profil sowie alte Anmeldung; genaue Fehlermeldung je Versuch; 60 s Zeit für Cloud-Antworten (vorher 12 s – häufigste Ursache für „keine Verbindung“); Betriebsart wird seltener abgefragt
+
 ## 6.3.0
 
 - **Was kostet die Wärme gerade?** (Fahrplan): Kosten je kWh Wärme für alle gewählten Heizungen – Wärmepumpe mit COP je Außentemperatur (gelernt aus Strom-/Wärmezähler, sonst Datenblatt A2/W35 und A7/W35 mit Vorlauf-Korrektur), Miner (Strom − Bitcoin-Ertrag), Heizstab, Öl, Gas, Pellets, Holz, Fernwärme; Auswahl per Antippen, WP-Strom wahlweise eigener Tarif oder Hausstrom/Börse; Prognose heute/morgen; Hinweise, was für eine genaue Rechnung fehlt
