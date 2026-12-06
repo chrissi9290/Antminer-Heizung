@@ -127,7 +127,7 @@ export function installEplan(cls, h) {
     const aus = this.$("ep-aus");
     let ausTxt = "";
     if (!d.aktiv) ausTxt = `<span><b>Vorschau:</b> So würde die Hauszentrale Speicher${d.hat_wp ? ", Wärmepumpe und Räume" : ""} steuern. Noch wird nichts geschaltet.</span><button class="primary small" data-epan>Energieplan einschalten</button>`;
-    else if (!st.akku && p.kap > 0) ausTxt = `<span>Der Speicher wird noch nicht gesteuert – der Plan ist nur eine Empfehlung. Wie dein Wechselrichter angesprochen wird, stellst du unter <b>⚙️ Einstellungen › Strom & Speicher › Energieplan</b> ein.</span><button class="ghost small" data-epset>Einstellungen</button>`;
+    else if (!st.akku && p.kap > 0) ausTxt = `<span>Der Speicher wird noch nicht gesteuert – der Plan ist nur eine Empfehlung. Wie dein Wechselrichter angesprochen wird, stellst du auf der Seite <b>🔋 Speicher</b> ein: Hersteller wählen, Verbindung testen.</span><button class="ghost small" data-epset>🔋 Speicher einrichten</button>`;
     aus.innerHTML = ausTxt;
     aus.hidden = !ausTxt;
     if (!p.ok) {
@@ -433,6 +433,7 @@ export function installEplan(cls, h) {
         return;
       }
       if (c("[data-epset]")) {
+        if (this._settings && (Number(this._settings.hat_speicher) || (this._cfg || {}).speicher_soc)) return this._setView("speicher");
         this._bzKat = "strom";
         try {
           localStorage.setItem("s21_bzkat", "strom");

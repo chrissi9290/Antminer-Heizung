@@ -14,38 +14,50 @@ MODBUS_FELDER = ["host", "port", "unit"]
 SPEICHER: list[dict[str, Any]] = [
     # ---------------------------------------------------------------- direkt
     {"id": "sma_hybrid", "hersteller": "SMA", "name": "Sunny Tripower / Sunny Boy Smart Energy, Tripower X mit Speicher", "treiber": "sma_hybrid", "verbindung": "modbus", "port": 502, "unit": 3,
-     "hinweis": "Am Wechselrichter Modbus TCP einschalten (Benutzeroberfläche › Geräteparameter › Kommunikation). Im SMA-Portal „Prognosebasiertes Laden“ ausschalten, sonst steuern zwei."},
+     "anleitung": ["Am Wechselrichter anmelden (Browser, IP des Wechselrichters) › Gerät konfigurieren › Kommunikation › Modbus: „TCP-Server“ einschalten, Port 502.", "Im Sunny Portal „Prognosebasiertes Laden“ und eigene Batterie-Steuerungen ausschalten.", "Hier die IP eintragen (Unit 3 ist vorgegeben), „Verbindung testen“, speichern, „Steuern“ an, Probelauf."], "hinweis": "Am Wechselrichter Modbus TCP einschalten (Benutzeroberfläche › Geräteparameter › Kommunikation). Im SMA-Portal „Prognosebasiertes Laden“ ausschalten, sonst steuern zwei."},
     {"id": "sma_storage", "hersteller": "SMA", "name": "Sunny Boy Storage 2.5 / 3.7 – 6.0", "treiber": "sma_storage", "verbindung": "modbus", "port": 502, "unit": 3,
      "hinweis": "Modbus TCP am Speicher-Wechselrichter einschalten. Die Hauszentrale gibt die Leistung vor und regelt selbst nach."},
     {"id": "huawei", "hersteller": "Huawei", "name": "SUN2000 mit LUNA2000", "treiber": "huawei", "verbindung": "modbus", "port": 502, "unit": 1,
-     "hinweis": "Im SDongle „Modbus TCP: uneingeschränkt“ freigeben (FusionSolar-App, Installateur-Zugang). Direkt am Wechselrichter-WLAN: Port 6607, Unit 0. Huawei verträgt nur einen Modbus-Client – andere Modbus-Anbindungen abschalten."},
+     "anleitung": ["In der FusionSolar-App mit dem Installateur-Zugang › Inbetriebnahme › Kommunikation › Modbus TCP: „uneingeschränkt aktivieren“.", "Nur EIN Programm darf per Modbus verbunden sein – andere Huawei-Anbindungen ausschalten.", "IP des SDongle (Port 502, Unit 1) eintragen – oder direkt WLAN des Wechselrichters: Port 6607, Unit 0. Testen, speichern, Steuern an."], "hinweis": "Im SDongle „Modbus TCP: uneingeschränkt“ freigeben (FusionSolar-App, Installateur-Zugang). Direkt am Wechselrichter-WLAN: Port 6607, Unit 0. Huawei verträgt nur einen Modbus-Client – andere Modbus-Anbindungen abschalten."},
     {"id": "sungrow", "hersteller": "Sungrow", "name": "SH…RT / SH…RS Hybrid", "treiber": "sungrow", "verbindung": "modbus", "port": 502, "unit": 1,
      "hinweis": "Über den WiNet-S-Dongle (aktuelle Firmware) im Heimnetz. Höchste Lade-/Entladeleistung nicht zu hoch einstellen."},
     {"id": "fox_h3", "hersteller": "Fox ESS", "name": "H3 / AIO-H3", "treiber": "fox_h3", "verbindung": "modbus", "port": 502, "unit": 247,
      "hinweis": "LAN-Kabel am Wechselrichter, Modbus TCP aktiv. Über Modbus gehen Normal und Halten – Laden aus dem Netz nicht.", "nur": ["normal", "halten"]},
     {"id": "marstek_gen3", "hersteller": "Marstek", "name": "Venus A / D / E 3.0", "treiber": "marstek", "variante": "gen3", "verbindung": "modbus", "port": 502, "unit": 1,
-     "hinweis": "LAN-Anschluss (Venus E 3.0, A, D) oder RS485-WLAN-Wandler (z. B. Elfin EW11, „Modbus TCP Gateway“). „Normal“ gibt dem Speicher seinen Eigenverbrauchs-Modus zurück."},
+     "anleitung": ["Venus E 3.0 / A / D: LAN-Kabel anschließen, in der Marstek-App „Modbus“ bzw. „Lokale API“ einschalten.", "IP eintragen (Port 502, Unit 1). Testen, speichern, Steuern an, Probelauf."], "hinweis": "LAN-Anschluss (Venus E 3.0, A, D) oder RS485-WLAN-Wandler (z. B. Elfin EW11, „Modbus TCP Gateway“). „Normal“ gibt dem Speicher seinen Eigenverbrauchs-Modus zurück."},
     {"id": "marstek_gen2", "hersteller": "Marstek", "name": "Venus C / E (Gen 1/2)", "treiber": "marstek", "variante": "gen2", "verbindung": "modbus", "port": 502, "unit": 1,
      "hinweis": "RS485-WLAN-Wandler (z. B. Elfin EW11) am RS485-Port, Modbus TCP Gateway, 115200 Baud 8N1."},
     {"id": "victron", "hersteller": "Victron", "name": "GX-Gerät (Cerbo, Venus OS) mit ESS", "treiber": "victron", "verbindung": "modbus", "port": 502, "unit": 100,
-     "hinweis": "Am GX: Einstellungen › Dienste › Modbus TCP an. ESS-Modus „Optimiert“. Halten und Laden laufen über den Mindest-Ladestand."},
+     "anleitung": ["Am GX-Gerät: Einstellungen › Dienste › Modbus TCP an.", "ESS-Modus „Optimiert (ohne BatteryLife)“.", "IP eintragen (Unit 100), testen, speichern, Steuern an."], "hinweis": "Am GX: Einstellungen › Dienste › Modbus TCP an. ESS-Modus „Optimiert“. Halten und Laden laufen über den Mindest-Ladestand."},
     {"id": "fronius_gen24", "hersteller": "Fronius", "name": "Symo / Primo GEN24 Plus mit BYD oder Fronius Reserva", "treiber": "sunspec124", "verbindung": "modbus", "port": 502, "unit": 1,
-     "hinweis": "Fronius Web › Kommunikation › Modbus: „Slave als Modbus TCP“, „Wechselrichter-Steuerung über Modbus“ erlauben, SunSpec Model Type „int + SF“. In Solar.web den Energie-Kosten-Assistenten ausschalten."},
+     "anleitung": ["Fronius Web (IP des Wechselrichters) › Kommunikation › Modbus: „Slave als Modbus TCP“, Port 502, SunSpec „int + SF“, „Wechselrichter-Steuerung über Modbus“ an.", "In Solar.web den Energie-Kosten-Assistenten / Batteriesteuerung ausschalten.", "IP eintragen, testen, speichern, Steuern an."], "hinweis": "Fronius Web › Kommunikation › Modbus: „Slave als Modbus TCP“, „Wechselrichter-Steuerung über Modbus“ erlauben, SunSpec Model Type „int + SF“. In Solar.web den Energie-Kosten-Assistenten ausschalten."},
     {"id": "sunspec", "hersteller": "SunSpec", "name": "anderer Speicher nach SunSpec (Modell 124)", "treiber": "sunspec124", "verbindung": "modbus", "port": 502, "unit": 1,
      "hinweis": "Für Wechselrichter, die das SunSpec-Speichermodell 124 anbieten."},
     {"id": "zendure", "hersteller": "Zendure", "name": "SolarFlow 800 / 800 Pro / 1600 AC+ / 2400 AC, Hyper 2000", "treiber": "zendure", "verbindung": "http", "port": 80,
      "felder": ["host", "sn"],
-     "hinweis": "In der Zendure-App „HEMS“ hinzufügen und wieder verlassen – damit ist die lokale Schnittstelle an. Seriennummer steht in der App (wird beim Test auch ausgelesen). Die Hauszentrale regelt die Nulleinspeisung selbst – dafür muss ein Netz-Zähler zugeordnet sein."},
+     "anleitung": ["In der Zendure-App das Gerät einmal zu „HEMS“ hinzufügen und wieder entfernen – das schaltet die lokale Schnittstelle frei.", "IP-Adresse des SolarFlow eintragen (im Router nachsehen) – die Seriennummer liest der Test selbst aus.", "Einen Netz-Zähler (Hauszentrale › Zuordnung „Netz-/PV-Sensor“) zuordnen – die Hauszentrale regelt die Nulleinspeisung.", "Speichern, Steuern an, Probelauf."], "hinweis": "In der Zendure-App „HEMS“ hinzufügen und wieder verlassen – damit ist die lokale Schnittstelle an. Seriennummer steht in der App (wird beim Test auch ausgelesen). Die Hauszentrale regelt die Nulleinspeisung selbst – dafür muss ein Netz-Zähler zugeordnet sein."},
     {"id": "hoymiles_msa2", "hersteller": "Hoymiles", "name": "MS-A2 (Balkonspeicher)", "treiber": "hoymiles_msa2", "verbindung": "mqtt",
      "felder": ["sn"],
-     "hinweis": "Firmware ab V01.05, S-Miles-App ab 2.1: in der App MQTT auf deinen Broker stellen (z. B. Mosquitto in Home Assistant). Geräte-ID = „MSA-…“ (steht im MQTT-Thema). Beim ersten Mal den Probelauf machen – er prüft das Vorzeichen."},
+     "anleitung": ["Firmware MS-A2 ab V01.05, S-Miles-App ab 2.1.", "In der App: Gerät › Einstellungen › MQTT: deinen Broker eintragen (z. B. Mosquitto in Home Assistant, IP, Port 1883, Benutzer).", "Die Geräte-ID steht im MQTT-Thema (homeassistant/sensor/MSA-…/…) – hier eintragen.", "Testen, speichern, Steuern an, Probelauf (prüft das Vorzeichen)."], "hinweis": "Firmware ab V01.05, S-Miles-App ab 2.1: in der App MQTT auf deinen Broker stellen (z. B. Mosquitto in Home Assistant). Geräte-ID = „MSA-…“ (steht im MQTT-Thema). Beim ersten Mal den Probelauf machen – er prüft das Vorzeichen."},
+    {"id": "hoymiles_hybrid", "hersteller": "Hoymiles", "name": "HYS-LV / HAS-LV / HYT-HV Hybrid-Wechselrichter (auch HiBattery)", "treiber": "hoymiles_cloud", "verbindung": "cloud",
+     "felder": ["benutzer", "passwort", "sn"],
+     "hinweis": "Über die S-Miles Cloud – wie in der S-Miles-App. Diese Wechselrichter haben keine offene lokale Steuer-Schnittstelle. Wichtig: Dein Konto braucht das Recht, die Batterie-Betriebsart zu ändern.",
+     "anleitung": [
+         "Prüfe in der S-Miles-App (bzw. S-Miles Home): Anlage öffnen › Einstellungen › Batterie. Kannst du dort die Betriebsart (Eigenverbrauch, Wirtschaftlich …) selbst umstellen? Nur dann kann es die Hauszentrale auch.",
+         "Geht das nicht oder siehst du nur Werte: Die Anlage liegt meist im Konto deines Installateurs. Bitte ihn, sie dir in S-Miles Installer zu übertragen bzw. dich als Eigentümer mit Bedienrechten einzutragen.",
+         "Achte darauf, dass der DTU-Stick am Wechselrichter online ist (in der App aktuelle Werte, nicht „offline“) und die Firmware aktuell ist.",
+         "Hier E-Mail und Passwort deines S-Miles-Kontos eintragen. Die Anlagen-Nummer kannst du leer lassen – der Test trägt sie ein.",
+         "„Verbindung testen“: Es müssen Ladestand und Leistung kommen und „Betriebsart änderbar: ja“. Steht dort „nein“, ist es Schritt 2.",
+         "Speichern, „Steuern“ an, dann den Probelauf machen. Umschalten dauert über die Cloud 10–30 Sekunden – die Hauszentrale schaltet deshalb nur, wenn sich wirklich etwas ändert.",
+     ],
+     "nur_info": "Normal = Eigenverbrauch mit deinem Mindest-Ladestand · Halten = Eigenverbrauch mit Reserve auf dem aktuellen Ladestand · Laden = Zwangsladen bis zum Ziel (falls die Anlage es anbietet, sonst Notstrom-Modus)."},
     {"id": "eigen", "hersteller": "Eigene", "name": "anderes Modbus-Gerät – Register selbst eintragen", "treiber": "eigen", "verbindung": "modbus", "port": 502, "unit": 1,
      "hinweis": "Register aus der Modbus-Anleitung des Herstellers: Ladestand, Leistung und je Betriebsart eine Schreibfolge."},
     # ---------------------------------------------------------------- über Home Assistant
     *[
         {"id": f"ha_{k}", "hersteller": h, "name": n, "treiber": None, "verbindung": "ha", "hinweis": t}
         for k, h, n, t in [
-            ("hoymiles", "Hoymiles", "HiBattery, HYT, MS-A2 über die Cloud", "Mit der Hoymiles-Anbindung in Home Assistant oder (MS-A2) direkt per MQTT – siehe oben."),
+            ("hoymiles", "Hoymiles", "andere Hoymiles-Geräte", "HYS/HAS/HYT und MS-A2 gehen direkt (siehe oben); sonst über eine Hoymiles-Anbindung in Home Assistant."),
             ("anker", "Anker", "Solix Solarbank", "Über die Anker-Solix-Anbindung in Home Assistant (Cloud); Steuerung meist über eine Leistungs-Zahl → „Eigene Skripte“."),
             ("ecoflow", "EcoFlow", "PowerStream, Stream, PowerOcean", "Über die EcoFlow-Anbindung in Home Assistant (Cloud oder lokal)."),
             ("sonnen", "sonnen", "sonnenBatterie", "Über die sonnenBatterie-Anbindung in Home Assistant; Steuerung über Betriebsart und Ladeleistung → „Eigene Skripte“."),
@@ -69,14 +81,40 @@ SPEICHER: list[dict[str, Any]] = [
     ],
 ]
 
+WALLBOXEN: list[dict[str, Any]] = [
+    {"id": "goe", "hersteller": "go-e", "name": "Charger HOMEfix / HOME+ / Gemini (ab Hardware V3)", "treiber": "goe", "felder": ["host"], "phasen": True,
+     "anleitung": ["In der go-e-App: Internet › Erweiterte Einstellungen › „HTTP API v2 aktivieren“ einschalten.", "IP der Wallbox eintragen, testen, speichern.", "Steuern an und Lademodus wählen (PV, Min+PV, Schnell)."]},
+    {"id": "keba", "hersteller": "KEBA", "name": "KeContact P30 c-series / x-series", "treiber": "keba", "felder": ["host"], "phasen": False,
+     "anleitung": ["Im Gerät den DIP-Schalter für die UDP-Schnittstelle („SmartHome“, DSW1.3) einschalten (Elektrofachkraft, genaue Schalterstellung laut KEBA-Anleitung).", "IP eintragen, testen, speichern. Port 7090 (UDP) darf von keinem anderen Programm belegt sein."]},
+    {"id": "alfen", "hersteller": "Alfen", "name": "Eve Single / Double Pro-line", "treiber": "alfen", "felder": ["host", "unit"], "port": 502, "unit": 1, "phasen": True,
+     "anleitung": ["Im ACE Service Installer: Load Balancing › „Active Load Balancing“ an, Datenquelle „Energy Management System“, Protokoll „Modbus TCP/IP“ (Lizenz „Active Load Balancing“ nötig).", "Unter „Max. connection timeout“ z. B. 60 s – ohne neuen Befehl fällt die Box auf den Sicherheitsstrom zurück.", "IP eintragen (Unit 1 = Ladepunkt 1), testen, speichern."]},
+    {"id": "openwb2", "hersteller": "openWB", "name": "openWB series2 / Pro / Duo (Software 2.x)", "treiber": "openwb2", "felder": ["host", "ladepunkt"], "port": 1502, "unit": 1, "phasen": True,
+     "anleitung": ["In der openWB (Software 2.x) die Modbus-Schnittstelle für externe Steuerung (Port 1502) einschalten – Menü je nach Version unter Einstellungen/System. In der openWB selbst kein PV-Laden einstellen, sonst regeln zwei.", "IP und Ladepunkt (1 oder 2) eintragen, testen, speichern."]},
+    {"id": "easee", "hersteller": "Easee", "name": "Home / Charge (Cloud)", "treiber": "easee", "felder": ["benutzer", "passwort", "sn"], "phasen": False,
+     "anleitung": ["Easee hat keine lokale Schnittstelle – es geht über die Easee-Cloud mit deinem App-Zugang (Telefonnummer oder E-Mail und Passwort).", "Seriennummer der Wallbox (EH……, steht in der App) eintragen, testen, speichern.", "Die Cloud reagiert langsamer: die Hauszentrale ändert den Strom höchstens alle paar Sekunden."]},
+    {"id": "ocpp", "hersteller": "OCPP", "name": "andere Wallbox mit OCPP 1.6 (noch nicht direkt)", "treiber": None,
+     "anleitung": ["Direkte OCPP-Anbindung ist noch in Arbeit. Bis dahin: Wallbox über ihre Home-Assistant-Anbindung einbinden und als Verbraucher mit Frist (Energieplan) steuern."]},
+]
+
+WAERMEPUMPEN_MODBUS: list[dict[str, Any]] = [
+    {"id": "lambda", "hersteller": "Lambda / Zewotherm", "name": "EU-L-Serie – bekommt den PV-Überschuss", "treiber": "lambda", "port": 502, "unit": 1,
+     "anleitung": ["Am Display: Einstellungen › Modbus TCP an (ggf. vom Lambda-Service freischalten lassen).", "E-Manager: Kommunikationsart „ModBus Client“, Messpunkt „E-Eintrag“ (Überschuss positiv).", "IP eintragen, testen, speichern, Steuern an. Die Hauszentrale meldet laufend den Überschuss – auch 0, sonst zeigt die Lambda „E-Manager ungültiger Wert“."]},
+    {"id": "idm", "hersteller": "iDM", "name": "Navigator 2.0 – bekommt den PV-Überschuss", "treiber": "idm", "port": 502, "unit": 1,
+     "anleitung": ["Navigator: Modbus TCP aktivieren (Fachmann-Ebene, feste IP).", "PV-Signal auf „Gebäudeleittechnik/Smartfox“ stellen.", "IP eintragen, testen, speichern, Steuern an."]},
+    {"id": "stiebel_sg", "hersteller": "Stiebel Eltron", "name": "WPM mit ISG (plus/Connect, Modbus) – SG-Ready über Modbus", "treiber": "stiebel_sg", "port": 502, "unit": 1,
+     "anleitung": ["Im ISG die Modbus-Erweiterung installiert haben (ggf. Stiebel-Service fragen).", "ISG › Einstellungen › Energiemanagement: SG Ready „EIN“, Eingang „Modbus“.", "Die Wärmepumpe im Automatik-/Programmbetrieb lassen – im Komfort-Betrieb ignoriert sie SG Ready.", "IP des ISG eintragen, testen, speichern, Steuern an."]},
+    {"id": "nibe_sg", "hersteller": "NIBE", "name": "S-Serie (S1155/S1255/S2125 + SMO S40 …) – SG-Ready über Modbus", "treiber": "nibe_sg", "port": 502, "unit": 1,
+     "anleitung": ["Firmware 4.13 oder neuer.", "Menü 7.5.9: Modbus TCP/IP an.", "Menü 4.2.3: „SG-Ready über API aktivieren“ an; in Menü 7.4 „SG-Ready A/B“ NICHT belegen.", "IP eintragen, testen, speichern, Steuern an."]},
+]
+
 WAERMEPUMPEN: list[dict[str, Any]] = [
     {"id": h.lower().replace(" ", "_").replace("/", "_"), "hersteller": h, "sg": sg, "werte": w, "hinweis": t}
     for h, sg, w, t in [
         ("Viessmann", True, "ViCare (Cloud) in Home Assistant", "Vitocal: SG-Ready-Eingang am Regler; Werte über ViCare."),
         ("Vaillant", True, "myVAILLANT (Cloud) oder eBUS-Adapter (lokal)", "aroTHERM: SG-Ready-Kontakte laut Installationsanleitung; lokal auch über einen eBUS-Adapter."),
         ("Bosch / Buderus / Junkers", True, "EMS-ESP (lokal) oder Bosch-Cloud", "SG-Ready-Eingang an der Inneneinheit; EMS-ESP liest fast alle Werte lokal."),
-        ("Stiebel Eltron", True, "ISG web (lokal, Modbus) – in Home Assistant enthalten", "SG-Ready über die ISG oder den Regler-Eingang."),
-        ("NIBE", True, "NIBE Modbus (lokal) oder myUplink", "SG-Ready-Eingang (AUX) am Regler; S-Serie mit Modbus TCP."),
+        ("Stiebel Eltron", True, "ISG (lokal, Modbus) – direkt anbindbar", "SG-Ready direkt über Modbus (Geräte › Wärmepumpe direkt) oder über den Regler-Eingang."),
+        ("NIBE", True, "S-Serie: Modbus TCP – direkt anbindbar", "S-Serie: SG-Ready direkt über Modbus (Geräte › Wärmepumpe direkt); F-Serie: SG-Ready-Eingang (AUX)."),
         ("Daikin", True, "Onecta (Cloud) oder ESPAltherma (lokal)", "Altherma: SG-Ready über die optionale Digital-I/O-Platine."),
         ("Panasonic", True, "HeishaMon (lokal, MQTT) oder Aquarea Smart Cloud", "Aquarea: SG-Ready über die optionale Zusatzplatine; HeishaMon liest und steuert lokal."),
         ("Mitsubishi Electric", True, "MELCloud in Home Assistant", "Ecodan: SG-Ready über zwei Eingänge am FTC-Regler (siehe Anleitung)."),
@@ -84,8 +122,8 @@ WAERMEPUMPEN: list[dict[str, Any]] = [
         ("LG", True, "Modbus (lokal)", "Therma V: SG-Ready laut Installationsanleitung."),
         ("Wolf", True, "Wolf Smartset (Cloud) / ISM7 (lokal)", "CHA: SG-Ready über den Regler."),
         ("Alpha Innotec / Novelan", True, "Luxtronik (lokal)", "SG-Ready über die EVU-Sperre und einen Zusatzeingang."),
-        ("Lambda", True, "Modbus TCP (lokal)", "kann zusätzlich den PV-Überschuss direkt bekommen."),
-        ("iDM", True, "Modbus TCP (lokal)", "kann zusätzlich den PV-Überschuss direkt bekommen."),
+        ("Lambda", True, "Modbus TCP – direkt anbindbar", "bekommt den PV-Überschuss direkt (Geräte › Wärmepumpe direkt)."),
+        ("iDM", True, "Modbus TCP – direkt anbindbar", "bekommt den PV-Überschuss direkt (Geräte › Wärmepumpe direkt)."),
         ("Kermi", True, "x-center Modbus (lokal)", ""),
         ("Waterkotte", True, "EcoTouch (lokal)", ""),
         ("Ochsner", True, "OTE (lokal)", ""),
@@ -97,4 +135,4 @@ WAERMEPUMPEN: list[dict[str, Any]] = [
 
 
 def katalog() -> dict[str, Any]:
-    return {"speicher": SPEICHER, "waermepumpen": WAERMEPUMPEN}
+    return {"speicher": SPEICHER, "waermepumpen": WAERMEPUMPEN, "wallboxen": WALLBOXEN, "wp_modbus": WAERMEPUMPEN_MODBUS}

@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "6.0.0"
+VERSION = "6.3.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -404,6 +404,10 @@ SETTINGS: dict[str, Any] = {
     "ep_fenster": [],  # feste Zeitfenster für Speicher und Wärmepumpe
     "ep_lasten": [],  # E-Auto, Warmwasser, Heizstab … mit Frist – siehe energieplan.py
     "ep_wirkungsgrad_auto": 1.0,  # gemessenen Speicher-Wirkungsgrad verwenden
+    "notstrom_aktiv": 0.0,  # Notstrom-Reserve bei Unwetter (DWD-Warnung) – siehe notstrom.py
+    "notstrom_soc": 50.0,
+    "notstrom_stufe": "severe",  # minor | moderate | severe | extreme
+    "notstrom_vorlauf_h": 6.0,
     "geraete": [],  # direkt angebundene Geräte (Speicher, Shelly, Tasmota, ESPHome) – siehe geraete/
     "box_modus": 0.0,  # 1 = Hauszentrale-Box: Seitenleiste von Home Assistant aus, Hauszentrale ist Startseite
     "hat_miner": 1.0,  # 0 = kein Miner: nur Heizung, Räume und Hauszentrale
@@ -595,6 +599,12 @@ SETTINGS: dict[str, Any] = {
     # 2.4: weitere Zusatzheizungen
     "wp_strompreis": 0.28,  # €/kWh Wärmepumpen-Tarif
     "wp_jaz": 3.5,  # Jahresarbeitszahl
+    "hk_vergleich": [],  # „Lohnt sich das?“: welche Heizungen verglichen werden (leer = alle eingerichteten)
+    "wp_preis_art": "",  # "tarif" = eigener WP-Tarif, "haus" = Hausstrom (auch dynamisch); leer = automatisch
+    "uebersicht_aus": [],  # in der Übersicht ausgeblendete Karten
+    "uebersicht_reihe": [],  # Reihenfolge der Karten in der Übersicht
+    "design": "modern",  # modern | klassisch (orange)
+    "akzent": "teal",  # Akzentfarbe des modernen Designs
     "pelletpreis": 0.35,  # €/kg
     "pellet_kwh_kg": 4.8,  # kWh/kg
     "pellet_wirkungsgrad": 90.0,  # %
@@ -688,7 +698,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
+SETTINGS_TEXT = {"wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

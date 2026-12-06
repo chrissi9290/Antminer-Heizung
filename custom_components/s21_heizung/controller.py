@@ -404,9 +404,14 @@ class Controller:
             return not beobachten.STATE.get("aktiv")
 
         self.geraete = GeraeteManager(ha_umgebung(hass, _netz_w, _darf))
+        self.geraete.u.akku_soc = self.soc
+        self.geraete.u.akku_lade_w = lambda: max(0.0, self.akku_w() or 0.0)
         from .energieplan import Energieplan
 
         self.eplan = Energieplan(self)
+        from .notstrom import Notstrom
+
+        self.notstrom = Notstrom(self)
         self.hashmarkt = Hashmarkt(self)
         self.saison = Saison(self)
         self.vorschau = Vorschau(self)
@@ -439,6 +444,7 @@ class Controller:
         self.haus = Hauswaerme()
         self._haus_last: float | None = None
         self.rent: dict[str, Any] = {}
+        self.heizvgl: dict[str, Any] = {}
         self._plan_key = ""
         self.preise: dict[Any, float] = {}
         self.preis_klasse: dict[Any, str] = {}
@@ -791,6 +797,10 @@ class Controller:
             if self.modul("zuhause"):
                 self.muell.tick_push()
             await self.netzladen_tick()
+            try:
+                await self.notstrom.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Notstrom: Fehler", exc_info=True)
             try:
                 await self.eplan.tick()
             except Exception:  # noqa: BLE001
@@ -2274,6 +2284,16 @@ class Controller:
         from .ersatz import waerme_preis
 
         w, ersatz = waerme_preis(cfg)
+        # Vergleich aller gewählten Heizungen bei der aktuellen Außentemperatur – die günstigste ist der Maßstab für den Miner
+        try:
+            vgl = self.heiz_vergleich(None, None)
+            andere = [q for q in vgl if q["id"] != "miner" and q["ct"] is not None]
+            # Holz muss man selbst nachlegen – Maßstab ist die günstigste Heizung, die von allein läuft
+            andere = [q for q in andere if q["id"] != "holz"] or andere
+            if andere:
+                w, ersatz = andere[0]["ct"] / 100, andere[0]["name"]
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Hauszentrale: Heizkosten-Vergleich fehlgeschlagen", exc_info=True)
         r = rentabel(self.netzwerk.daten, self.f("btc_kurs"), float(cfg.get("pool_gebuehr") or 0), jth, w, float(cfg.get("wasseranteil") or 90) / 100)
         if r:
             jetzt = self.aktueller_preis() * 100
@@ -2287,7 +2307,53 @@ class Controller:
                 r.update(self._rent_solar(r, cfg))
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Hauszentrale: Solar-Rentabilität fehlgeschlagen", exc_info=True)
+        try:
+            rr = r or {}
+            hv: dict[str, Any] = {"jetzt": self.heiz_vergleich(rr.get("mining_ct"), rr.get("pv_anteil")), "aussen": self.aussen(), "tage": []}
+            for t in rr.get("tage") or []:
+                if t.get("aussen") is not None:
+                    hv["tage"].append({"tag": t["tag"], "aussen": t["aussen"], "preis_ct": t.get("preis_ct"),
+                                       "quellen": self.heiz_vergleich(rr.get("mining_ct"), 0.0, aussen=t["aussen"], strom_ct=t.get("preis_ct"))})
+            from .heizkosten import QUELLEN, auswahl, vorhanden
+
+            hc = self._heiz_cfg()
+            hv["auswahl"] = auswahl(hc, lambda x: bool(self.ent(x)))
+            hv["vorhanden"] = vorhanden(hc, lambda x: bool(self.ent(x)))
+            hv["alle"] = [[k, v[0], v[1]] for k, v in QUELLEN.items()]
+            hv["gewaehlt"] = list(hc.get("hk_vergleich") or [])
+            self.heizvgl = hv
+            if r:
+                r["heizvgl"] = hv
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Hauszentrale: Heizkosten-Vergleich fehlgeschlagen", exc_info=True)
         self.rent = r
+
+    def _heiz_cfg(self) -> dict[str, Any]:
+        cfg = dict(self._settings())
+        cfg["_miner"] = bool(self.miners())
+        cfg["_wp_direkt"] = bool(getattr(self, "geraete", None) and self.geraete.hat_wp_sg()) or any(
+            g.get("art") == "wp" for g in (cfg.get("geraete") or []))
+        try:
+            eintraege = self.hass.config_entries.async_entries("s21_heizung")
+            roh = eintraege[0].options.get("_settings", {}) if eintraege else {}
+        except Exception:  # noqa: BLE001
+            roh = {}
+        cfg["_cop_eingetragen"] = "wp_cop_a2" in roh or "wp_cop_a7" in roh or bool(getattr(self, "strat", None) and self.strat.bins)
+        return cfg
+
+    def heiz_vergleich(self, mining_ct: float | None, pv_anteil: float | None, aussen: float | None = None, strom_ct: float | None = None) -> list[dict[str, Any]]:
+        """Kosten je kWh Wärme aller gewählten Heizungen (COP der Wärmepumpe nach Außentemperatur)."""
+        from .heizkosten import auswahl, kosten
+
+        cfg = self._heiz_cfg()
+        if aussen is None:
+            aussen = self.aussen()
+        strat = getattr(self, "strat", None)
+        cop = strat.cop if strat is not None else None
+        einsp = float(cfg.get("einspeiseverguetung") or 0.08) * 100
+        if strom_ct is None:
+            strom_ct = self.aktueller_preis() * 100
+        return kosten(cfg, auswahl(cfg, lambda x: bool(self.ent(x))), strom_ct, aussen, cop, mining_ct, float(pv_anteil or 0), einsp)
 
     # ---------------------------------------------------------------- Rentabilität mit Solar + Prognose
     def _tag_aussen(self, d: Any) -> float | None:

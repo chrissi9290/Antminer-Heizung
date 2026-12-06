@@ -2,29 +2,49 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=6.0.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=6.0.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=6.0.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=6.0.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=6.0.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=6.0.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=6.0.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=6.0.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=6.0.0";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=6.0.0";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=6.0.0";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=6.0.0";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=6.0.0";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=6.0.0";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=6.0.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=6.0.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=6.0.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=6.3.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=6.3.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=6.3.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=6.3.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=6.3.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=6.3.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=6.3.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=6.3.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=6.3.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=6.3.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=6.3.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=6.3.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=6.3.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=6.3.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=6.3.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=6.3.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=6.3.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=6.3.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=6.3.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "6.0.0";
+const PANEL_VERSION = "6.3.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["6.3.0", [
+    ["<b>✨ Neues Design:</b> moderner Kopf, Karten und Navigation – Akzentfarbe wählbar (Türkis, Blau, Violett, Grün, Orange, Rosé), „Klassisch“ bleibt verfügbar."],
+    ["<b>🔥 Heizung live:</b> alle Heizungen (Wärmepumpe, Miner, Kamin, Kessel, Sonne) und alle vorhandenen Puffer samt Warmwasser in einem Bild."],
+    ["<b>✏️ Übersicht anpassen:</b> Karten ein- und ausblenden und die Reihenfolge ändern."],
+    ["<b>🌡️ Was kostet die Wärme gerade?</b> Alle gewählten Heizungen im Vergleich – die Wärmepumpe mit COP nach Außentemperatur. Die günstigste Heizung ist jetzt der Maßstab für „Lohnt sich das?“."],
+  ]],
+  ["6.2.0", [
+    ["<b>Hoymiles HYS / HAS / HYT direkt:</b> über die S-Miles Cloud – ohne weitere Integration. Erkennt, wenn dein Konto die Betriebsart nicht ändern darf, und sagt, was zu tun ist. Schritt-für-Schritt-Anleitung im Assistenten."],
+    ["<b>📋 Anleitungen im Einrichtungs-Assistenten</b> für Speicher, Wallboxen und Wärmepumpen – direkt beim Gerät."],
+    ["<b>Mehrere Speicher klug aufteilen:</b> z. B. Zendure + Hoymiles – nach Ladestand und Größe, mit Rangfolge, ohne gegeneinander zu arbeiten."],
+    ["<b>🚗 Wallboxen direkt:</b> go-e, KEBA, Alfen, openWB 2, Easee – Strom folgt dem PV-Überschuss, 1/3 Phasen automatisch, Modi PV / Min+PV / Schnell."],
+    ["<b>♨️ Wärmepumpen direkt über Modbus:</b> Lambda und iDM bekommen den PV-Überschuss, Stiebel Eltron (ISG) und NIBE S-Serie SG-Ready ohne Relais."],
+    ["<b>⛈️ Notstrom-Reserve:</b> bei Unwetterwarnung des DWD hält der Speicher die Reserve – oder von Hand für 12 h."],
+    ["<b>💡 Lohnt sich ein größerer Speicher?</b> Aus deinen echten Messwerten: Ersparnis und Amortisation für 5/10/15 kWh mehr."],
+  ]],
+  ["6.1.0", [
+    ["<b>🔋 Neue Seite „Speicher“:</b> Wechselrichter und Batterien als Bild – Sonne, Haus, Netz und Speicher mit Füllstand und Fluss live, wie beim Puffer. Darunter die Steuerung (Automatik, Laden, Halten, Normal, Grenzen), der Plan der nächsten 24 Stunden mit Begründung und die Einrichtung: Hersteller und Modell wählen, Verbindung testen, Probelauf – direkt oder über Home Assistant.", "<b>New battery page.</b>"],
+  ]],
   ["6.0.0", [
     ["<b>🧭 Neuer Einrichtungs-Assistent – Energie zuerst:</b> Was hast du? PV, Speicher, Wärmepumpe, E-Auto, Heizung – und als Bonus einen Miner. Der Assistent fragt nur danach: Zähler, Stromtarif (Anbieter wählen), Speicher (Hersteller wählen, Verbindung testen), Wärmepumpe, E-Auto, Energieplan.", "<b>New setup wizard, energy first.</b>"],
     ["<b>⚡ Speicher direkt verbunden – ohne weitere Integration:</b> SMA, Huawei, Sungrow, Fox ESS, Marstek, Victron, Fronius GEN24, Zendure SolarFlow/Hyper (lokal), Hoymiles MS-A2 (MQTT) und „eigene Register“ für jedes andere Modbus-Gerät. Balkonspeicher regelt die Hauszentrale selbst auf Nulleinspeisung. Mit Verbindungstest und Probelauf.", "<b>Batteries connected directly.</b>"],
@@ -342,7 +362,7 @@ const SETTINGS_DEFAULT = {
   netzladen_aktiv: 0,
   ep_aktiv: 0, ep_akku_art: "keine", ep_netzladen: 1, ep_ziel_soc: 90, ep_min_soc: 10, ep_lade_w: 3000, ep_entlade_w: 5000, ep_wirkungsgrad: 90, ep_verschleiss_ct: 2,
   ep_sel_normal: "", ep_sel_halten: "", ep_sel_laden: "", ep_reserve_normal: 10, ep_wp: 0, ep_wp_verschieben: 30, ep_wp_sperren: 0, ep_wp_spread_ct: 4, ep_wp_boost_kw: 1.5,
-  ep_wp_kwh_0grad: 20, ep_wp_heizgrenze: 15, ep_wp_ww_kwh: 2, ep_raeume: 0, ep_raeume_liste: [], ep_raum_plus: 1, ep_raum_minus: 0.5, ep_raum_vorlauf_h: 3, ep_fenster: [], ep_lasten: [], ep_wirkungsgrad_auto: 1, geraete: [], tarif_quelle: "sensor", tarif_anbieter: "", tarif_mwst_pct: 19, tibber_token: "", netz_m3: {},
+  ep_wp_kwh_0grad: 20, ep_wp_heizgrenze: 15, ep_wp_ww_kwh: 2, ep_raeume: 0, ep_raeume_liste: [], ep_raum_plus: 1, ep_raum_minus: 0.5, ep_raum_vorlauf_h: 3, ep_fenster: [], ep_lasten: [], ep_wirkungsgrad_auto: 1, notstrom_aktiv: 0, notstrom_soc: 50, design: "modern", akzent: "teal", uebersicht_aus: [], uebersicht_reihe: [], hk_vergleich: [], wp_preis_art: "", notstrom_stufe: "severe", notstrom_vorlauf_h: 6, geraete: [], tarif_quelle: "sensor", tarif_anbieter: "", tarif_mwst_pct: 19, tibber_token: "", netz_m3: {},
   netzladen_ziel_soc: 80,
   netzladen_leistung_w: 3000,
   netzladen_max_ct: 25,
@@ -690,7 +710,7 @@ const SETTINGS_FIELDS = [
   ["PV-Überwachung", "pv_check", "Push, wenn die PV auffällig wenig liefert", "", 1, "bool"],
   ["PV-Überwachung", "pv_check_grenze", "Hinweis unter … des Üblichen", "%", 1],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_aktiv", "Energieplan einschalten: Speicher, Wärmepumpe und Räume vorausschauend nach Strompreis und Sonne steuern (ersetzt „Speicher aus dem Netz laden“)", "", 1, "bool"],
-  ["Energieplan (Speicher & Wärmepumpe)", "ep_akku_art", "So wird der Speicher angesprochen", "", 0, "sel", [["keine", "gar nicht – nur planen und anzeigen"], ["direkt", "direkt verbunden (🧩 Geräte › Direkt verbunden)"], ["schalter", "Schalter: „aus dem Netz laden“ und „Entladen sperren“"], ["select", "Betriebsart-Auswahl des Wechselrichters"], ["reserve", "Reserve / Mindest-Ladestand (%)"], ["skripte", "eigene Skripte je Betriebsart"]]],
+  ["Energieplan (Speicher & Wärmepumpe)", "ep_akku_art", "So wird der Speicher angesprochen (Hersteller wählen und testen: Seite 🔋 Speicher)", "", 0, "sel", [["keine", "gar nicht – nur planen und anzeigen"], ["direkt", "direkt verbunden (🧩 Geräte › Direkt verbunden)"], ["schalter", "Schalter: „aus dem Netz laden“ und „Entladen sperren“"], ["select", "Betriebsart-Auswahl des Wechselrichters"], ["reserve", "Reserve / Mindest-Ladestand (%)"], ["skripte", "eigene Skripte je Betriebsart"]]],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_sel_normal", "Betriebsart für „Normal“ (genau wie in der Auswahl)", "", 0, "text"],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_sel_halten", "Betriebsart für „Halten“ (nicht entladen)", "", 0, "text"],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_sel_laden", "Betriebsart für „Aus dem Netz laden“", "", 0, "text"],
@@ -703,6 +723,9 @@ const SETTINGS_FIELDS = [
   ["Energieplan (Speicher & Wärmepumpe)", "ep_wirkungsgrad", "Wirkungsgrad Laden + Entladen", "%", 1],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_verschleiss_ct", "Abnutzung je kWh aus dem Speicher", "ct/kWh", 0.5],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_wirkungsgrad_auto", "Gemessenen Wirkungsgrad des Speichers verwenden (sobald bekannt)", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "notstrom_aktiv", "Notstrom-Reserve bei Unwetterwarnung (DWD) halten", "", 1, "bool"],
+  ["Energieplan (Speicher & Wärmepumpe)", "notstrom_soc", "Notstrom-Reserve", "%", 5],
+  ["Energieplan (Speicher & Wärmepumpe)", "notstrom_vorlauf_h", "Reserve schon so lange vor der Warnung", "h", 1],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_wp", "Wärmepumpe nach Plan laufen lassen (günstige/sonnige Stunden)", "", 1, "bool"],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_verschieben", "Davon verschiebbar (Haus und Wasser als Wärmespeicher)", "% je Tag", 5],
   ["Energieplan (Speicher & Wärmepumpe)", "ep_wp_sperren", "In teuren Stunden sperren (SG-Ready)", "", 1, "bool"],
@@ -1992,7 +2015,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "settings"];
+    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -2018,6 +2041,7 @@ class S21HeizungPanel extends HTMLElement {
       if (v === "display") this._dspZeigen();
       if (v === "geraete") this._bxZeigen();
       if (v === "fahrplan") this._epZeigen();
+      if (v === "speicher") this._spZeigen();
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
       if (v === "strategie") {
@@ -2053,6 +2077,16 @@ class S21HeizungPanel extends HTMLElement {
     }
     if (this._ueb() && this._view === "overview") this._renderFlow();
     this._zentraleUpdate();
+    try {
+      this._designAnwenden();
+      this._ubEvents();
+      if (this._view === "overview") {
+        this._hzwRender();
+        this._ubAnwenden();
+      }
+    } catch (e) {
+      console.warn("Hauszentrale Design", e);
+    }
 
     const oben = this.num("puffer_oben");
     const unten = this.num("puffer_unten");
@@ -3016,6 +3050,7 @@ class S21HeizungPanel extends HTMLElement {
       if (!["settings", "display", "geraete"].includes(v)) weg[v] = true;
     });
     weg.geraete = !(this._hass && this._hass.user && this._hass.user.is_admin);
+    weg.speicher = !(Number(s.hat_speicher) || (this._cfg || {}).speicher_soc || (s.geraete || []).some((g) => g.art === "speicher") || (s.ep_akku_art && s.ep_akku_art !== "keine"));
     if (this._boxAnwenden) this._boxAnwenden();
     const sig = JSON.stringify([weg, s.nav_reihe || []]);
     if (sig === this._ansichtSig) return;
@@ -3073,7 +3108,7 @@ class S21HeizungPanel extends HTMLElement {
       const art = st.ep_akku_art || "keine";
       if (key.startsWith("ep_sel_")) return c.speicher && art === "select";
       if (key === "ep_reserve_normal") return c.speicher && art === "reserve";
-      if (key === "ep_wirkungsgrad_auto") return c.speicher;
+      if (key === "ep_wirkungsgrad_auto" || key.startsWith("notstrom_")) return c.speicher;
       if (["ep_akku_art", "ep_netzladen", "ep_ziel_soc", "ep_min_soc", "ep_lade_w", "ep_entlade_w", "ep_wirkungsgrad", "ep_verschleiss_ct"].includes(key)) return c.speicher;
       if (key === "ep_wp") return wp;
       if (key === "ep_wp_sperren") return wp && !!Number(st.ep_wp) && !!((this._cfg || {}).wp_sg1 || (this._cfg || {}).wp_sg2);
@@ -3828,7 +3863,87 @@ class S21HeizungPanel extends HTMLElement {
     b.className = `badge ${k === "billig" ? "ok" : k === "teuer" ? "warn" : ""}`;
   }
 
+  _renderHeizVgl(fp) {
+    const box = this.$("hk-body");
+    if (!box || box.contains(this.shadowRoot.activeElement)) return;
+    const hv = fp.heizvgl || ((fp.rentabel || {}).heizvgl) || {};
+    const q = hv.jetzt || [];
+    const b = this.$("hk-badge");
+    const ct = (v) => (v == null ? "–" : `${fmt(v, 1)} ct`);
+    const st = this._settings || {};
+    const gew = new Set(hv.gewaehlt || []);
+    const auto = !gew.size;
+    const aus = new Set(hv.auswahl || []);
+    const chips = (hv.alle || []).map(([id, ic, nm]) => `<button class="hk-chip ${aus.has(id) ? "an" : ""}" data-hkq="${id}" title="${auto ? "automatisch gewählt – antippen zum Ändern" : ""}">${ic} ${escapeHtml(nm)}</button>`).join("");
+    if (!q.length) {
+      b.textContent = "–";
+      box.innerHTML = `<p class="dim">Wähle aus, welche Heizungen verglichen werden sollen:</p><div class="hk-chips">${chips}</div>`;
+      return;
+    }
+    const best = q.find((x) => x.guenstigste) || q[0];
+    b.textContent = `${best.icon} ${best.name} am günstigsten`;
+    b.className = "badge ok";
+    const max = Math.max(...q.filter((x) => x.ct != null).map((x) => x.ct), 1);
+    const zeilen = q.map((x) => `<div class="hk-z ${x.guenstigste ? "best" : ""}">
+        <div class="hk-n"><span class="hk-ic">${x.icon}</span><div><b>${escapeHtml(x.name)}</b><small>${escapeHtml(x.detail || "")}</small></div></div>
+        <div class="hk-bar"><i style="width:${x.ct == null ? 0 : Math.max(3, Math.min(100, (Math.max(0, x.ct) / max) * 100))}%"></i></div>
+        <div class="hk-ct">${ct(x.ct)}<small>je kWh Wärme</small></div>
+        ${x.fehlt ? `<p class="hk-fehlt">💡 ${escapeHtml(x.fehlt)}</p>` : ""}</div>`).join("");
+    const wp = q.find((x) => x.id === "wp");
+    let andere = q.filter((x) => x.id !== "wp" && x.id !== "miner" && x.ct != null);
+    andere = andere.filter((x) => x.id !== "holz").length ? andere.filter((x) => x.id !== "holz") : andere;
+    let wpTxt = "";
+    if (wp && wp.ct != null && wp.cop && andere.length) {
+      const a = andere[0];
+      const grenze = a.ct * wp.cop;
+      wpTxt = `<p class="small">♨️ Bei ${fmt(hv.aussen, 1)} °C schafft die Wärmepumpe COP ${fmt(wp.cop, 1)} – ${wp.ct <= a.ct ? `sie ist günstiger als ${escapeHtml(a.name)}, solange ihr Strom unter <b>${fmt(grenze, 1)} ct</b> kostet` : `sie wird erst günstiger als ${escapeHtml(a.name)}, wenn ihr Strom unter <b>${fmt(grenze, 1)} ct</b> kostet`}.</p>`;
+    }
+    const tage = (hv.tage || []).map((t) => {
+      const bt = (t.quellen || []).find((x) => x.guenstigste);
+      const w = (t.quellen || []).find((x) => x.id === "wp");
+      return `<div class="hk-tag"><span>${t.tag === "heute" ? "Heute" : "Morgen"} · Ø ${fmt(t.aussen, 1)} °C</span><b>${bt ? `${bt.icon} ${escapeHtml(bt.name)} ${ct(bt.ct)}` : "–"}</b>${w ? `<small>Wärmepumpe COP ${fmt(w.cop, 1)} → ${ct(w.ct)}</small>` : ""}</div>`;
+    }).join("");
+    const wpArt = st.wp_preis_art || "";
+    const html = `<div class="hk-liste">${zeilen}</div>${wpTxt}
+      ${tage ? `<div class="hk-tage">${tage}</div>` : ""}
+      <details class="hk-wahl"><summary>Vergleichen: ${auto ? "alle eingerichteten Heizungen" : `${gew.size} gewählt`}</summary>
+        <div class="hk-chips">${chips}${!auto ? `<button class="hk-chip reset" data-hkq="__auto">↺ automatisch</button>` : ""}</div>
+        ${wp ? `<div class="hk-opt">Strom der Wärmepumpe: ${[["", "automatisch"], ["tarif", "eigener WP-Tarif"], ["haus", "Hausstrom / Börse"]].map(([v, t]) => `<button class="hk-chip ${wpArt === v ? "an" : ""}" data-hkwp="${v}">${t}</button>`).join("")}</div>` : ""}
+        <p class="dim small">Gerechnet wird je kWh Wärme: Preis ÷ Wirkungsgrad bzw. COP. Den COP lernt die Hauszentrale aus Strom- und Wärmezähler der Wärmepumpe je Außentemperatur; bis dahin gelten die Datenblatt-Werte (⚙ Einstellungen › Wärmepumpe: COP A2/W35 und A7/W35, Vorlauf). Preise für Öl, Gas, Holz … unter ⚙ Einstellungen › Preise.</p>
+      </details>`;
+    if (box.innerHTML !== html) box.innerHTML = html;
+    if (!box._hkEv) {
+      box._hkEv = true;
+      box.addEventListener("click", async (ev) => {
+        const c = ev.target.closest("[data-hkq],[data-hkwp]");
+        if (!c) return;
+        const hv2 = this._hkLetzt || {};
+        if (c.dataset.hkwp !== undefined) {
+          await this._putSettings({ wp_preis_art: c.dataset.hkwp });
+        } else if (c.dataset.hkq === "__auto") {
+          await this._putSettings({ hk_vergleich: [] });
+        } else {
+          const cur = new Set(hv2.auswahl || []);
+          cur.has(c.dataset.hkq) ? cur.delete(c.dataset.hkq) : cur.add(c.dataset.hkq);
+          await this._putSettings({ hk_vergleich: [...cur] });
+        }
+        box.querySelector("details") && (this._hkOffen = true);
+        setTimeout(() => this._loadFahrplan(true), 800);
+      });
+    }
+    this._hkLetzt = hv;
+    if (this._hkOffen) {
+      const d = box.querySelector("details");
+      if (d) d.open = true;
+    }
+  }
+
   _renderRentabel(fp) {
+    try {
+      this._renderHeizVgl(fp);
+    } catch (e) {
+      console.warn("Heizkosten", e);
+    }
     const box = this.$("rt-body");
     if (!box) return;
     const r = fp.rentabel || {};
@@ -6813,6 +6928,7 @@ const TEMPLATE = `
   ${HO_NAV}
   ${HH_NAV}
   ${SOLAR_NAV}
+  ${SP_NAV}
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
   <button data-view="labor">🧪 Miner-Labor</button>
@@ -6828,6 +6944,7 @@ const TEMPLATE = `
   <div class="demo-bar" data-k="demo-bar" hidden>🎬 <b>Demo</b> – Beispieldaten, es wird nichts geschaltet. <button class="primary small" data-k="demo-stop">Demo beenden</button></div>
   <div data-k="alarms"></div>
   <div class="view" data-view="overview">
+  ${UB_HTML}
   ${UPDATE_HTML}
 
   <section class="card nur-heizung ef-card" data-k="ef-card">
@@ -6836,6 +6953,7 @@ const TEMPLATE = `
     <div data-k="ef-sankey" hidden></div>
     <p class="dim small">Live auch als Dashboard-Karte <code>custom:energiezentrale-fluss-card</code>.</p>
   </section>
+  ${HZW_HTML}
 
   <section class="card ohne-miner-karte">
     <div class="card-head"><h3>🔥 Heizung & Haus</h3></div>
@@ -7121,6 +7239,10 @@ ${EP_HTML}
         <p class="dim small">In der Strategie „Strombörse“ gilt nur „Günstig unter“: darunter wird immer geladen. <b>Günstig:</b> Der Miner lädt den Puffer mit Netzstrom bis kurz unter die Abschalttemperatur – auch wenn er noch nicht kalt ist. <b>Teuer:</b> kein Netzstrom, nur PV-Überschuss; der Wärmevorrang pausiert (Kamin und Kessel bleiben die Reserve). 0 = aus. Alle Sicherheitsgrenzen, Kamin-Stopp und Netzbezug-Grenze gelten weiter.</p>
       </section>
     </div>
+    <section class="card hk-card">
+      <div class="card-head"><h3>🌡️ Was kostet die Wärme gerade?</h3><span class="badge" data-k="hk-badge">–</span></div>
+      <div data-k="hk-body"><p class="dim small">wird berechnet …</p></div>
+    </section>
     <div class="grid two">
       <section class="card nur-miner">
         <div class="card-head"><h3>Lohnt sich das?</h3><span class="badge" data-k="rt-badge">–</span></div>
@@ -7292,6 +7414,7 @@ ${ZENTRALE_HTML}
 ${HO_HTML}
 ${DSP_HTML}
 ${BOX_HTML}
+${SP_HTML}
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
@@ -7706,6 +7829,8 @@ ${BOX_CSS}
 ${EP_CSS}
 ${START_CSS}
 ${DX_CSS}
+${SP_CSS}
+${DESIGN_CSS}
 ${MEHR_CSS}
 ${BERICHTE_CSS}
 ${FLUSS_CSS}
@@ -8052,6 +8177,26 @@ button.danger { color: var(--s21-alarm); }
 .rt-warn { background: rgba(216,67,54,.15); border: 1px solid #d84336; border-radius: 10px; padding: 8px 12px; color: inherit; margin: 0 0 10px; }
 .rt-scale.mit-sonne { margin-bottom: 30px; } .rt-mark.sonne { background: #f9a825; } .rt-mark.sonne span { bottom: auto; top: 100%; margin: 2px 0 0; color: #f9a825; }
 .rt-tage-h { font-weight: 700; margin: 18px 0 8px; }
+.hk-liste { display: grid; gap: 8px; margin-bottom: 10px; }
+.hk-z { display: grid; grid-template-columns: minmax(150px, 1.3fr) 2fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--hz-flaeche, rgba(127,127,127,.06)); border: 1px solid transparent; }
+.hk-z.best { border-color: var(--hz-akzent, #14b8a6); background: color-mix(in srgb, var(--hz-akzent, #14b8a6) 10%, transparent); }
+.hk-n { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.hk-n small { display: block; color: var(--secondary-text-color); font-size: 12px; line-height: 1.3; }
+.hk-ic { font-size: 22px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; background: rgba(127,127,127,.12); flex: none; }
+.hk-bar { height: 10px; border-radius: 6px; background: rgba(127,127,127,.15); overflow: hidden; }
+.hk-bar i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--hz-akzent, #14b8a6), var(--hz-akzent2, #6366f1)); }
+.hk-z:not(.best) .hk-bar i { background: rgba(127,127,127,.45); }
+.hk-ct { font-size: 20px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.hk-ct small { display: block; font-size: 11px; font-weight: 400; color: var(--secondary-text-color); }
+.hk-fehlt { grid-column: 1/-1; margin: 0; font-size: 12.5px; color: var(--secondary-text-color); }
+.hk-tage { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 10px 0; }
+.hk-tag { padding: 10px 12px; border-radius: 12px; background: rgba(127,127,127,.06); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.hk-tag span, .hk-tag small { color: var(--secondary-text-color); }
+.hk-chips, .hk-opt { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; font-size: 13px; }
+.hk-chip { border: 1px solid var(--divider-color, rgba(127,127,127,.3)); background: transparent; color: inherit; border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.hk-chip.an { background: var(--hz-akzent, #14b8a6); border-color: transparent; color: #fff; }
+.hk-wahl summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+@media (max-width: 600px) { .hk-z { grid-template-columns: 1fr auto; } .hk-bar { grid-column: 1/-1; order: 3; } }
 .gw-stats.rt-ausblick { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rt-ausblick .gw-stat b { font-size: 22px; } .rt-ausblick small { line-height: 1.35; }
 .rt-plan { background: rgba(30,136,229,.1); border: 1px solid rgba(30,136,229,.3); border-radius: 10px; padding: 8px 12px; font-size: 13px; }
 .rt-tage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -8456,6 +8601,8 @@ installBox(S21HeizungPanel, { fmt, escapeHtml });
 installEplan(S21HeizungPanel, { fmt, escapeHtml });
 installStart(S21HeizungPanel, { fmt, escapeHtml });
 installDirekt(S21HeizungPanel, { fmt, escapeHtml });
+installSpeicher(S21HeizungPanel, { fmt, escapeHtml });
+installDesign(S21HeizungPanel, { fmt, escapeHtml });
 installMehr(S21HeizungPanel, { fmt, escapeHtml });
 installBerichte(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

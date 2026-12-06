@@ -20,6 +20,11 @@ from typing import Any, Callable
 
 from .klein import KLEIN
 from .speicher import TREIBER, GeraetFehler, mit_zeitlimit
+from .wallbox import WALLBOXEN, WbRegler
+from .wp import WAERMEPUMPEN_DIREKT
+
+ARTEN = {"speicher": TREIBER, "klein": KLEIN, "wallbox": WALLBOXEN, "wp": WAERMEPUMPEN_DIREKT}
+WB_MODI = ("aus", "pv", "minpv", "schnell")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,12 +52,10 @@ def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
             continue
         art = str(g.get("art") or "speicher")
         treiber = str(g.get("treiber") or "")
-        if art == "speicher" and treiber not in TREIBER:
-            raise ValueError(f"Speicher-Treiber „{treiber}“ unbekannt")
-        if art == "klein" and treiber not in KLEIN:
-            raise ValueError(f"Geräteart „{treiber}“ unbekannt")
-        if art not in ("speicher", "klein"):
+        if art not in ARTEN:
             continue
+        if treiber not in ARTEN[art]:
+            raise ValueError(f"Treiber „{treiber}“ ({art}) unbekannt")
         gid = slug(str(g.get("id") or g.get("name") or treiber))
         while gid in ids:
             gid += "_2"
@@ -72,12 +75,71 @@ def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
             "sensoren": str(g.get("sensoren") or "")[:300], "schalter": str(g.get("schalter") or "")[:300],
             "register": g.get("register") if isinstance(g.get("register"), dict) else {},
             "aktiv": bool(g.get("aktiv", True)),
+            # Speicher mit mehreren: Rangfolge (1 = zuerst), Zwangsladen-Leistung (Hoymiles, %)
+            "prio": int(max(1, min(9, _f(g.get("prio"), 1)))), "lade_prozent": max(10.0, min(100.0, _f(g.get("lade_prozent"), 100))),
+            # Wallbox
+            "ladepunkt": int(max(1, min(8, _f(g.get("ladepunkt"), 1)))), "min_a": max(6.0, min(16.0, _f(g.get("min_a"), 6))),
+            "max_a": max(6.0, min(32.0, _f(g.get("max_a"), 16))), "phasen_max": 1 if int(_f(g.get("phasen_max"), 3)) == 1 else 3,
+            "wb_modus": str(g.get("wb_modus") or "pv") if str(g.get("wb_modus") or "pv") in WB_MODI else "pv",
+            "vorrang_ab_soc": max(0.0, min(101.0, _f(g.get("vorrang_ab_soc"), 101))), "reserve_w": max(0.0, min(5000.0, _f(g.get("reserve_w"), 0))),
+            # Wärmepumpe
+            "ueberschuss_negativ": bool(g.get("ueberschuss_negativ")), "sg_ab_w": max(0.0, min(20000.0, _f(g.get("sg_ab_w"), 1500))),
         }
+        if art == "wallbox" and x["min_a"] > x["max_a"]:
+            x["min_a"] = x["max_a"]
         out.append(x)
     return out
 
 
-class Umgebung:
+def anteil_info(g: Any) -> dict[str, Any]:
+    c = g.cfg
+    return {"id": c["id"], "soc": _f(g.werte.get("soc"), 50), "kap": max(0.5, _f(c.get("kap_kwh"), 0) or 2.0), "min": _f(c.get("min_soc"), 10),
+            "max_lade": g.t.max_lade, "max_entlade": g.t.max_entlade, "prio": int(_f(c.get("prio"), 1))}
+
+
+def aufteilen(gesamt: float, liste: list[dict[str, Any]]) -> dict[str, float]:
+    """Gesamt-Sollwert (+ entladen, − laden) klug auf mehrere Speicher verteilen – ohne dass sie gegeneinander arbeiten.
+
+    Nach Rangfolge (1 zuerst); innerhalb einer Rangstufe nach verfügbarer Energie (Entladen) bzw. freiem Platz (Laden),
+    jeweils begrenzt durch die Höchstleistung des Geräts.
+    """
+    out = {x["id"]: 0.0 for x in liste}
+    rest = abs(gesamt)
+    if rest < 1 or not liste:
+        return out
+    entladen = gesamt > 0
+    for prio in sorted({x["prio"] for x in liste}):
+        stufe = [x for x in liste if x["prio"] == prio]
+        offen = list(stufe)
+        while rest > 1 and offen:
+            gew = {}
+            for x in offen:
+                if entladen:
+                    gew[x["id"]] = max(0.0, x["soc"] - x["min"]) * x["kap"]
+                else:
+                    gew[x["id"]] = max(0.0, 100.0 - x["soc"]) * x["kap"]
+            summe = sum(gew.values())
+            if summe <= 0:
+                break
+            voll = []
+            verteilt = 0.0
+            for x in offen:
+                grenze = (x["max_entlade"] if entladen else x["max_lade"]) - out[x["id"]]
+                teil = rest * gew[x["id"]] / summe
+                if teil >= grenze:
+                    teil = grenze
+                    voll.append(x)
+                out[x["id"]] += teil
+                verteilt += teil
+            rest -= verteilt
+            offen = [x for x in offen if x not in voll and gew[x["id"]] > 0]
+            if not voll:
+                break
+    vz = 1.0 if entladen else -1.0
+    return {k: round(v * vz, 1) for k, v in out.items()}
+
+
+class Umgebung:  # noqa: D101
     """Was die Geräte von außen brauchen. In Home Assistant von ha_umgebung() gefüllt; in Tests ersetzt."""
 
     def __init__(self, http: Callable[[], Any], mqtt_abo: Callable[..., Any] | None = None, mqtt_senden: Callable[..., Any] | None = None,
@@ -88,6 +150,8 @@ class Umgebung:
         self._abo, self._senden = mqtt_abo, mqtt_senden
         self.setzen = setzen or (lambda eid, v, a: None)
         self.netz_w = netz_w or (lambda: None)
+        self.akku_soc: Callable[[], float | None] = lambda: None  # Hausspeicher, falls nicht direkt angebunden
+        self.akku_lade_w: Callable[[], float] = lambda: 0.0
 
     async def mqtt_abo(self, thema: str, cb: Callable[[str], None]) -> Callable[[], None]:
         if not self._abo:
@@ -105,7 +169,12 @@ class Geraet:
         self.cfg = cfg
         self.u = u
         self.art = cfg["art"]
-        self.t = (TREIBER[cfg["treiber"]] if self.art == "speicher" else KLEIN[cfg["treiber"]])(cfg, u)
+        self.t = ARTEN[self.art][cfg["treiber"]](cfg, u)
+        self.wb = WbRegler() if self.art == "wallbox" else None
+        self.wb_a: float | None = None
+        self.wb_ph: int | None = None
+        self.wp_stufe: int | None = None
+        self.wp_ueber: float | None = None
         self.werte: dict[str, Any] = {}
         self.schalter: dict[str, bool] = {}
         self.fehler = ""
@@ -120,6 +189,11 @@ class Geraet:
         self.selbst_aktiv = False
 
     def intervall(self) -> float:
+        li = getattr(self.t, "lese_intervall", 0)
+        if li:
+            return float(li)
+        if self.art == "wp":
+            return 5.0
         if self.art == "speicher" and getattr(self.t, "steuerung", "") == "sollwert" and self.cfg.get("steuern"):
             return 4.0
         return 10.0
@@ -137,7 +211,7 @@ class Geraet:
             return
         self.fehler = ""
         self.ok_at = time.monotonic()
-        if self.art == "speicher":
+        if self.art in ("speicher", "wallbox", "wp"):
             self.werte = {k: v for k, v in r.items() if v is not None}
             if hasattr(self.t, "werte"):
                 self.t.werte.update(self.werte)
@@ -156,6 +230,17 @@ class Geraet:
                     self.u.setzen(f"sensor.hauszentrale_{gid}_{'leistung' if key == 'akku_w' else 'pv' if key == 'pv_w' else 'soc'}",
                                   round(v, 1) if isinstance(v, (int, float)) and verfuegbar else "unavailable",
                                   {**basis, "unit_of_measurement": einheit, "device_class": klasse, "state_class": "measurement", "friendly_name": f"{self.cfg['name']} {name}"})
+        elif self.art in ("wallbox", "wp"):
+            felder = [("w", "W", "Leistung", "power", "leistung")]
+            if self.art == "wallbox":
+                felder += [("a", "A", "Ladestrom", "current", "strom"), ("kwh", "kWh", "Zähler", "energy", "energie")]
+            for key, einheit, name, klasse, suffix in felder:
+                if key not in self.werte and key != "w":
+                    continue
+                v = self.werte.get(key)
+                attrs = {**basis, "unit_of_measurement": einheit, "device_class": klasse, "friendly_name": f"{self.cfg['name']} {name}",
+                         "state_class": "total_increasing" if klasse == "energy" else "measurement"}
+                self.u.setzen(f"sensor.hauszentrale_{gid}_{suffix}", round(v, 2) if isinstance(v, (int, float)) and verfuegbar else "unavailable", attrs)
         else:
             for key, (v, einheit) in self.werte.items():
                 attrs = {**basis, "unit_of_measurement": einheit, "friendly_name": f"{self.cfg['name']} {key}"}
@@ -210,6 +295,10 @@ class GeraeteManager:
         gid = g.cfg["id"]
         if g.art == "speicher":
             return [f"sensor.hauszentrale_{gid}_soc", f"sensor.hauszentrale_{gid}_leistung", f"sensor.hauszentrale_{gid}_pv"]
+        if g.art == "wallbox":
+            return [f"sensor.hauszentrale_{gid}_leistung", f"sensor.hauszentrale_{gid}_strom", f"sensor.hauszentrale_{gid}_energie"]
+        if g.art == "wp":
+            return [f"sensor.hauszentrale_{gid}_leistung"]
         return [f"sensor.hauszentrale_{gid}_{slug(k)}" for k in g.werte] + [f"switch.hauszentrale_{gid}_{slug(n)}" for n in g.schalter]
 
     def starten(self, erstellen: Callable[[Any], asyncio.Task]) -> None:
@@ -244,11 +333,17 @@ class GeraeteManager:
                 continue
             await g.lesen()
             g.veroeffentlichen()
-            if g.art == "speicher" and g.cfg.get("steuern") and not g.fehler:
-                if self.u.darf_steuern():
-                    await self._steuern(g)
-                else:
-                    g.aktion = "beobachten"
+            if g.fehler or not g.cfg.get("steuern"):
+                continue
+            if not self.u.darf_steuern():
+                g.aktion = "beobachten"
+                continue
+            if g.art == "speicher":
+                await self._steuern(g)
+            elif g.art == "wallbox":
+                await self._wallbox(g, jetzt)
+            elif g.art == "wp":
+                await self._wp(g, jetzt)
 
     # ------------------------------------------------------------ Speicher steuern
     def speicher_setzen(self, aktion: str, ziel: float | None = None) -> None:
@@ -277,7 +372,7 @@ class GeraeteManager:
         try:
             if getattr(g.t, "steuerung", "modi") == "modi":
                 wdh = getattr(g.t, "wiederholen_s", 0)
-                if g.aktion != aktion or g.ziel != ziel or (wdh and aktion != "normal" and time.monotonic() - g.gesendet_at > wdh) or time.monotonic() - g.gesendet_at > 3600:
+                if g.aktion != aktion or g.ziel != ziel or (wdh and aktion != "normal" and time.monotonic() - g.gesendet_at > wdh) or (time.monotonic() - g.gesendet_at > 3600 and not getattr(g.t, "nur_bei_aenderung", False)):
                     await mit_zeitlimit(g.t.modus(aktion, ziel))
                     self._log(g, aktion)
                     g.aktion, g.ziel, g.gesendet_at = aktion, ziel, time.monotonic()
@@ -306,9 +401,13 @@ class GeraeteManager:
                 g.fehler = "Kein Netz-Zähler – für die Regelung „Netz-/PV-Sensor“ zuordnen"
                 soll = 0.0
             else:
-                # bisherige Abgabe + Netzbezug − gewünschter Restbezug
-                abgabe = -_f(g.werte.get("akku_w"), -g.sollwert)
-                soll = abgabe + netz - _f(g.cfg.get("ziel_netz_w"), 20)
+                # bisherige Abgabe aller geregelten Speicher + Netzbezug − gewünschter Restbezug, dann aufteilen
+                gruppe = self._regelgruppe(aktion)
+                if g not in gruppe:
+                    gruppe.append(g)
+                abgabe = sum(-_f(x.werte.get("akku_w"), -x.sollwert) for x in gruppe)
+                gesamt = abgabe + netz - _f(g.cfg.get("ziel_netz_w"), 20)
+                soll = aufteilen(gesamt, [anteil_info(x) for x in gruppe]).get(g.cfg["id"], 0.0) if len(gruppe) > 1 else gesamt
             soll = max(-mc, min(md, soll))
             if aktion == "halten":
                 soll = min(0.0, soll)
@@ -323,6 +422,118 @@ class GeraeteManager:
             if g.aktion != aktion:
                 self._log(g, f"{aktion} ({soll:+.0f} W)")
             g.sollwert, g.gesendet_at, g.aktion = soll, time.monotonic(), aktion
+
+    def _regelgruppe(self, aktion: str) -> list[Geraet]:
+        """Alle Speicher, die gerade per Leistungsvorgabe auf das Netz regeln (nicht: eigene Automatik, Laden)."""
+        out = []
+        for x in self.speicher():
+            if not x.cfg.get("steuern") or x.fehler or getattr(x.t, "steuerung", "") != "sollwert":
+                continue
+            if aktion == "normal" and getattr(x.t, "eigenregie", False) and x.cfg.get("normal_selbst", True):
+                continue
+            out.append(x)
+        return out
+
+    def akku_lade_w(self) -> float:
+        """Was die direkt angebundenen Speicher gerade laden (W, nur positiv)."""
+        return sum(max(0.0, _f(g.werte.get("akku_w"))) for g in self.speicher() if not g.fehler)
+
+    def akku_soc(self) -> float | None:
+        werte = [(_f(g.werte.get("soc")), max(0.1, _f(g.cfg.get("kap_kwh"), 1))) for g in self.speicher() if g.werte.get("soc") is not None]
+        if not werte:
+            return None
+        return sum(s * k for s, k in werte) / sum(k for _, k in werte)
+
+    # ------------------------------------------------------------ Wallboxen
+    def wallbox_modus(self, gid: str, modus: str) -> None:
+        g = self.geraete.get(gid)
+        if g is None or g.art != "wallbox" or modus not in WB_MODI:
+            raise GeraetFehler("Wallbox oder Modus unbekannt")
+        g.cfg["wb_modus"] = modus
+        g.gelesen_at = 0
+
+    def _ueberschuss(self, eigen_w: float, vorrang_soc: float) -> float | None:
+        netz = self.u.netz_w()
+        if netz is None:
+            return None
+        ueb = -netz + eigen_w
+        soc = self.akku_soc()
+        if soc is None:
+            soc = self.u.akku_soc() if hasattr(self.u, "akku_soc") else None
+        if soc is not None and soc >= vorrang_soc:
+            ueb += self.akku_lade_w() or (self.u.akku_lade_w() if hasattr(self.u, "akku_lade_w") else 0.0)
+        return ueb
+
+    async def _wallbox(self, g: Geraet, jetzt: float) -> None:
+        t, cfg = g.t, g.cfg
+        modus = cfg.get("wb_modus", "pv")
+        ueb = self._ueberschuss(_f(g.werte.get("w")), _f(cfg.get("vorrang_ab_soc"), 101))
+        if ueb is None and modus in ("pv", "minpv"):
+            g.fehler = "Kein Netz-Zähler – für PV-Laden „Netz-/PV-Sensor“ zuordnen"
+            ueb = 0.0
+        ueb = (ueb or 0.0) - _f(cfg.get("reserve_w"))
+        if not g.werte.get("auto") and modus != "schnell":
+            a, ph = 0.0, g.wb.phasen
+            g.wb.an, g.wb.grund = False, "kein Auto"
+        else:
+            a, ph = g.wb.schritt(modus, ueb, cfg, jetzt, getattr(t, "kann_phasen", False), g.werte.get("phasen"))
+        a = float(int(a)) if a >= 1 else 0.0
+        try:
+            if getattr(t, "kann_phasen", False) and g.werte.get("phasen") in (1, 3) and ph != g.werte.get("phasen") and g.wb_ph != ph:
+                await mit_zeitlimit(t.strom(0))
+                await mit_zeitlimit(t.phasen(ph))
+                g.wb_ph, g.wb_a, g.gesendet_at = ph, 0.0, jetzt
+                self._log(g, f"Phasen → {ph}")
+                return
+            wdh = getattr(t, "wiederholen_s", 0) or 0
+            if g.wb_a is None or abs(a - g.wb_a) >= 1 or (wdh and jetzt - g.gesendet_at > wdh) or jetzt - g.gesendet_at > 600:
+                if g.wb_a is not None and a != g.wb_a and jetzt - g.gesendet_at < 10:
+                    return
+                await mit_zeitlimit(t.strom(a))
+                if (g.wb_a or 0) == 0 and a > 0 or (g.wb_a or 0) > 0 and a == 0:
+                    self._log(g, f"{'Laden an' if a else 'Laden aus'} ({g.wb.grund})")
+                g.wb_a, g.gesendet_at = a, jetzt
+            g.aktion = f"{modus}: {g.wb.grund}" + (f" · {a:.0f} A × {ph}" if a else "")
+        except (GeraetFehler, OSError, RuntimeError) as err:
+            g.fehler = f"Steuern: {err}"
+
+    # ------------------------------------------------------------ Wärmepumpen
+    def wp_sg_setzen(self, stufe: int) -> None:
+        """Von der Wärmepumpen-Logik (SG-Ready): 1 Sperre, 2 Normal, 3 Anheben, 4 Anlauf."""
+        for g in self.geraete.values():
+            if g.art == "wp":
+                g.wp_stufe = stufe
+
+    def hat_wp_sg(self) -> bool:
+        return any(g.art == "wp" and g.cfg.get("steuern") and getattr(g.t, "art", "") == "sg" for g in self.geraete.values())
+
+    async def _wp(self, g: Geraet, jetzt: float) -> None:
+        t, cfg = g.t, g.cfg
+        wdh = getattr(t, "wiederholen_s", 60) or 60
+        try:
+            if getattr(t, "art", "") == "ueberschuss":
+                ueb = self._ueberschuss(_f(g.werte.get("w")), _f(cfg.get("vorrang_ab_soc"), 101))
+                ueb = max(0.0, (ueb or 0.0) - _f(cfg.get("reserve_w")))
+                if g.wp_stufe == 1:
+                    ueb = 0.0  # Sperre (§14a / Energieplan): kein Überschuss melden
+                ueb = round(ueb / 50) * 50
+                if g.wp_ueber is None or abs(ueb - g.wp_ueber) >= 100 or jetzt - g.gesendet_at > wdh:
+                    await mit_zeitlimit(t.ueberschuss(ueb))
+                    g.wp_ueber, g.gesendet_at = ueb, jetzt
+                g.aktion = f"Überschuss {ueb:.0f} W gemeldet"
+                return
+            stufe = g.wp_stufe
+            if stufe is None:
+                ueb = self._ueberschuss(_f(g.werte.get("w")), _f(cfg.get("vorrang_ab_soc"), 101)) or 0.0
+                stufe = 3 if ueb >= _f(cfg.get("sg_ab_w"), 1500) else 2
+            if g.gesendet != stufe or jetzt - g.gesendet_at > max(wdh, 300):
+                await mit_zeitlimit(t.sg(stufe))
+                if g.gesendet != stufe:
+                    self._log(g, f"SG-Ready Stufe {stufe}")
+                g.gesendet, g.gesendet_at = stufe, jetzt
+            g.aktion = {1: "Sperre", 2: "Normal", 3: "Anheben", 4: "Anlauf"}.get(stufe, "")
+        except (GeraetFehler, OSError, RuntimeError) as err:
+            g.fehler = f"Steuern: {err}"
 
     def _log(self, g: Geraet, text: str) -> None:
         z = time.strftime("%H:%M:%S")
@@ -409,6 +620,9 @@ class GeraeteManager:
                 "aktion": g.aktion, "sollwert": g.sollwert if getattr(g.t, "steuerung", "") == "sollwert" else None,
                 "steuern": bool(g.cfg.get("steuern")), "steuerung": getattr(g.t, "steuerung", ""),
                 "entitaeten": self._entitaeten(g),
+                "wb_modus": g.cfg.get("wb_modus") if g.art == "wallbox" else None,
+                "wp_art": getattr(g.t, "art", None) if g.art == "wp" else None,
+                "prio": g.cfg.get("prio") if g.art == "speicher" else None,
             })
         return {"geraete": out, "aktion": self.speicher_aktion, "ziel": self.speicher_ziel, "protokoll": self.protokoll[-15:]}
 

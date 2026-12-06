@@ -9,6 +9,8 @@ export const START_CSS = `
 .wz-hat button.sel { border-color: var(--s21-orange, #f08a24); background: rgba(240,138,36,.08); }
 .wz-hat button.bonus { border-style: dashed; }
 .wz-kat select, .wz-kat input { font: inherit; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--divider-color, rgba(127,127,127,.35)); background: var(--secondary-background-color, transparent); color: var(--primary-text-color); }
+.wz-anl { margin-top: 8px; }
+.wz-anl ol { margin: 6px 0 0 18px; padding: 0; display: grid; gap: 4px; }
 .wz-hinweis { background: rgba(61,123,224,.09); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; margin: 10px 0; }
 .wz-werte { font-size: 13.5px; margin: 8px 0; }
 .wz-werte b { font-size: 15px; }
@@ -137,6 +139,16 @@ export function installStart(cls, h) {
       const wp = (kat.waermepumpen || []).find((x) => x.id === w.wpHersteller);
       html = `<h2>Wärmepumpe</h2>
         <div class="wz-fields wz-kat"><label class="wz-f"><span>Hersteller</span><select data-wzwp>${['<option value="">– bitte wählen –</option>', ...(kat.waermepumpen || []).map((x) => `<option value="${esc(x.id)}" ${w.wpHersteller === x.id ? "selected" : ""}>${esc(x.hersteller)}</option>`)].join("")}</select></label></div>
+        ${(() => {
+          const mbId = { lambda: "lambda", idm: "idm", stiebel_eltron: "stiebel_sg", nibe: "nibe_sg" }[w.wpHersteller];
+          const mk = mbId && (kat.wp_modbus || []).find((x) => x.id === mbId);
+          if (!mk) return "";
+          const da = (w.geraete || []).find((g) => g.art === "wp");
+          if (da) return `<ul class="wz-ok"><li>✓ ${esc(da.name)} – direkt über Modbus verbunden</li></ul>`;
+          w.dev = w.dev || {};
+          w.dev.wp = { ...(w.dev.wp || {}), katalog: mk.id };
+          return `<div class="wz-hinweis"><b>Direkt anbindbar:</b> ${esc(mk.name)} – ohne Relais, über das Netzwerk.</div>${this._wzDevForm("wp", mk, w.dev.wp)}`;
+        })()}
         ${wp ? `<div class="wz-hinweis"><b>Werte:</b> ${esc(wp.werte)}<br><b>Steuerung:</b> SG-Ready – zwei potentialfreie Kontakte (z. B. ein Shelly Plus 2PM). ${esc(wp.hinweis || "")}</div>` : `<div class="wz-hinweis">Gesteuert wird über <b>SG-Ready</b> – das haben fast alle Wärmepumpen. Dazu zwei Relais (z. B. Shelly Plus 2PM) an die SG-Ready-Klemmen. Wer keine Kontakte hat: Die Räume können dem Plan folgen (Thermostate etwas wärmer bei günstigem Strom).</div>`}
         <div class="wz-fields">${this._wzRole("wp_leistung", 0)}${this._wzRole("aussentemp", 0)}${this._wzRole("wp_sg1", 0)}${this._wzRole("wp_sg2", 0)}</div>
         <div class="wz-fields">${haken("wp_ist_heizung", "Die Wärmepumpe ist meine Hauptheizung", s.kessel === "wp" || s.wp_ist_heizung)}${haken("ep_wp", "Nach Strompreis und Sonne laufen lassen", Number(s.ep_wp ?? 1))}${haken("ep_wp_sperren", "In teuren Stunden sperren (SG-Ready)", Number(s.ep_wp_sperren))}</div>`;
@@ -144,7 +156,14 @@ export function installStart(cls, h) {
       const a = (w.lasten || []).find((l) => l.art === "auto") || { art: "auto", name: "E-Auto", akku_kwh: 60, ziel_soc: 80, bis: "07:00", ab: "17:00", kw: 11, schalter: "", soc_entitaet: "", tage: [0, 1, 2, 3, 4, 5, 6], aus_hausakku: false };
       w.auto = a;
       const opts = (doms) => Object.keys(this._hass.states).filter((id) => doms.includes(id.split(".")[0])).sort().map((id) => `<option value="${id}">${esc(this._hass.states[id].attributes.friendly_name || "")}</option>`).join("");
-      html = `<h2>E-Auto</h2><p class="dim">Die Hauszentrale lädt das Auto bis zur Abfahrt in den günstigsten oder sonnigsten Stunden – und der Hausspeicher wird dabei nicht ins Auto entleert.</p>
+      w.dev = w.dev || {};
+      const wbE = (w.dev.wb = w.dev.wb || { katalog: "" });
+      const wbK = (kat.wallboxen || []).find((x) => x.id === wbE.katalog);
+      const wbDa = (w.geraete || []).find((g) => g.art === "wallbox");
+      html = `<h2>E-Auto</h2><p class="dim">Die Hauszentrale lädt das Auto mit Sonnenstrom (Strom folgt dem Überschuss, 1/3 Phasen automatisch) oder bis zur Abfahrt in den günstigsten Stunden – und der Hausspeicher wird dabei nicht ins Auto entleert.</p>
+        <h3>Wallbox</h3>
+        ${wbDa ? `<ul class="wz-ok"><li>✓ ${esc(wbDa.name)} – direkt verbunden (Lademodus „PV“ – änderbar unter 🧩 Geräte)</li></ul>` : `<div class="wz-fields wz-kat"><label class="wz-f" style="grid-column:1/-1"><span>Wallbox direkt anbinden (optional)</span><select data-wzwbkat><option value="">– keine / über Home Assistant –</option>${(kat.wallboxen || []).map((x) => `<option value="${esc(x.id)}" ${wbE.katalog === x.id ? "selected" : ""}>${esc(x.hersteller)} · ${esc(x.name)}</option>`).join("")}</select></label></div>${wbK ? this._wzDevForm("wb", wbK, wbE) : ""}`}
+        <h3>Abfahrt & Ziel</h3>
         <div class="wz-fields">
           <label class="wz-f"><span>Akku des Autos</span><span class="u"><input type="number" data-wza="akku_kwh" value="${a.akku_kwh}" min="5" step="1"> kWh</span></label>
           <label class="wz-f"><span>Laden bis</span><span class="u"><input type="number" data-wza="ziel_soc" value="${a.ziel_soc}" min="10" max="100" step="5"> %</span></label>
@@ -162,7 +181,8 @@ export function installStart(cls, h) {
         <div class="wz-fields">${this._wzRole("aussentemp", 0)}${this._wzRole("wetter", 0)}</div>`;
     } else if (st.id === "plan6") {
       html = `<h2>Energieplan</h2><p>Der Energieplan rechnet bis zu 48 Stunden voraus und entscheidet Stunde für Stunde – mit Begründung auf der Seite 📅 Fahrplan.</p>
-        <div class="wz-fields">${haken("ep_aktiv", "⚡ Energieplan einschalten", Number(s.ep_aktiv ?? 1))}${w.hat.wp || s.raeume_aktiv ? haken("ep_raeume", "Räume folgen dem Plan (günstig/Sonne etwas wärmer)", Number(s.ep_raeume)) : ""}</div>
+        <div class="wz-fields">${haken("ep_aktiv", "⚡ Energieplan einschalten", Number(s.ep_aktiv ?? 1))}${w.hat.wp || s.raeume_aktiv ? haken("ep_raeume", "Räume folgen dem Plan (günstig/Sonne etwas wärmer)", Number(s.ep_raeume)) : ""}${w.hat.speicher ? haken("notstrom_aktiv", "⛈️ Bei Unwetterwarnung Notstrom-Reserve im Speicher halten", Number(s.notstrom_aktiv)) : ""}</div>
+        ${w.hat.speicher ? `<div class="wz-fields">${feld("notstrom_soc", "Notstrom-Reserve (%)", s.notstrom_soc ?? 50, "number", 'min="10" max="100" step="5"')}</div><p class="dim small">Nur sinnvoll, wenn dein Speicher Notstrom/Ersatzstrom kann. Quelle: amtliche Warnungen des Deutschen Wetterdienstes für deinen Standort.</p>` : ""}
         <label class="chk"><input type="checkbox" data-wzs="beobachten" ${Number(s.beobachten ?? 1) ? "checked" : ""}> 👁️ <b>Erst nur beobachten</b> (empfohlen) – die ersten Tage rechnet alles, aber nichts wird geschaltet.</label>`;
     } else if (st.id === "fertig6") {
       const rows = [["Netz-Zähler", !!(w.map.netz && this._hass.states[w.map.netz])]];
@@ -185,6 +205,42 @@ export function installStart(cls, h) {
     if (!this._wzEv) this._wzEvents();
   };
 
+  /* ---------- Einrichtungs-Anleitung je Gerät ---------- */
+  P._wzAnl = function (k) {
+    if (!k) return "";
+    const st = k.anleitung || [];
+    return `<div class="wz-hinweis">${esc(k.hinweis || "")}${st.length ? `<div class="wz-anl"><b>📋 So richtest du es ein:</b><ol>${st.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>` : ""}${k.nur_info ? `<div class="dim small">${esc(k.nur_info)}</div>` : ""}</div>`;
+  };
+
+  /* ---------- Wallbox / Wärmepumpe direkt (gleiches Muster wie der Speicher) ---------- */
+  P._wzDevForm = function (key, k, e) {
+    if (!k || !k.treiber) return this._wzAnl(k);
+    const f = k.felder || ["host", "port", "unit"];
+    const inp = (feld, label, typ = "text", def = "") => `<label class="wz-f"><span>${label}</span><input ${typ === "number" ? 'type="number"' : typ === "password" ? 'type="password" autocomplete="new-password"' : ""} data-wzdev="${key}:${feld}" value="${esc(String(e[feld] ?? def))}"></label>`;
+    return `${this._wzAnl(k)}<div class="wz-fields wz-kat">
+      ${f.includes("host") || !k.felder ? inp("host", "IP-Adresse") : ""}
+      ${(!k.felder || f.includes("port")) && k.port ? inp("port", "Port", "number", k.port) : ""}
+      ${(!k.felder || f.includes("unit")) && k.unit ? inp("unit", "Modbus-ID", "number", k.unit) : ""}
+      ${f.includes("ladepunkt") ? inp("ladepunkt", "Ladepunkt", "number", 1) : ""}
+      ${f.includes("benutzer") ? inp("benutzer", "Zugang (E-Mail / Telefon)") + inp("passwort", "Passwort", "password") : ""}
+      ${f.includes("sn") ? inp("sn", "Seriennummer") : ""}
+      ${key === "wb" ? inp("max_a", "Höchststrom (A)", "number", 16) : ""}
+    </div><div class="wz-big"><button class="ghost" data-wzdevtest="${key}">🔌 Verbindung testen</button><button class="primary" data-wzdevadd="${key}">Übernehmen</button></div><div class="wz-werte" data-wzdevmsg="${key}"></div>`;
+  };
+
+  P._wzDevCfg = function (key) {
+    const w = this._wz;
+    const e = (w.dev = w.dev || {})[key] || {};
+    this.$("wz-body").querySelectorAll(`[data-wzdev^="${key}:"]`).forEach((i) => (e[i.dataset.wzdev.split(":")[1]] = i.type === "number" ? Number(i.value) : i.value.trim()));
+    w.dev[key] = e;
+    const kat = this._wzKat || {};
+    const k = (key === "wb" ? kat.wallboxen : kat.wp_modbus || []).find((x) => x.id === e.katalog) || {};
+    const name = `${k.hersteller || ""} ${k.name || ""}`.split(/[/–(]/)[0].trim().slice(0, 40);
+    const basis = { art: key === "wb" ? "wallbox" : "wp", treiber: k.treiber, katalog: k.id, name, host: e.host || "", port: e.port || k.port || 502, unit: e.unit || k.unit || 1, sn: e.sn || "", benutzer: e.benutzer || "", passwort: e.passwort || "", steuern: true };
+    if (key === "wb") Object.assign(basis, { ladepunkt: e.ladepunkt || 1, max_a: e.max_a || 16, min_a: 6, phasen_max: 3, wb_modus: "pv", vorrang_ab_soc: 101 });
+    return basis;
+  };
+
   /* ---------- Speicher-Schritt ---------- */
   P._wzSpeicherHtml = function (kat) {
     const w = this._wz;
@@ -196,24 +252,25 @@ export function installStart(cls, h) {
     let form = "";
     if (k && k.treiber) {
       const felder = k.felder || ["host", "port", "unit"];
-      form = `<div class="wz-hinweis">${esc(k.hinweis || "")}</div><div class="wz-fields wz-kat">
+      form = `${this._wzAnl(k)}<div class="wz-fields wz-kat">
+        ${felder.includes("benutzer") ? `<label class="wz-f"><span>S-Miles-Zugang (E-Mail)</span><input data-wzsp="benutzer" value="${esc(e.benutzer || "")}" autocomplete="username"></label><label class="wz-f"><span>Passwort</span><input type="password" data-wzsp="passwort" value="${esc(e.passwort || "")}" autocomplete="new-password"></label>` : ""}
         ${felder.includes("host") ? `<label class="wz-f"><span>IP-Adresse</span><input data-wzsp="host" value="${esc(e.host)}" placeholder="192.168.1.…"></label>` : ""}
         ${felder.includes("port") ? `<label class="wz-f"><span>Port</span><input type="number" data-wzsp="port" value="${esc(String(e.port || k.port || 502))}"></label>` : ""}
         ${felder.includes("unit") ? `<label class="wz-f"><span>Modbus-ID (Unit)</span><input type="number" data-wzsp="unit" value="${esc(String(e.unit || k.unit || 1))}"></label>` : ""}
-        ${felder.includes("sn") ? `<label class="wz-f"><span>${k.treiber === "hoymiles_msa2" ? "Geräte-ID (MSA-…)" : "Seriennummer"}</span><input data-wzsp="sn" value="${esc(e.sn)}"></label>` : ""}
+        ${felder.includes("sn") ? `<label class="wz-f"><span>${k.treiber === "hoymiles_msa2" ? "Geräte-ID (MSA-…)" : k.treiber === "hoymiles_cloud" ? "Anlagen-Nr. (leer = automatisch)" : "Seriennummer"}</span><input data-wzsp="sn" value="${esc(e.sn || "")}"></label>` : ""}
         <label class="wz-f"><span>Kapazität</span><span class="u"><input type="number" data-wzsp="kap_kwh" value="${esc(String(e.kap_kwh))}" step="0.1"> kWh</span></label>
         <label class="wz-f"><span>Höchste Lade-/Entladeleistung</span><span class="u"><input type="number" data-wzsp="max_lade_w" value="${esc(String(e.max_lade_w))}" step="100"> / <input type="number" data-wzsp="max_entlade_w" value="${esc(String(e.max_entlade_w))}" step="100"> W</span></label>
         ${k.treiber === "eigen" ? `<p class="dim small" style="grid-column:1/-1">Register trägst du nach dem Speichern unter 🧩 Geräte › Direkt verbunden ein.</p>` : ""}
       </div>
       <div class="wz-big"><button class="ghost" data-wzsptest>🔌 Verbindung testen</button><button class="primary" data-wzspadd>Übernehmen</button></div><div class="wz-werte" data-k="wz-spmsg"></div>`;
     } else if (k) {
-      form = `<div class="wz-hinweis">${esc(k.hinweis || "")}</div><div class="wz-fields">${this._wzRole("speicher_soc", 1)}${this._wzRole("speicher_leistung", 1)}</div>
+      form = `${this._wzAnl(k)}<div class="wz-fields">${this._wzRole("speicher_soc", 1)}${this._wzRole("speicher_leistung", 1)}</div>
         <div class="wz-fields wz-kat"><label class="wz-f"><span>So wird der Speicher gesteuert</span><select data-wzs="ep_akku_art" data-sel="1">${[["keine", "gar nicht – nur planen"], ["select", "Betriebsart-Auswahl"], ["reserve", "Reserve / Mindest-Ladestand"], ["schalter", "Schalter Netzladen / Entladesperre"], ["skripte", "eigene Skripte"]].map(([v, t]) => `<option value="${v}" ${(w.set.ep_akku_art || "keine") === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         ${feld("speicher_kwh", "Kapazität (kWh)", w.set.speicher_kwh ?? 10, "number", 'step="0.1"')}</div>
         <p class="dim small">Die passenden Entitäten ordnest du danach unter ⚙ Sensoren zu.</p>`;
     }
     return `<h2>Hausspeicher</h2>
-      ${vorhanden.length ? `<ul class="wz-ok">${vorhanden.map((g) => `<li>✓ ${esc(g.name)} – direkt verbunden</li>`).join("")}</ul>` : ""}
+      ${vorhanden.length ? `<ul class="wz-ok">${vorhanden.map((g) => `<li>✓ ${esc(g.name)} – direkt verbunden</li>`).join("")}</ul><p class="dim small">Noch einen Speicher? Einfach unten wählen und übernehmen – mehrere Speicher teilt die Hauszentrale klug auf.</p>` : ""}
       <div class="wz-fields wz-kat"><label class="wz-f" style="grid-column:1/-1"><span>Hersteller und Modell</span><select data-wzspkat>
         <option value="">– bitte wählen –</option>
         <optgroup label="Direkt verbunden (ohne weitere Integration)">${direkt.map((x) => `<option value="${esc(x.id)}" ${e.katalog === x.id ? "selected" : ""}>${esc(x.hersteller)} · ${esc(x.name)}</option>`).join("")}</optgroup>
@@ -230,7 +287,7 @@ export function installStart(cls, h) {
   P._wzSpCfg = function () {
     const e = this._wzSpLesen();
     const k = ((this._wzKat || {}).speicher || []).find((x) => x.id === e.katalog) || {};
-    return { art: "speicher", treiber: k.treiber, katalog: k.id, name: `${k.hersteller} ${k.name}`.split("/")[0].trim().slice(0, 40), host: e.host, port: e.port || k.port || 502, unit: e.unit || k.unit || 1, sn: e.sn, modell_variante: k.variante || "", kap_kwh: e.kap_kwh, max_lade_w: e.max_lade_w, max_entlade_w: e.max_entlade_w, steuern: true };
+    return { art: "speicher", treiber: k.treiber, katalog: k.id, name: `${k.hersteller} ${k.name}`.split("/")[0].trim().slice(0, 40), host: e.host, port: e.port || k.port || 502, unit: e.unit || k.unit || 1, sn: e.sn || "", benutzer: e.benutzer || "", passwort: e.passwort || "", modell_variante: k.variante || "", kap_kwh: e.kap_kwh, max_lade_w: e.max_lade_w, max_entlade_w: e.max_entlade_w, steuern: true };
   };
 
   P._wzEvents = function () {
@@ -250,6 +307,29 @@ export function installStart(cls, h) {
         w.set.tarif_art = t.dataset.wztarif;
         return this._wzRender();
       }
+      if (t.dataset.wzdevtest || t.dataset.wzdevadd) {
+        const key = t.dataset.wzdevtest || t.dataset.wzdevadd;
+        const cfg = this._wzDevCfg(key);
+        const box = this.$("wz-body").querySelector(`[data-wzdevmsg="${key}"]`);
+        if (!cfg.treiber) return;
+        if (t.dataset.wzdevtest) {
+          t.disabled = true;
+          box.textContent = "Verbinde …";
+          try {
+            const r = await this._hass.callWS({ type: "s21_heizung/geraete", aktion: "testen", geraet: cfg });
+            const v = r.werte || {};
+            box.innerHTML = r.ok ? `✓ Verbunden${v.w != null ? ` · Leistung <b>${Math.round(v.w)} W</b>` : ""}${key === "wb" ? ` · Auto ${v.auto ? "steckt" : "nicht verbunden"}` : ""}${v.sg != null ? ` · SG-Stufe ${v.sg}` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`;
+          } catch (e) {
+            box.innerHTML = `<span class="bad-line">✗ ${esc(e.message || String(e))}</span>`;
+          }
+          t.disabled = false;
+          return;
+        }
+        cfg.id = (cfg.name || cfg.treiber).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || key;
+        w.geraete = [...(w.geraete || []).filter((g) => g.id !== cfg.id), cfg];
+        w.dev[key] = null;
+        return this._wzRender();
+      }
       if (t.hasAttribute("data-wzsptest") || t.hasAttribute("data-wzspadd")) {
         const cfg = this._wzSpCfg();
         const box = this.$("wz-spmsg");
@@ -265,7 +345,7 @@ export function installStart(cls, h) {
                 const f = this.$("wz-body").querySelector('[data-wzsp="sn"]');
                 if (f && !f.value) f.value = r.werte.sn;
               }
-              box.innerHTML = `✓ Verbunden: Ladestand <b>${r.werte.soc != null ? Math.round(r.werte.soc) + " %" : "–"}</b> · Leistung <b>${r.werte.akku_w != null ? Math.round(r.werte.akku_w) + " W" : "–"}</b> (+ = lädt)${r.kann_laden === false ? " · Laden aus dem Netz geht bei diesem Gerät nicht" : ""}`;
+              box.innerHTML = `✓ Verbunden: Ladestand <b>${r.werte.soc != null ? Math.round(r.werte.soc) + " %" : "–"}</b> · Leistung <b>${r.werte.akku_w != null ? Math.round(r.werte.akku_w) + " W" : "–"}</b> (+ = lädt)${r.kann_laden === false ? " · Laden aus dem Netz geht bei diesem Gerät nicht" : ""}${r.werte.schreibrecht === true ? " · Betriebsart änderbar ✓" : ""}${r.werte.hinweis ? `<br><span class="bad-line">${esc(r.werte.hinweis)}</span>` : ""}`;
             }
           } catch (e) {
             box.innerHTML = `<span class="bad-line">✗ ${esc(e.message || String(e))}</span>`;
@@ -277,10 +357,12 @@ export function installStart(cls, h) {
         const id = (cfg.name || cfg.treiber).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "speicher";
         cfg.id = id;
         w.geraete = [...(w.geraete || []).filter((g) => g.id !== id), cfg];
-        w.map.speicher_soc = `sensor.hauszentrale_${id}_soc`;
-        w.map.speicher_leistung = `sensor.hauszentrale_${id}_leistung`;
-        w.set.speicher_kwh = cfg.kap_kwh;
-        w.set.speicher_vorzeichen = 0;
+        const slot = ["speicher", "speicher2", "speicher3"].find((p) => !w.map[`${p}_soc`] || w.map[`${p}_soc`] === `sensor.hauszentrale_${id}_soc`) || "speicher";
+        const nr = slot === "speicher" ? "" : slot.slice(-1);
+        w.map[`${slot}_soc`] = `sensor.hauszentrale_${id}_soc`;
+        w.map[`${slot}_leistung`] = `sensor.hauszentrale_${id}_leistung`;
+        w.set[nr ? `speicher${nr}_kwh` : "speicher_kwh"] = cfg.kap_kwh;
+        w.set[nr ? `speicher${nr}_vorzeichen` : "speicher_vorzeichen"] = 0;
         w.set.hat_speicher = 1;
         w.set.ep_akku_art = "direkt";
         w.sp = null;
@@ -304,6 +386,12 @@ export function installStart(cls, h) {
           if (a.zone) w.set.tarif_zone = a.zone;
           if (a.mwst) w.set.tarif_mwst_pct = a.mwst;
         }
+        return this._wzRender();
+      }
+      if (t.matches("[data-wzwbkat]")) {
+        this._wzCollect();
+        w.dev = w.dev || {};
+        w.dev.wb = { katalog: t.value };
         return this._wzRender();
       }
       if (t.matches("[data-wzwp]")) {
@@ -332,7 +420,7 @@ export function installStart(cls, h) {
       geraete: w.geraete || [],
     };
     ["tarif_quelle", "tarif_anbieter", "tarif_zone", "tibber_token"].forEach((k) => s[k] !== undefined && (out[k] = String(s[k])));
-    ["tarif_aufschlag_ct", "tarif_mwst_pct", "einspeiseverguetung", "strompreis", "speicher_kwh", "speicher_vorzeichen", "ep_wp", "ep_wp_sperren", "ep_raeume", "raeume_aktiv", "kamin_aktiv", "netz_negativ"].forEach((k) => s[k] !== undefined && s[k] !== "" && (out[k] = Number(s[k])));
+    ["tarif_aufschlag_ct", "tarif_mwst_pct", "einspeiseverguetung", "strompreis", "speicher_kwh", "speicher_vorzeichen", "ep_wp", "ep_wp_sperren", "ep_raeume", "raeume_aktiv", "kamin_aktiv", "netz_negativ", "speicher2_kwh", "speicher3_kwh", "speicher2_vorzeichen", "speicher3_vorzeichen", "notstrom_aktiv", "notstrom_soc"].forEach((k) => s[k] !== undefined && s[k] !== "" && (out[k] = Number(s[k])));
     if (s.ep_akku_art) out.ep_akku_art = s.ep_akku_art;
     if (w.hat.wp && (s.wp_ist_heizung || (!w.hat.heizung && !w.hat.miner))) out.kessel = "wp";
     else if (s.kessel) out.kessel = s.kessel;

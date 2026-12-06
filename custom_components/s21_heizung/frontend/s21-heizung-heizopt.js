@@ -1,4 +1,4 @@
-import { MONTEUR_HTML } from "./s21-heizung-berichte.js?v=6.0.0";
+import { MONTEUR_HTML } from "./s21-heizung-berichte.js?v=6.3.0";
 /* Heizungs-Optimierer – auch ohne Miner: Vorlauf, Abgleich, Takt & JAZ, Wärmespeicher, Anwesenheit, Fenster, Experiment, Steckbrief, Raumbericht */
 
 export const HO_NAV = `<button data-view="heizopt">🔧 Heizung optimieren</button>`;

@@ -12,7 +12,7 @@ import math
 import struct
 from typing import Any
 
-TYPEN = {"u16": 1, "i16": 1, "u32": 2, "i32": 2, "u64": 4, "i64": 4, "f32": 2}
+TYPEN = {"u16": 1, "i16": 1, "u32": 2, "i32": 2, "u64": 4, "i64": 4, "f32": 2, "f64": 4}
 NAN = {"u16": 0xFFFF, "i16": 0x8000, "u32": 0xFFFFFFFF, "i32": 0x80000000}
 
 
@@ -53,7 +53,7 @@ def decode(regs: list[int], typ: str, wortfolge: str = "big") -> float | None:
     elif typ == "i64":
         v = struct.unpack(">q", raw)[0]
     else:
-        v = struct.unpack(">f", raw)[0]
+        v = struct.unpack(">d" if typ == "f64" else ">f", raw)[0]
         return None if math.isnan(v) else v
     if typ in ("u16", "u32") and v == NAN[typ]:
         return None
@@ -62,8 +62,8 @@ def decode(regs: list[int], typ: str, wortfolge: str = "big") -> float | None:
 
 def encode(wert: float, typ: str, wortfolge: str = "big") -> list[int]:
     """Zahl → Register."""
-    if typ == "f32":
-        raw = struct.pack(">f", float(wert))
+    if typ in ("f32", "f64"):
+        raw = struct.pack(">d" if typ == "f64" else ">f", float(wert))
     else:
         v = int(round(wert))
         fmt = {"u16": ">H", "i16": ">h", "u32": ">I", "i32": ">i", "u64": ">Q", "i64": ">q"}[typ]

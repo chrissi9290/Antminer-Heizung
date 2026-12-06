@@ -179,6 +179,20 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             if ignore_unknown:
                 continue
             raise vol.Invalid(f"Unbekannte Einstellung: {key}")
+        if key == "hk_vergleich":
+            from .heizkosten import QUELLEN
+
+            out[key] = [str(x) for x in (val or []) if str(x) in QUELLEN][:10] if isinstance(val, list) else []
+            continue
+        if key in ("uebersicht_aus", "uebersicht_reihe"):
+            out[key] = [str(x)[:30] for x in val][:60] if isinstance(val, list) else []
+            continue
+        if key in ("wp_preis_art", "design", "akzent"):
+            erlaubt = {"wp_preis_art": ("", "tarif", "haus"), "design": ("modern", "klassisch"), "akzent": ("teal", "blau", "violett", "gruen", "orange", "rose")}[key]
+            if str(val) not in erlaubt:
+                raise vol.Invalid(f"{key}: ungültiger Wert")
+            out[key] = str(val)
+            continue
         if key == "fp_zeiten":
             from .planer import zeiten_pruefen
 
@@ -269,6 +283,10 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
                 out[key] = geraete_pruefen(val)
             except ValueError as err:
                 raise vol.Invalid(str(err)) from err
+        elif key == "notstrom_stufe":
+            if val not in ("minor", "moderate", "severe", "extreme"):
+                raise vol.Invalid("Warnstufe unbekannt")
+            out[key] = val
         elif key == "ep_akku_art":
             if val not in ("keine", "direkt", "schalter", "select", "reserve", "skripte"):
                 raise vol.Invalid("Speicher-Steuerung unbekannt")
@@ -779,7 +797,7 @@ async def ws_fahrplan(hass: HomeAssistant, connection: websocket_api.ActiveConne
     if msg.get("neu") or not ctrl.fahrplan:
         await ctrl.preise_laden(sofort=True)
         await ctrl.fahrplan_rechnen(sofort=True)
-    connection.send_result(msg["id"], {**ctrl.fahrplan, "preis_quelle": ctrl._preise_quelle, "preis_jetzt": ctrl.aktueller_preis(), "dyn_steuern": bool(ctrl.cfg("dyn_steuern")), "rentabel": ctrl.rent, "rentabel_steuern": bool(ctrl.cfg("rentabel_steuern")), "haus": ctrl.haus_status()})
+    connection.send_result(msg["id"], {**ctrl.fahrplan, "preis_quelle": ctrl._preise_quelle, "preis_jetzt": ctrl.aktueller_preis(), "dyn_steuern": bool(ctrl.cfg("dyn_steuern")), "rentabel": ctrl.rent, "heizvgl": getattr(ctrl, "heizvgl", {}), "rentabel_steuern": bool(ctrl.cfg("rentabel_steuern")), "haus": ctrl.haus_status()})
 
 
 @websocket_api.websocket_command(
@@ -1527,11 +1545,12 @@ async def ws_geraete(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/eplan",
-        vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "manuell"]),
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "neu", "manuell", "rechner", "notstrom"]),
         vol.Optional("geraet"): vol.In(["akku", "wp"]),
         vol.Optional("modus"): str,
         vol.Optional("stunden"): vol.Coerce(float),
         vol.Optional("soc"): vol.Coerce(float),
+        vol.Optional("preis"): vol.Coerce(float),
     }
 )
 @callback
@@ -1543,7 +1562,14 @@ def ws_eplan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         return
     ep = ctrl.eplan
     try:
-        if msg["aktion"] == "manuell":
+        if msg["aktion"] == "rechner":
+            connection.send_result(msg["id"], ep.speicher_rechner(max(50.0, min(3000.0, float(msg.get("preis") or 450)))))
+            return
+        if msg["aktion"] == "notstrom":
+            ctrl.notstrom.hand(float(msg.get("stunden") or 0))
+            ep.rechnen()
+            hass.async_create_task(ep.tick())
+        elif msg["aktion"] == "manuell":
             ep.manuell_setzen(msg.get("geraet") or "akku", str(msg.get("modus") or "auto"), float(msg.get("stunden") or 2), msg.get("soc"))
             ep.rechnen()
             hass.async_create_task(ep.tick())

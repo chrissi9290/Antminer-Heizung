@@ -51,11 +51,22 @@ class Waermequellen:
         self._frost_push = ""
 
     # ------------------------------------------------------------ Wärmepumpe SG-Ready
+    async def _sg_setzen(self, ziel: int) -> None:
+        """Stufe über die zwei Relais (falls zugeordnet) und an direkt angebundene Wärmepumpen (Modbus) geben."""
+        c = self.c
+        if c.ent("wp_sg1") or c.ent("wp_sg2"):
+            k1, k2 = SG[ziel]
+            await c.switch("wp_sg1", k1)
+            await c.switch("wp_sg2", k2)
+        if getattr(c, "geraete", None):
+            c.geraete.wp_sg_setzen(ziel)
+
     async def wp_tick(self) -> None:
         c = self.c
         strat = c.strat.sg_ziel() if getattr(c, "strat", None) else None
         ep = c.eplan.sg_ziel(strat is not None) if getattr(c, "eplan", None) else None
-        if (not c.cfg("wp_sg_aktiv") and strat is None and ep is None) or not (c.ent("wp_sg1") or c.ent("wp_sg2")):
+        direkt = bool(getattr(c, "geraete", None)) and c.geraete.hat_wp_sg()
+        if (not c.cfg("wp_sg_aktiv") and strat is None and ep is None) or not (c.ent("wp_sg1") or c.ent("wp_sg2") or direkt):
             self.sg_grund = ""
             return
         if ep is not None:
@@ -66,9 +77,7 @@ class Waermequellen:
             if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1 and not hand:
                 return
             if ziel != self.sg or time.monotonic() - self._sg_at > 3600:
-                k1, k2 = SG[ziel]
-                await c.switch("wp_sg1", k1)
-                await c.switch("wp_sg2", k2)
+                await self._sg_setzen(ziel)
                 self.sg = ziel
                 self._sg_at = time.monotonic()
             self.sg_grund = "Sperre (§14a)" if gesperrt else ep[1]
@@ -80,9 +89,7 @@ class Waermequellen:
             if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1:
                 return
             if ziel != self.sg or time.monotonic() - self._sg_at > 3600:
-                k1, k2 = SG[ziel]
-                await c.switch("wp_sg1", k1)
-                await c.switch("wp_sg2", k2)
+                await self._sg_setzen(ziel)
                 self.sg = ziel
                 self._sg_at = time.monotonic()
             self.sg_grund = "Sperre (§14a)" if ziel == 1 else ("Strategie: Wärmepumpe nutzt den Überschuss" if ziel == 3 else "Strategie: " + (c.strat.grund or "Normal"))
@@ -99,9 +106,7 @@ class Waermequellen:
         if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1:
             return
         if ziel != self.sg or time.monotonic() - self._sg_at > 3600:
-            k1, k2 = SG[ziel]
-            await c.switch("wp_sg1", k1)
-            await c.switch("wp_sg2", k2)
+            await self._sg_setzen(ziel)
             self.sg = ziel
             self._sg_at = time.monotonic()
         self.sg_grund = {

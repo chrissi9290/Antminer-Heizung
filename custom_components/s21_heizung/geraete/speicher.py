@@ -462,6 +462,207 @@ class HoymilesMsA2(Speicher):
             self._abo = None
 
 
+# ====================================================================== Hoymiles HYS / HAS / HYT (S-Miles Cloud)
+HM_API = "https://neapi.hoymiles.com"
+HM_AUTH = "https://euapi.hoymiles.com"
+HM_LESEN, HM_SCHREIBEN, HM_STATUS = "/pvm-ctl/api/0/dev/setting/read", "/pvm-ctl/api/0/dev/setting/write", "/pvm-ctl/api/0/dev/setting/status"
+HM_AKTION = 1013
+# Betriebsarten der Hybrid-Wechselrichter in der S-Miles Cloud
+HM_EIGEN, HM_SPAR, HM_NOTSTROM, HM_ZWANG_LADEN, HM_ZWANG_ENTLADEN = 1, 2, 3, 5, 6
+
+
+def hm_rechte_text(meldung: str) -> str:
+    return (f"Hoymiles erlaubt diesem Konto das Ändern der Akku-Betriebsart nicht ({meldung or 'keine Rechte'}). "
+            "Häufigster Grund: Die Anlage gehört dem Konto des Installateurs. Lass sie dir in S-Miles Installer übertragen "
+            "bzw. dich als Eigentümer mit Bedienrechten eintragen – prüfe danach, ob du in der S-Miles-App unter "
+            "Anlage › Einstellungen › Batterie die Betriebsart selbst umstellen kannst. Erst dann geht es auch hier.")
+
+
+class HoymilesCloud(Speicher):
+    """Hoymiles Hybrid-Wechselrichter HYS-LV, HAS-LV, HYT-HV (und HiBattery) über die S-Miles Cloud.
+
+    Die Wechselrichter haben keine offene lokale Steuer-Schnittstelle; die Betriebsart wird – wie in der S-Miles-App –
+    über die Cloud umgestellt (Befehl → Auftragsnummer → Rückmeldung). Deshalb schaltet die Hauszentrale nur, wenn
+    sich die Betriebsart wirklich ändert:
+    - normal: Eigenverbrauch mit deinem Mindest-Ladestand als Reserve
+    - halten: Eigenverbrauch, Reserve = aktueller Ladestand (der Speicher gibt nichts mehr ab, lädt aber Überschuss)
+    - laden:  Zwangsladen bis zum Ziel (falls das Gerät es anbietet), sonst Notstrom-Modus mit Reserve = Ziel
+    """
+
+    wiederholen_s = 0
+    nur_bei_aenderung = True
+
+    def __init__(self, cfg: dict[str, Any], umgebung: Any) -> None:
+        super().__init__(cfg, umgebung)
+        self._token = ""
+        self._token_at = 0.0
+        self.sid = str(cfg.get("sn") or "").strip()
+        self.modi: dict[int, dict[str, Any]] = {}
+        self._modi_at = 0.0
+        self.schreibrecht: bool | None = None
+        self.rechte_meldung = ""
+
+    # -------------------------------------------------------- Verbindung
+    async def _post(self, url: str, daten: dict[str, Any], token: bool = True) -> dict[str, Any]:
+        s = self.u.http()
+        kopf = {"Content-Type": "application/json", "Accept": "application/json", "language": "de-de", "User-Agent": "Mozilla/5.0 Hauszentrale"}
+        if token:
+            await self._anmelden()
+            kopf["Authorization"] = self._token
+        async with s.post(url, json=daten, headers=kopf, timeout=20) as r:
+            if r.status == 401 and token:
+                self._token = ""
+                raise GeraetFehler("Hoymiles: Anmeldung abgelaufen – wird neu versucht")
+            if r.status != 200:
+                raise GeraetFehler(f"Hoymiles-Cloud antwortet mit HTTP {r.status}")
+            return json.loads(await r.text())
+
+    @staticmethod
+    def _ok(d: dict[str, Any]) -> bool:
+        return str(d.get("status")) == "0"
+
+    async def _anmelden(self) -> None:
+        if self._token and time.monotonic() - self._token_at < 6 * 3600:
+            return
+        import base64
+        import hashlib
+
+        benutzer, pw = str(self.cfg.get("benutzer") or ""), str(self.cfg.get("passwort") or "")
+        if not benutzer or not pw:
+            raise GeraetFehler("S-Miles-Zugang fehlt (E-Mail und Passwort)")
+        vor = await self._post(HM_AUTH + "/iam/pub/3/auth/pre-insp", {"u": benutzer}, token=False)
+        d = vor.get("data") if isinstance(vor.get("data"), dict) else vor
+        n, salz = d.get("n"), d.get("a")
+        kandidaten: list[str] = []
+        if salz:
+            try:
+                from argon2.low_level import Type, hash_secret_raw  # type: ignore[import-not-found]
+            except ImportError as err:
+                raise GeraetFehler("Für die Hoymiles-Anmeldung fehlt das Python-Paket argon2-cffi (Home Assistant neu starten, es wird mitinstalliert)") from err
+            try:
+                roh = bytes.fromhex(salz) if len(salz) % 2 == 0 else base64.b64decode(salz)
+            except ValueError:
+                roh = base64.b64decode(salz)
+            kandidaten.append((await asyncio.to_thread(hash_secret_raw, secret=pw.encode(), salt=roh, time_cost=3, memory_cost=32768,
+                                                      parallelism=1, hash_len=32, type=Type.ID)).hex())
+        else:
+            sha = hashlib.sha256(pw.encode())
+            kandidaten += [f"{hashlib.md5(pw.encode()).hexdigest()}.{base64.b64encode(sha.digest()).decode()}", sha.hexdigest()]  # noqa: S324
+        letzte = ""
+        for i, ch in enumerate(kandidaten):
+            if i:
+                vor = await self._post(HM_AUTH + "/iam/pub/3/auth/pre-insp", {"u": benutzer}, token=False)
+                n = (vor.get("data") if isinstance(vor.get("data"), dict) else vor).get("n")
+            r = await self._post(HM_AUTH + "/iam/pub/3/auth/login", {"u": benutzer, "ch": ch, "n": n}, token=False)
+            if self._ok(r) and (r.get("data") or {}).get("token"):
+                self._token, self._token_at = r["data"]["token"], time.monotonic()
+                return
+            letzte = str(r.get("message") or r.get("status"))
+        raise GeraetFehler(f"S-Miles-Anmeldung abgelehnt: {letzte} – E-Mail/Passwort wie in der S-Miles-App?")
+
+    async def _anlage(self) -> str:
+        if self.sid:
+            return self.sid
+        r = await self._post(HM_API + "/pvm/api/0/station/select_by_page", {"page_size": 50, "page_num": 1})
+        liste = (r.get("data") or {}).get("list") or []
+        if not liste:
+            raise GeraetFehler("In diesem S-Miles-Konto ist keine Anlage zu sehen")
+        self.sid = str(liste[0].get("id"))
+        self.werte["sn"] = self.sid
+        self.werte["anlagen"] = {str(x.get("id")): x.get("name") for x in liste}
+        return self.sid
+
+    async def _auftrag(self, url: str, daten: dict[str, Any]) -> dict[str, Any]:
+        r = await self._post(HM_API + url, daten)
+        if not self._ok(r):
+            return r
+        auftrag = r.get("data")
+        if not isinstance(auftrag, (str, int)):
+            return r
+        for _ in range(15):
+            await asyncio.sleep(2)
+            s = await self._post(HM_API + HM_STATUS, {"id": str(auftrag)})
+            if not self._ok(s) or not isinstance(s.get("data"), dict) or s["data"].get("code") != 2:
+                return s
+        return {"status": "timeout", "message": "Wechselrichter hat nicht geantwortet (ist der DTU-Stick online?)"}
+
+    async def _modi_lesen(self) -> None:
+        if self.modi and time.monotonic() - self._modi_at < 1800:
+            return
+        sid = await self._anlage()
+        r = await self._auftrag(HM_LESEN, {"action": HM_AKTION, "data": {"sid": int(sid)}})
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        inhalt = d.get("data") if isinstance(d.get("data"), dict) else None
+        if not self._ok(r) or d.get("code") not in (None, 0) or not inhalt:
+            self.schreibrecht = False
+            self.rechte_meldung = str(d.get("message") or r.get("message") or "Einstellungen nicht lesbar")
+            raise GeraetFehler(hm_rechte_text(self.rechte_meldung))
+        self.modi = {int(k[2:]): (v if isinstance(v, dict) else {}) for k, v in (inhalt.get("data") or {}).items() if str(k).startswith("k_") and str(k)[2:].isdigit()}
+        self.werte["modus_geraet"] = inhalt.get("mode")
+        self.schreibrecht = True
+        self._modi_at = time.monotonic()
+
+    # -------------------------------------------------------- Lesen
+    async def lesen(self) -> dict[str, Any]:
+        sid = await self._anlage()
+        r = await self._post(HM_API + "/pvm-data/api/0/station/data/count_station_real_data", {"sid": int(sid)})
+        if not self._ok(r):
+            raise GeraetFehler(f"Hoymiles: {r.get('message') or 'keine Daten'}")
+        d = r.get("data") or {}
+        rf = d.get("reflux_station_data") or {}
+        bms = _f(rf.get("bms_power"))
+        richtung = 0
+        for fl in rf.get("flows") or []:
+            if isinstance(fl, dict) and fl.get("out") == 10:
+                richtung = -1
+            elif isinstance(fl, dict) and fl.get("in") == 10:
+                richtung = 1
+        if richtung == 0 and rf.get("flows") is None:
+            richtung = 1 if bms >= 0 else -1  # ältere Firmware ohne Flussangabe
+        akku = abs(bms) * richtung * self.vorzeichen
+        soc = rf.get("bms_soc")
+        out = {"soc": _f(soc) if soc is not None else None, "akku_w": akku, "pv_w": _f(d.get("real_power")) if d.get("real_power") is not None else None,
+               "netz_w": _f(rf.get("grid_power")) if rf.get("grid_power") is not None else None, "sn": sid}
+        try:
+            await self._modi_lesen()
+            out["schreibrecht"] = True
+        except GeraetFehler as err:
+            out["schreibrecht"] = False
+            out["hinweis"] = str(err)
+        return out
+
+    # -------------------------------------------------------- Steuern
+    async def _schreiben(self, modus: int, daten: dict[str, Any]) -> None:
+        await self._modi_lesen()
+        sid = await self._anlage()
+        werte = {**(self.modi.get(modus) or {}), **daten}
+        r = await self._auftrag(HM_SCHREIBEN, {"action": HM_AKTION, "data": {"sid": int(sid), "data": {"mode": modus, "data": werte}}})
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        if not self._ok(r) or d.get("code") not in (None, 0):
+            meldung = str(d.get("message") or r.get("message") or "abgelehnt")
+            if "dto" in meldung.lower() or "permission" in meldung.lower() or "auth" in meldung.lower():
+                raise GeraetFehler(hm_rechte_text(meldung))
+            raise GeraetFehler(f"Hoymiles hat die Betriebsart nicht übernommen: {meldung}")
+        self.modi[modus] = werte
+        self.werte["modus_geraet"] = modus
+
+    async def modus(self, aktion: str, ziel_soc: float | None) -> None:
+        mind = int(max(0.0, min(90.0, _f(self.cfg.get("min_soc"), 10))))
+        soc = int(round(_f(self.werte.get("soc"), mind)))
+        if aktion == "normal":
+            await self._schreiben(HM_EIGEN, {"reserve_soc": mind})
+        elif aktion == "halten":
+            await self._schreiben(HM_EIGEN, {"reserve_soc": max(mind, min(100, soc))})
+        else:
+            ziel = int(max(mind, min(100.0, ziel_soc if ziel_soc is not None else 100)))
+            await self._modi_lesen()
+            if HM_ZWANG_LADEN in self.modi:
+                proz = max(10.0, min(100.0, _f(self.cfg.get("lade_prozent"), 100)))
+                await self._schreiben(HM_ZWANG_LADEN, {"reserve_soc": ziel, "max_power": proz})
+            else:
+                await self._schreiben(HM_NOTSTROM, {"reserve_soc": ziel})
+
+
 # ====================================================================== eigene Register (für alle anderen Modbus-Geräte)
 class EigeneRegister(_Modbus):
     """Frei einstellbar: Register für Ladestand und Leistung, je Betriebsart eine Schreibfolge.
@@ -512,6 +713,7 @@ TREIBER: dict[str, type[Speicher]] = {
     "sunspec124": SunSpec124,
     "zendure": Zendure,
     "hoymiles_msa2": HoymilesMsA2,
+    "hoymiles_cloud": HoymilesCloud,
     "eigen": EigeneRegister,
 }
 
