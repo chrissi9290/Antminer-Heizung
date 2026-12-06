@@ -93,10 +93,11 @@ export const DESIGN_CSS = `
 .hzw-t .fuell::before { content: ""; position: absolute; left: -10%; right: -10%; top: -6px; height: 12px; border-radius: 50%; background: inherit; filter: brightness(1.15); animation: welle 3s ease-in-out infinite; }
 @keyframes welle { 50% { transform: translateY(3px) scaleX(1.05); } }
 .hzw-t .glanz { position: absolute; top: 10px; bottom: 10px; left: 12px; width: 10px; border-radius: 8px; background: linear-gradient(180deg, rgba(255,255,255,.45), rgba(255,255,255,0)); }
-.hzw-t .wert { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.hzw-t .wert { position: absolute; left: 8px; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; background: rgba(15,23,42,.55); border-radius: 14px; padding: 6px 4px; backdrop-filter: blur(4px); }
 .hzw-t .wert b { font-size: 26px; font-weight: 800; }
 .hzw-t .wert span { font-size: 12px; opacity: .95; }
-.hzw-t .ob, .hzw-t .un { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.hzw-t .ob, .hzw-t .un { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; font-weight: 700; }
+.hzw-t .ob i, .hzw-t .un i { font-style: normal; color: #fff; background: rgba(15,23,42,.62); padding: 2px 8px; border-radius: 999px; }
 .hzw-t .ob { top: 10px; } .hzw-t .un { bottom: 10px; }
 .hzw-t > b { font-size: 13px; } .hzw-t > small { font-size: 11px; color: var(--secondary-text-color); margin-top: -4px; }
 .hzw-v { padding: 10px 12px; border-radius: 16px; background: var(--hz-flaeche, rgba(127,127,127,.06)); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -287,15 +288,25 @@ export function installDesign(cls, h) {
       q.push({ ic: "🪵", farbe: "#ef4444", name: "Kamin", an, wert: Number.isFinite(t) ? T(t) : an ? "brennt" : "aus", sub: `→ ${zielTank(1)}` });
     }
     if (["oel", "gas", "pellets"].includes(kessel)) {
-      const w = n("oel_leistung");
-      const an = (da("oel_brenner") && this.on("oel_brenner")) || (Number.isFinite(w) && w > 30);
+      const brenner = this._oelAn ? this._oelAn() : null;
+      const drin = this._pufferImSystem ? this._pufferImSystem() : null; // false = Regulär: Kessel heizt das Haus, Puffer getrennt
+      const hvl = n(cfg.heiz_vorlauf ? "heiz_vorlauf" : "hk_vorlauf");
+      const vomPuffer = n("oel_vorlauf");
+      const heizt = brenner === true || drin === false;
       const nm = { oel: "Ölkessel", gas: "Gaskessel", pellets: "Pelletkessel" }[kessel];
-      const vl = n("oel_vorlauf");
-      q.push({ ic: { oel: "🛢️", gas: "🔥", pellets: "🌾" }[kessel], farbe: "#a855f7", name: nm, an, wert: an ? "Brenner an" : "Bereitschaft", sub: Number.isFinite(vl) ? `Vorlauf ${T(vl)}` : "Reserve" });
+      const wert = brenner === true ? "Brenner an" : drin === false ? "heizt (Regulär)" : drin === true ? "Reserve" : "Bereitschaft";
+      const sub = drin === false ? `Puffer getrennt${Number.isFinite(hvl) ? ` · Vorlauf ${T(hvl)}` : ""}` : Number.isFinite(vomPuffer) ? `vom Puffer ${T(vomPuffer)}` : "springt ein, wenn nötig";
+      q.push({ ic: { oel: "🛢️", gas: "🔥", pellets: "🌾" }[kessel], farbe: "#a855f7", name: nm, an: heizt, wert, sub });
     }
     if (kessel === "fernwaerme") q.push({ ic: "🏭", farbe: "#64748b", name: "Fernwärme", an: false, wert: "bereit", sub: "" });
-    const pv = this._hzwTxt("s-pv");
-    if (pv && pv !== "–") q.push({ ic: "☀️", farbe: "#facc15", name: "Sonne", an: parseFloat(pv) > 0, wert: pv, sub: "Überschuss" });
+    const erz = n("pv_erzeugung");
+    const ueb = n("pv");
+    if (Number.isFinite(erz) || Number.isFinite(ueb)) {
+      const ueW = Number.isFinite(ueb) ? ueb : NaN;
+      const wert = Number.isFinite(erz) ? W(Math.max(0, erz)) : ueW > 0 ? W(ueW) : "–";
+      const sub = Number.isFinite(ueW) ? (ueW > 0 ? `Überschuss ${W(ueW)}` : `kein Überschuss · Netzbezug ${W(-ueW)}`) : "Erzeugung";
+      q.push({ ic: "☀️", farbe: "#facc15", name: "Sonne", an: (Number.isFinite(erz) ? erz : ueW) > 50, wert, sub });
+    }
     // Verbraucher
     const v = [];
     const hk = (r, nm) => {
@@ -305,7 +316,12 @@ export function installDesign(cls, h) {
     hk(cfg.heiz_vorlauf ? "heiz_vorlauf" : "hk_vorlauf", s.hk1_name || "Heizkreis 1");
     hk("hk2_vorlauf", s.hk2_name || "Heizkreis 2");
     hk("hk3_vorlauf", s.hk3_name || "Heizkreis 3");
-    const au = n("aussentemp");
+    let au = n("aussentemp");
+    if (!Number.isFinite(au)) {
+      const st = this.st("aussentemp");
+      const sa = ((this.st("status") || {}).attributes) || {};
+      au = st && st.attributes && Number.isFinite(Number(st.attributes.temperature)) ? Number(st.attributes.temperature) : Number.isFinite(Number(sa.aussen)) ? Number(sa.aussen) : NaN;
+    }
     if (Number.isFinite(au)) v.push(["🌡️ Außen", T(au)]);
     const bed = this._hzwTxt("bedarf");
     // Puffer zeichnen
@@ -317,14 +333,24 @@ export function installDesign(cls, h) {
       const c = x < 0.6 ? mix(c1, c2, x / 0.6) : mix(c2, c3, (x - 0.6) / 0.4);
       return `rgb(${c.join(",")})`;
     };
+    // Füllung wie auf der Seite „Anlage“: nutzbare Wärme über den Mindesttemperaturen (Einstellungen › Puffer)
+    const pm = this._pMin ? this._pMin() : { o: 35, u: 25 };
+    const ausT = Number.isFinite(this.num("puffer_aus")) ? this.num("puffer_aus") : 58;
     const tankHtml = tanks.map((t) => {
-      const mittel = Number.isFinite(t.u) ? (t.o + t.u) / 2 : t.o;
-      const kalt = t.ww ? 20 : 25, heiss = t.ww ? 60 : Math.max(60, Number(s.puffer_aus) + 5 || 65);
-      const f = Math.max(0.06, Math.min(1, (mittel - kalt) / (heiss - kalt)));
+      let f, sub;
+      if (t.ww) {
+        f = Math.max(0, Math.min(1, (t.o - 20) / 40));
+        sub = T(t.o);
+      } else {
+        const pf = this._pFill ? this._pFill(t.o, Number.isFinite(t.u) ? t.u : t.o, ausT) : NaN;
+        f = Number.isFinite(pf) ? pf / 100 : 0;
+        sub = f <= 0.005 ? `kälter als ${fmt(pm.o)} °C` : "nutzbar";
+      }
+      const hoehe = Math.max(4, Math.round(f * 100));
       const bg = `linear-gradient(180deg, ${farbe(t.o)}, ${farbe(Number.isFinite(t.u) ? t.u : t.o)})`;
-      return `<div class="hzw-t ${t.ww ? "ww" : ""}"><div class="glas"><div class="fuell" style="height:${Math.round(f * 100)}%;background:${bg}"></div><div class="glanz"></div>
-          <div class="wert"><b>${Math.round(f * 100)} %</b><span>${t.ww ? T(t.o) : "Füllung"}</span></div>
-          ${!t.ww ? `<div class="ob">▲ ${T(t.o)}</div>${Number.isFinite(t.u) ? `<div class="un">▼ ${T(t.u)}</div>` : ""}` : ""}</div>
+      return `<div class="hzw-t ${t.ww ? "ww" : ""}" title="${t.ww ? "" : `Füllung = nutzbare Wärme zwischen ${fmt(pm.o)} °C oben / ${fmt(pm.u)} °C unten und ${fmt(ausT)} °C (wie auf der Seite Anlage)`}"><div class="glas"><div class="fuell" style="height:${hoehe}%;background:${bg}"></div><div class="glanz"></div>
+          <div class="wert"><b>${Math.round(f * 100)} %</b><span>${sub}</span></div>
+          ${!t.ww ? `<div class="ob"><i>▲ ${T(t.o)}</i></div>${Number.isFinite(t.u) ? `<div class="un"><i>▼ ${T(t.u)}</i></div>` : ""}` : ""}</div>
         <b>${t.ww ? "🚿 " : ""}${esc(t.name)}</b>${!t.ww && s.puffer_liter && t.id === "p2" ? `<small>${fmt(Number(s.puffer_liter))} l</small>` : ""}</div>`;
     }).join("");
     const aktiv = q.filter((x) => x.an && x.name !== "Sonne");

@@ -491,6 +491,8 @@ class HoymilesCloud(Speicher):
 
     wiederholen_s = 0
     nur_bei_aenderung = True
+    lese_intervall = 30.0
+    zeitlimit = 60.0
 
     def __init__(self, cfg: dict[str, Any], umgebung: Any) -> None:
         super().__init__(cfg, umgebung)
@@ -498,67 +500,119 @@ class HoymilesCloud(Speicher):
         self._token_at = 0.0
         self.sid = str(cfg.get("sn") or "").strip()
         self.modi: dict[int, dict[str, Any]] = {}
-        self._modi_at = 0.0
+        self._modi_at = -1e9
         self.schreibrecht: bool | None = None
         self.rechte_meldung = ""
 
     # -------------------------------------------------------- Verbindung
-    async def _post(self, url: str, daten: dict[str, Any], token: bool = True) -> dict[str, Any]:
+    # Die S-Miles Cloud kennt mehrere Anmelde-Wege (Web, S-Miles Installer, S-Miles Home, alt). Welcher für ein Konto
+    # funktioniert, hängt davon ab, mit welcher App es angelegt wurde – wir probieren sie der Reihe nach.
+    PROFILE = (
+        ("web", HM_API, {"User-Agent": "HomeAssistant-HoymilesCloud"}),
+        ("installer", HM_API, {"User-Agent": "S-Miles Installer/3.7.1", "App-Version": "3.7.1", "X-App-Version": "3.7.1", "X-Client-Type": "mobile"}),
+        ("home", HM_AUTH, {"User-Agent": "sma/ad/2.10.0/159/0"}),
+    )
+
+    def _kopf(self, profil: dict[str, str] | None = None) -> dict[str, str]:
+        k = {"Content-Type": "application/json", "Accept": "application/json", "language": "de-de"}
+        k.update(profil if profil is not None else getattr(self, "_profil_kopf", self.PROFILE[0][2]))
+        return k
+
+    async def _post(self, url: str, daten: dict[str, Any], token: bool = True, kopf: dict[str, str] | None = None) -> dict[str, Any]:
         s = self.u.http()
-        kopf = {"Content-Type": "application/json", "Accept": "application/json", "language": "de-de", "User-Agent": "Mozilla/5.0 Hauszentrale"}
+        k = self._kopf(kopf)
         if token:
             await self._anmelden()
-            kopf["Authorization"] = self._token
-        async with s.post(url, json=daten, headers=kopf, timeout=20) as r:
-            if r.status == 401 and token:
-                self._token = ""
-                raise GeraetFehler("Hoymiles: Anmeldung abgelaufen – wird neu versucht")
-            if r.status != 200:
-                raise GeraetFehler(f"Hoymiles-Cloud antwortet mit HTTP {r.status}")
-            return json.loads(await r.text())
+            k = self._kopf()
+            k["Authorization"] = self._token
+        try:
+            async with s.post(url, json=daten, headers=k, timeout=20, allow_redirects=False) as r:
+                if r.status == 401 and token:
+                    self._token = ""
+                    raise GeraetFehler("Hoymiles: Anmeldung abgelaufen – wird neu versucht")
+                if r.status in (301, 302, 307, 308):
+                    raise GeraetFehler(f"umgeleitet (HTTP {r.status})")
+                if r.status != 200:
+                    raise GeraetFehler(f"Hoymiles-Cloud antwortet mit HTTP {r.status}")
+                text = await r.text()
+        except asyncio.TimeoutError as err:
+            raise GeraetFehler("Hoymiles-Cloud antwortet nicht (Zeitüberschreitung) – Internet erreichbar?") from err
+        except OSError as err:
+            raise GeraetFehler(f"Hoymiles-Cloud nicht erreichbar ({err})") from err
+        try:
+            return json.loads(text)
+        except ValueError as err:
+            raise GeraetFehler("Hoymiles-Cloud: unerwartete Antwort (kein JSON)") from err
 
     @staticmethod
     def _ok(d: dict[str, Any]) -> bool:
         return str(d.get("status")) == "0"
 
-    async def _anmelden(self) -> None:
-        if self._token and time.monotonic() - self._token_at < 6 * 3600:
-            return
+    async def _hash_kandidaten(self, pw: str, salz: str | None) -> list[tuple[str, str]]:
         import base64
         import hashlib
 
-        benutzer, pw = str(self.cfg.get("benutzer") or ""), str(self.cfg.get("passwort") or "")
-        if not benutzer or not pw:
-            raise GeraetFehler("S-Miles-Zugang fehlt (E-Mail und Passwort)")
-        vor = await self._post(HM_AUTH + "/iam/pub/3/auth/pre-insp", {"u": benutzer}, token=False)
-        d = vor.get("data") if isinstance(vor.get("data"), dict) else vor
-        n, salz = d.get("n"), d.get("a")
-        kandidaten: list[str] = []
         if salz:
             try:
                 from argon2.low_level import Type, hash_secret_raw  # type: ignore[import-not-found]
             except ImportError as err:
-                raise GeraetFehler("Für die Hoymiles-Anmeldung fehlt das Python-Paket argon2-cffi (Home Assistant neu starten, es wird mitinstalliert)") from err
+                raise GeraetFehler("Für die Hoymiles-Anmeldung fehlt das Python-Paket argon2-cffi – Home Assistant einmal neu starten (es wird dann mitinstalliert)") from err
             try:
                 roh = bytes.fromhex(salz) if len(salz) % 2 == 0 else base64.b64decode(salz)
             except ValueError:
                 roh = base64.b64decode(salz)
-            kandidaten.append((await asyncio.to_thread(hash_secret_raw, secret=pw.encode(), salt=roh, time_cost=3, memory_cost=32768,
-                                                      parallelism=1, hash_len=32, type=Type.ID)).hex())
-        else:
-            sha = hashlib.sha256(pw.encode())
-            kandidaten += [f"{hashlib.md5(pw.encode()).hexdigest()}.{base64.b64encode(sha.digest()).decode()}", sha.hexdigest()]  # noqa: S324
-        letzte = ""
-        for i, ch in enumerate(kandidaten):
-            if i:
-                vor = await self._post(HM_AUTH + "/iam/pub/3/auth/pre-insp", {"u": benutzer}, token=False)
-                n = (vor.get("data") if isinstance(vor.get("data"), dict) else vor).get("n")
-            r = await self._post(HM_AUTH + "/iam/pub/3/auth/login", {"u": benutzer, "ch": ch, "n": n}, token=False)
+            h = await asyncio.to_thread(hash_secret_raw, secret=pw.encode(), salt=roh, time_cost=3, memory_cost=32768, parallelism=1, hash_len=32, type=Type.ID)
+            return [("argon2", h.hex())]
+        sha = hashlib.sha256(pw.encode())
+        return [("md5.sha256", f"{hashlib.md5(pw.encode()).hexdigest()}.{base64.b64encode(sha.digest()).decode()}"), ("sha256", sha.hexdigest())]  # noqa: S324
+
+    async def _anmelden(self) -> None:
+        if self._token and time.monotonic() - self._token_at < 6 * 3600:
+            return
+        import hashlib
+
+        benutzer, pw = str(self.cfg.get("benutzer") or "").strip(), str(self.cfg.get("passwort") or "")
+        if not benutzer or not pw:
+            raise GeraetFehler("S-Miles-Zugang fehlt (E-Mail und Passwort)")
+        versuche: list[str] = []
+        abgelehnt = False
+        for name, basis, kopf in self.PROFILE:
+            try:
+                vor = await self._post(basis + "/iam/pub/3/auth/pre-insp", {"u": benutzer}, token=False, kopf=kopf)
+                d = vor.get("data") if isinstance(vor.get("data"), dict) else vor
+                if not d.get("n"):
+                    versuche.append(f"{name}: {vor.get('message') or 'keine Antwort'}")
+                    continue
+                for i, (art, ch) in enumerate(await self._hash_kandidaten(pw, d.get("a"))):
+                    if i:
+                        vor = await self._post(basis + "/iam/pub/3/auth/pre-insp", {"u": benutzer}, token=False, kopf=kopf)
+                        d = vor.get("data") if isinstance(vor.get("data"), dict) else vor
+                    r = await self._post(basis + "/iam/pub/3/auth/login", {"u": benutzer, "ch": ch, "n": d.get("n")}, token=False, kopf=kopf)
+                    if self._ok(r) and (r.get("data") or {}).get("token"):
+                        self._token, self._token_at, self._profil_kopf = r["data"]["token"], time.monotonic(), kopf
+                        self.werte["anmeldung"] = f"{name}/{art}"
+                        return
+                    m = str(r.get("message") or r.get("status"))
+                    abgelehnt = abgelehnt or "password" in m.lower() or "credential" in m.lower() or str(r.get("status")) == "7"
+                    versuche.append(f"{name}/{art}: {m}")
+            except GeraetFehler as err:
+                if "argon2" in str(err):
+                    raise
+                versuche.append(f"{name}: {err}")
+        # ganz alte Anmeldung (MD5)
+        try:
+            r = await self._post(HM_API + "/iam/pub/0/auth/login", {"user_name": benutzer, "password": hashlib.md5(pw.encode()).hexdigest()}, token=False, kopf=self.PROFILE[0][2])  # noqa: S324
             if self._ok(r) and (r.get("data") or {}).get("token"):
-                self._token, self._token_at = r["data"]["token"], time.monotonic()
+                self._token, self._token_at, self._profil_kopf = r["data"]["token"], time.monotonic(), self.PROFILE[0][2]
+                self.werte["anmeldung"] = "alt/md5"
                 return
-            letzte = str(r.get("message") or r.get("status"))
-        raise GeraetFehler(f"S-Miles-Anmeldung abgelehnt: {letzte} – E-Mail/Passwort wie in der S-Miles-App?")
+            versuche.append(f"alt: {r.get('message') or r.get('status')}")
+        except GeraetFehler as err:
+            versuche.append(f"alt: {err}")
+        tipp = ("E-Mail und Passwort genau wie in der S-Miles-App (Groß-/Kleinschreibung, keine Leerzeichen)? "
+                "Konten, die nur in „S-Miles Home“ angelegt wurden, brauchen manchmal ein neues Passwort über „Passwort vergessen“ in der App.") if abgelehnt else \
+               "Die Hoymiles-Cloud war nicht erreichbar oder hat die Anmeldung nicht angenommen."
+        raise GeraetFehler(f"S-Miles-Anmeldung fehlgeschlagen. {tipp} (Versuche: {' · '.join(versuche)[:400]})")
 
     async def _anlage(self) -> str:
         if self.sid:
@@ -579,7 +633,7 @@ class HoymilesCloud(Speicher):
         auftrag = r.get("data")
         if not isinstance(auftrag, (str, int)):
             return r
-        for _ in range(15):
+        for _ in range(12):
             await asyncio.sleep(2)
             s = await self._post(HM_API + HM_STATUS, {"id": str(auftrag)})
             if not self._ok(s) or not isinstance(s.get("data"), dict) or s["data"].get("code") != 2:
@@ -594,6 +648,7 @@ class HoymilesCloud(Speicher):
         d = r.get("data") if isinstance(r.get("data"), dict) else {}
         inhalt = d.get("data") if isinstance(d.get("data"), dict) else None
         if not self._ok(r) or d.get("code") not in (None, 0) or not inhalt:
+            self._modi_at = time.monotonic()
             self.schreibrecht = False
             self.rechte_meldung = str(d.get("message") or r.get("message") or "Einstellungen nicht lesbar")
             raise GeraetFehler(hm_rechte_text(self.rechte_meldung))
@@ -623,12 +678,18 @@ class HoymilesCloud(Speicher):
         soc = rf.get("bms_soc")
         out = {"soc": _f(soc) if soc is not None else None, "akku_w": akku, "pv_w": _f(d.get("real_power")) if d.get("real_power") is not None else None,
                "netz_w": _f(rf.get("grid_power")) if rf.get("grid_power") is not None else None, "sn": sid}
-        try:
-            await self._modi_lesen()
-            out["schreibrecht"] = True
-        except GeraetFehler as err:
-            out["schreibrecht"] = False
-            out["hinweis"] = str(err)
+        # Betriebsarten lesen dauert über die Cloud oft 5–20 s – nur ab und zu und nicht bei jedem Lesen warten
+        if time.monotonic() - self._modi_at > (1800 if self.modi else 600):
+            try:
+                await asyncio.wait_for(self._modi_lesen(), 40)
+            except asyncio.TimeoutError:
+                self.rechte_meldung = "Wechselrichter hat beim Lesen der Betriebsart nicht geantwortet (DTU-Stick online?)"
+            except GeraetFehler as err:
+                self.rechte_meldung = str(err)
+        if self.schreibrecht is not None:
+            out["schreibrecht"] = self.schreibrecht
+        if self.schreibrecht is not True and self.rechte_meldung:
+            out["hinweis"] = self.rechte_meldung
         return out
 
     # -------------------------------------------------------- Steuern
@@ -718,7 +779,7 @@ TREIBER: dict[str, type[Speicher]] = {
 }
 
 
-async def mit_zeitlimit(coro: Any, s: float = 12.0) -> Any:
+async def mit_zeitlimit(coro: Any, s: float = 12.0) -> Any:  # noqa: D103
     try:
         return await asyncio.wait_for(coro, s)
     except asyncio.TimeoutError as err:

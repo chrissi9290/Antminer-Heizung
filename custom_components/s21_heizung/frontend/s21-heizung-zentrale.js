@@ -1,5 +1,5 @@
 /* Hauszentrale: Zuhause (Räume, Licht & Geräte, Szenen, Anwesenheit) und Überwachung (Kameras, Scharf, Ereignisse) */
-import { KAL_HTML } from "./s21-heizung-mehr.js?v=6.3.0";
+import { KAL_HTML } from "./s21-heizung-mehr.js?v=6.5.0";
 
 export const ZENTRALE_NAV = `<button data-view="haus">🛋️ Zuhause</button><button data-view="sicherheit">📹 Überwachung</button>`;
 

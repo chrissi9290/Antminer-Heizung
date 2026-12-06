@@ -1,5 +1,5 @@
 /* Hauszentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "6.3.0";
+const CARD_VERSION = "6.5.0";
 
 const T = {
   de: { mint: "mint mit PV", title: "Hauszentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
@@ -500,7 +500,8 @@ if (!customElements.get("energiezentrale-muell-card")) {
   window.customCards.push({ type: "energiezentrale-wetter-card", name: "Hauszentrale – Wetter", description: "Wetter jetzt, Warnungen und die nächsten Tage", preview: true });
 }
 
-// Energiefluss-Karte (eigene Datei, gleicher Ordner)
+// Energiefluss-Karte und „Heizung live“ (eigene Dateien, gleicher Ordner)
 try {
   import(new URL(`./s21-heizung-fluss.js?v=${CARD_VERSION}`, import.meta.url).href).catch(() => {});
+  import(new URL(`./s21-heizung-heizkarte.js?v=${CARD_VERSION}`, import.meta.url).href).catch(() => {});
 } catch (e) {}

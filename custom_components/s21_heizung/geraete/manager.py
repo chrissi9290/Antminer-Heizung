@@ -201,7 +201,7 @@ class Geraet:
     async def lesen(self) -> None:
         self.gelesen_at = time.monotonic()
         try:
-            r = await mit_zeitlimit(self.t.lesen())
+            r = await mit_zeitlimit(self.t.lesen(), float(getattr(self.t, "zeitlimit", 12.0)))
         except (GeraetFehler, OSError, RuntimeError, ValueError) as err:
             self.fehler = str(err) or type(err).__name__
             return
@@ -373,7 +373,7 @@ class GeraeteManager:
             if getattr(g.t, "steuerung", "modi") == "modi":
                 wdh = getattr(g.t, "wiederholen_s", 0)
                 if g.aktion != aktion or g.ziel != ziel or (wdh and aktion != "normal" and time.monotonic() - g.gesendet_at > wdh) or (time.monotonic() - g.gesendet_at > 3600 and not getattr(g.t, "nur_bei_aenderung", False)):
-                    await mit_zeitlimit(g.t.modus(aktion, ziel))
+                    await mit_zeitlimit(g.t.modus(aktion, ziel), float(getattr(g.t, "zeitlimit", 12.0)))
                     self._log(g, aktion)
                     g.aktion, g.ziel, g.gesendet_at = aktion, ziel, time.monotonic()
                 return

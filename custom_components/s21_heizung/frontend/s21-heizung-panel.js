@@ -2,31 +2,44 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=6.3.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=6.3.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=6.3.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=6.3.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=6.3.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=6.3.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=6.3.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=6.3.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=6.3.0";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=6.3.0";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=6.3.0";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=6.3.0";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=6.3.0";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=6.3.0";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=6.3.0";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=6.3.0";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=6.3.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=6.3.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=6.3.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=6.5.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=6.5.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=6.5.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=6.5.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=6.5.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=6.5.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=6.5.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=6.5.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=6.5.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=6.5.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=6.5.0";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=6.5.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=6.5.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=6.5.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=6.5.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=6.5.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=6.5.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=6.5.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=6.5.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=6.5.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "6.3.0";
+const PANEL_VERSION = "6.5.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["6.5.0", [
+    ["<b>🛢️ Öltank mit Sensor:</b> Ultraschall-Abstand (oder Liter/%) – einmal am Tag ein ruhiger Wert, Ø Verbrauch 7/30 Tage, Tankungen automatisch erkannt, <b>Bestell-Erinnerung</b> mit Lieferzeit."],
+    ["<b>🔧 Neue ESP-Bausteine:</b> A02YYUW-Ultraschall, Leistungsmesser PZEM-004T, Wärmemengenzähler, Anlagendruck, Abgastemperatur, Brenner-läuft-Erkennung (230 V), Wassermelder – mit Einkaufsliste und „Was kann ich bauen?“."],
+    ["<b>☀️ Morgen-Briefing</b> in der Übersicht (auf Wunsch als Push): Wetter, Sonne, günstige Stunden, Plan und To-dos."],
+    ["<b>Effizienz:</b> Stromrechnung im Voraus, Einspeisung & Bezug gegen den Zählerstand prüfen, Tarif-Vergleich mit Börsenpreisen und deinem Verbrauchsprofil, hydraulischer Abgleich."],
+  ]],
+  ["6.4.0", [
+    ["<b>📈 Neue Seite „Effizienz“:</b> Autarkie-Ziel mit Fortschritt und wer Netzstrom zieht, Dauerverbraucher (Grundlast nachts, je Gerät mit Shelly/Tasmota), PV-Gesundheit, Wärmepumpe (Takten, Abtauen, COP je Monat), Heizkurven-Vorschlag und „Was wäre wenn?“ (mehr PV, dynamischer Tarif, Wärmepumpe statt Öl)."],
+    ["<b>🚿 Warmwasser mit Sonnenstrom:</b> mittags mit Überschuss höher laden – per Heizstab-Schalter oder Warmwasser-Knopf der Wärmepumpe."],
+    ["<b>Dashboard-Karte „Heizung live“</b> (custom:energiezentrale-heizung-card)."],
+    ["<b>Korrekturen:</b> Füllstand der Puffer jetzt überall gleich gerechnet (wie auf der Seite Anlage, mit Hinweis „nutzbar ab … °C“), Kessel zeigt „heizt (Regulär)“, Sonne ohne negative Werte, Texte auf den Tanks lesbar. Hoymiles: mehrere Anmeldewege und längere Wartezeit für die Cloud."],
+  ]],
   ["6.3.0", [
     ["<b>✨ Neues Design:</b> moderner Kopf, Karten und Navigation – Akzentfarbe wählbar (Türkis, Blau, Violett, Grün, Orange, Rosé), „Klassisch“ bleibt verfügbar."],
     ["<b>🔥 Heizung live:</b> alle Heizungen (Wärmepumpe, Miner, Kamin, Kessel, Sonne) und alle vorhandenen Puffer samt Warmwasser in einem Bild."],
@@ -362,7 +375,7 @@ const SETTINGS_DEFAULT = {
   netzladen_aktiv: 0,
   ep_aktiv: 0, ep_akku_art: "keine", ep_netzladen: 1, ep_ziel_soc: 90, ep_min_soc: 10, ep_lade_w: 3000, ep_entlade_w: 5000, ep_wirkungsgrad: 90, ep_verschleiss_ct: 2,
   ep_sel_normal: "", ep_sel_halten: "", ep_sel_laden: "", ep_reserve_normal: 10, ep_wp: 0, ep_wp_verschieben: 30, ep_wp_sperren: 0, ep_wp_spread_ct: 4, ep_wp_boost_kw: 1.5,
-  ep_wp_kwh_0grad: 20, ep_wp_heizgrenze: 15, ep_wp_ww_kwh: 2, ep_raeume: 0, ep_raeume_liste: [], ep_raum_plus: 1, ep_raum_minus: 0.5, ep_raum_vorlauf_h: 3, ep_fenster: [], ep_lasten: [], ep_wirkungsgrad_auto: 1, notstrom_aktiv: 0, notstrom_soc: 50, design: "modern", akzent: "teal", uebersicht_aus: [], uebersicht_reihe: [], hk_vergleich: [], wp_preis_art: "", notstrom_stufe: "severe", notstrom_vorlauf_h: 6, geraete: [], tarif_quelle: "sensor", tarif_anbieter: "", tarif_mwst_pct: 19, tibber_token: "", netz_m3: {},
+  ep_wp_kwh_0grad: 20, ep_wp_heizgrenze: 15, ep_wp_ww_kwh: 2, ep_raeume: 0, ep_raeume_liste: [], ep_raum_plus: 1, ep_raum_minus: 0.5, ep_raum_vorlauf_h: 3, ep_fenster: [], ep_lasten: [], ep_wirkungsgrad_auto: 1, notstrom_aktiv: 0, notstrom_soc: 50, autarkie_ziel: 0, briefing_push: 0, briefing_uhr: 7, tarif_vergleich: [], ww_sonne_aktiv: 0, ww_sonne_ziel: 55, ww_sonne_ab_w: 1500, ww_sonne_von: 10, ww_sonne_bis: 16, ww_sonne_leistung_w: 2000, ww_sonne_schalter: "", design: "modern", akzent: "teal", uebersicht_aus: [], uebersicht_reihe: [], hk_vergleich: [], wp_preis_art: "", notstrom_stufe: "severe", notstrom_vorlauf_h: 6, geraete: [], tarif_quelle: "sensor", tarif_anbieter: "", tarif_mwst_pct: 19, tibber_token: "", netz_m3: {},
   netzladen_ziel_soc: 80,
   netzladen_leistung_w: 3000,
   netzladen_max_ct: 25,
@@ -547,7 +560,7 @@ const SETTINGS_DEFAULT = {
   woche_anzeige: "beides",
   heiz_durchfluss_lh: 0,
   oel_tank_l: 0,
-  oel_warn_pct: 20,
+  oel_warn_pct: 20, oel_mess_stunde: 4, oel_sensor_offset_cm: 0, oel_bestell_tage: 21, oel_bestell_l: 0,
   holz_aktiv: 0,
   holz_kwh_ster: 1400,
   wartung_push: 1,
@@ -897,6 +910,12 @@ const SETTINGS_FIELDS = [
   ["Haushalt", "heiz_durchfluss_lh", "Nenn-Durchfluss Heizkreis ohne Sensor (0 = keine Wärmemessung)", "l/h", 10],
   ["Haushalt", "oel_tank_l", "Öltank Größe (0 = nicht verwalten)", "l", 100],
   ["Haushalt", "oel_warn_pct", "Push, wenn der Öltank unter … fällt", "%", 1],
+  ["Haushalt", "briefing_push", "☀️ Morgen-Briefing als Push (Wetter, Sonne, günstige Stunden, To-dos)", "", 1, "bool"],
+  ["Haushalt", "briefing_uhr", "Morgen-Briefing um", "Uhr", 1],
+  ["Haushalt", "oel_bestell_tage", "🛒 Bestell-Erinnerung: so viele Tage vor der Reserve (Lieferzeit)", "Tage", 1],
+  ["Haushalt", "oel_bestell_l", "Reserve, die immer im Tank bleiben soll (0 = Warngrenze)", "l", 50],
+  ["Haushalt", "oel_mess_stunde", "📡 Füllstand-Sensor: Tageswert um", "Uhr", 1],
+  ["Haushalt", "oel_sensor_offset_cm", "📡 Ultraschall sitzt über der Tankoberkante", "cm", 0.5],
   ["Haushalt", "holz_aktiv", "Holzvorrat verwalten", "", 1, "bool"],
   ["Haushalt", "holz_kwh_ster", "Nutzbare Wärme je Ster Holz", "kWh", 50],
   ["Haushalt", "wartung_push", "Push für fällige Wartungen", "", 1, "bool"],
@@ -2015,7 +2034,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "settings"];
+    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "effizienz", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -2042,6 +2061,7 @@ class S21HeizungPanel extends HTMLElement {
       if (v === "geraete") this._bxZeigen();
       if (v === "fahrplan") this._epZeigen();
       if (v === "speicher") this._spZeigen();
+      if (v === "effizienz") this._efzZeigen();
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
       if (v === "strategie") {
@@ -2082,6 +2102,7 @@ class S21HeizungPanel extends HTMLElement {
       this._ubEvents();
       if (this._view === "overview") {
         this._hzwRender();
+        if (this._briefZeigen) this._briefZeigen();
         this._ubAnwenden();
       }
     } catch (e) {
@@ -3013,6 +3034,7 @@ class S21HeizungPanel extends HTMLElement {
       hk_vorlauf: c.ohnePuffer, hk_ruecklauf: c.ohnePuffer,
       heiz_vorlauf: c.heiz, heiz_ruecklauf: c.heiz, puffer_heiz_vorlauf: c.puffer, heiz_durchfluss: c.heiz,
       oel_fuellstand: c.kessel === "oel" || !!Number((this._settings || {}).oel_tank_l),
+      oel_abstand: c.kessel === "oel" || !!Number((this._settings || {}).oel_tank_l),
       wasser1: c.hydro, wasser2: c.hydro, durchfluss: c.hydro, fluid_temp: c.hydro,
       kuehlpumpe: c.hydro, pumpe2: c.puffer, pumpe_kuehler: c.hydro,
       oel_vorlauf: c.puffer && c.kessel !== "keiner", oel_ruecklauf: c.puffer && c.kessel !== "keiner", oel_leistung: brenner, oel_brenner: brenner,
@@ -3163,7 +3185,9 @@ class S21HeizungPanel extends HTMLElement {
       if (key.startsWith("waechter_") && key !== "waechter_aktiv") return !!Number(st.waechter_aktiv ?? 1);
       if (["pv_platz_ab", "pv_platz_max_k"].includes(key)) return !!Number(st.pv_platz_aktiv);
       if (key.startsWith("ww_hyg_") && key !== "ww_hyg_aktiv") return !!Number(st.ww_hyg_aktiv);
-      if (key === "oel_warn_pct") return !!Number(st.oel_tank_l);
+      if (key === "oel_warn_pct" || key === "oel_bestell_tage" || key === "oel_bestell_l") return !!Number(st.oel_tank_l);
+      if (key === "oel_mess_stunde") return !!Number(st.oel_tank_l) && !!((this._cfg || {}).oel_fuellstand || (this._cfg || {}).oel_abstand);
+      if (key === "oel_sensor_offset_cm") return !!((this._cfg || {}).oel_abstand);
       if (key === "holz_kwh_ster") return !!Number(st.holz_aktiv);
     }
     if (key.startsWith("drossel_")) return c.hydro && (key !== "drossel_quelle" || c.heiz);
@@ -6214,7 +6238,14 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     this.$("a-p2-o").classList.toggle("unter-min", Number.isFinite(p2o) && p2o < pm.o);
     this.$("a-p2-u").classList.toggle("unter-min", Number.isFinite(p2u) && p2u < pm.u);
     this._set("a-p2-f", Number.isFinite(fillOf(p2o, p2u)) ? `${fmt(fillOf(p2o, p2u))} %` : "–");
-    this._set("a-p1-o", hasP1 ? `${fmt(p1o, 1)} °C` : "");
+    this._set("a-p1-o", hasP1 ? `${Number.isFinite(p1o) && p1o < pm.o ? "↓ " : ""}${fmt(p1o, 1)} °C` : "");
+    this.$("a-p1-o").classList.toggle("unter-min", hasP1 && Number.isFinite(p1o) && p1o < pm.o);
+    // 0 % heißt: kälter als die eingestellte Mindesttemperatur – das dazuschreiben, sonst wirkt es wie ein Fehler
+    const leerTxt = `nutzbar ab ${fmt(pm.o)} °C`;
+    ["a-p2-flbl", "a-p1-flbl"].forEach((k, i) => {
+      const f = i === 0 ? fillOf(p2o, p2u) : hasP1 ? fillOf(p1o, p1u) : NaN;
+      this._set(k, Number.isFinite(f) && f < 0.5 ? leerTxt : Number.isFinite(f) ? "nutzbar" : "");
+    });
     this._set("a-p1-u", hasP1 ? `${fmt(p1u, 1)} °C` : "keine Fühler");
     this._set("a-p1-f", hasP1 && Number.isFinite(fillOf(p1o, p1u)) ? `${fmt(fillOf(p1o, p1u))} %` : hasP1 ? "–" : "≈");
 
@@ -6929,6 +6960,7 @@ const TEMPLATE = `
   ${HH_NAV}
   ${SOLAR_NAV}
   ${SP_NAV}
+  ${EFZ_NAV}
   <button data-view="mining">⛏️ Mining</button>
   <button data-view="auswertung">📊 Auswertung</button>
   <button data-view="labor">🧪 Miner-Labor</button>
@@ -6946,6 +6978,7 @@ const TEMPLATE = `
   <div class="view" data-view="overview">
   ${UB_HTML}
   ${UPDATE_HTML}
+  ${BRIEF_HTML}
 
   <section class="card nur-heizung ef-card" data-k="ef-card">
     <div class="card-head"><h3>⚡ Energiefluss</h3><div class="ef-kopf-r"><div class="tabs ef-tabs" data-k="ef-tabs"><button data-ef="live" class="sel">Live</button><button data-ef="tag">Tag</button><button data-ef="woche">Woche</button><button data-ef="monat">Monat</button><button data-ef="jahr">Jahr</button></div></div></div>
@@ -7324,9 +7357,11 @@ ${EP_HTML}
         <text x="505" y="30" text-anchor="middle" class="lbl dim">Puffer 1</text>
         <text x="355" y="70" text-anchor="middle" class="lbl on-tank" data-k="a-p2-o">–</text>
         <text x="355" y="238" text-anchor="middle" class="lbl-big on-tank" data-k="a-p2-f">–</text>
+        <text x="355" y="262" text-anchor="middle" class="lbl on-tank" style="font-size:12px" data-k="a-p2-flbl"></text>
         <text x="355" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p2-u">–</text>
         <text x="505" y="70" text-anchor="middle" class="lbl on-tank" data-k="a-p1-o">–</text>
         <text x="505" y="238" text-anchor="middle" class="lbl-big on-tank" data-k="a-p1-f">–</text>
+        <text x="505" y="262" text-anchor="middle" class="lbl on-tank" style="font-size:12px" data-k="a-p1-flbl"></text>
         <text x="505" y="415" text-anchor="middle" class="lbl on-tank" data-k="a-p1-u">–</text>
         <text x="430" y="445" text-anchor="middle" class="lbl small dim">parallel</text>
         <!-- Wärmepumpe (eigene Einheit am Puffer) -->
@@ -7415,6 +7450,7 @@ ${HO_HTML}
 ${DSP_HTML}
 ${BOX_HTML}
 ${SP_HTML}
+${EFZ_HTML}
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
@@ -7831,6 +7867,7 @@ ${START_CSS}
 ${DX_CSS}
 ${SP_CSS}
 ${DESIGN_CSS}
+${EFZ_CSS}
 ${MEHR_CSS}
 ${BERICHTE_CSS}
 ${FLUSS_CSS}
@@ -8603,6 +8640,7 @@ installStart(S21HeizungPanel, { fmt, escapeHtml });
 installDirekt(S21HeizungPanel, { fmt, escapeHtml });
 installSpeicher(S21HeizungPanel, { fmt, escapeHtml });
 installDesign(S21HeizungPanel, { fmt, escapeHtml });
+installEffizienz(S21HeizungPanel, { fmt, escapeHtml });
 installMehr(S21HeizungPanel, { fmt, escapeHtml });
 installBerichte(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

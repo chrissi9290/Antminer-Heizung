@@ -3,7 +3,7 @@
    - Geräte & System: Integrationen hinzufügen/entfernen (über die Einrichtungs-Assistenten von Home Assistant),
      gefundene Geräte, Zigbee anlernen, Geräte & Räume, Updates, Neustart, Datensicherung */
 
-import { DX_HTML } from "./s21-heizung-direkt.js?v=6.3.0";
+import { DX_HTML } from "./s21-heizung-direkt.js?v=6.5.0";
 
 export const BOX_NAV = `<button data-view="geraete">🧩 Geräte</button>`;
 

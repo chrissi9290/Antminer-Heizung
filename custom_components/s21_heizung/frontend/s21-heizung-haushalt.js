@@ -1,7 +1,7 @@
-import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=6.3.0";
+import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=6.5.0";
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=6.3.0";
+import { wmo } from "./s21-heizung-haus.js?v=6.5.0";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -578,7 +578,10 @@ export function installHaushalt(cls, h) {
       vor += `<div class="hh-tank">${T ? tankSvg(T, hr, knapp) : `<div class="t oel ${knapp ? "low" : ""}"><i style="height:${Number.isFinite(pct) ? pct : 0}%"></i></div>`}
         <div><b style="font-size:20px">${o.stand_l == null ? (T ? "Erste Messung eintragen" : "Stand eingeben") : `${fmt(o.stand_l)} l`}</b>${Number.isFinite(pct) ? ` <span class="dim">(${fmt(pct)} % von ${fmt(o.tank_l)} l)</span>` : ""}
         ${T && Number.isFinite(o.stand_l) ? `<small class="dim" style="display:block">≈ ${fmt(hr * T.hmax, 0)} cm Füllhöhe${T.anzahl > 1 ? ` · ${T.anzahl} Behälter à ${fmt(T.voll_je)} l` : ""}${o.datum ? ` · Stand vom ${dat(o.datum)}` : ""}</small>` : ""}
-        <small class="dim" style="display:block">${o.je_monat != null ? `Verbrauch ca. ${fmt(o.je_monat)} l/Monat (${fmt(o.kosten_monat)} €) · reicht bis ca. ${o.reicht || "–"}` : `Verbrauch wird ${o.sensor ? "aus dem Füllstandsensor" : T ? "aus deinen Messungen" : "aus der Brennerlaufzeit × Düse"} gelernt (ab 14 Tagen).`}</small></div></div>
+        <small class="dim" style="display:block">${o.je_monat != null ? `Verbrauch ca. ${fmt(o.je_monat)} l/Monat (${fmt(o.kosten_monat)} €) · reicht bis ca. ${o.reicht || "–"}` : `Verbrauch wird ${o.sensor ? "aus dem Füllstandsensor" : T ? "aus deinen Messungen" : "aus der Brennerlaufzeit × Düse"} gelernt (ab 14 Tagen).`}</small>
+        ${o.je_tag_7 != null || o.je_tag_30 != null ? `<small style="display:block">Ø Verbrauch: <b>${o.je_tag_7 != null ? fmt(o.je_tag_7, 1) : "–"} l/Tag</b> (7 Tage) · <b>${o.je_tag_30 != null ? fmt(o.je_tag_30, 1) : "–"} l/Tag</b> (30 Tage)</small>` : ""}
+        ${o.bestellen ? `<small style="display:block">${o.bestellen.in_tagen <= 0 ? "🛒 <b>Jetzt bestellen</b>" : `🛒 Bestellen bis ca. <b>${dat(o.bestellen.bestellen_am)}</b> (in ${fmt(o.bestellen.in_tagen)} Tagen)`} – Reserve ${fmt(o.bestellen.rest_l)} l, leer ca. ${dat(o.bestellen.leer_am)}, passen ca. ${fmt(Math.max(0, o.bestellen.menge_l))} l rein</small>` : ""}
+        ${o.sensor ? `<small class="dim" style="display:block">📡 Sensor: jetzt ${o.sensor_l != null ? fmt(o.sensor_l) + " l" : "–"}${o.sensor_cm != null ? ` (${fmt(o.sensor_cm, 1)} cm Abstand)` : ""} · gerechnet wird mit einem ruhigen Wert pro Tag um ${fmt(Number(s.oel_mess_stunde ?? 4))} Uhr${o.sensor_tag ? ` (zuletzt ${dat(o.sensor_tag)})` : ""}; Tankungen erkennt die Hauszentrale selbst.</small>` : ""}</div></div>
         ${o.sensor ? "" : T ? `<div class="hh-in hh-mess"><input type="date" data-oel-datum value="${heute()}" max="${heute()}"><input data-oel-cm inputmode="decimal" placeholder="${T.messart === "abstand" ? "Abstand von oben" : "Füllhöhe"} in cm"><span class="dim small" data-oel-vorschau></span><button class="primary" data-oel-messen>Messung speichern</button></div>
             <div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}"><input inputmode="decimal" placeholder="getankte Liter"><button data-hh-vorrat="oel:dazu">＋ getankt</button><span class="dim small">danach am besten gleich neu messen</span></div>`
           : `<div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}"><input inputmode="decimal" placeholder="Liter"><button data-hh-vorrat="oel:stand">Stand setzen</button><button class="primary" data-hh-vorrat="oel:dazu">＋ getankt</button></div>`}
