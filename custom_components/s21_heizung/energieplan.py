@@ -692,6 +692,7 @@ class Energieplan:
         self.lasten_lauf: dict[str, dict[str, Any]] = {}  # je Verbraucher: Frist, schon erledigt (kWh), an?
         self.tage: dict[str, dict[str, float]] = {}  # Plan gegen Wirklichkeit je Tag
         self.haus_faktor = 1.0
+        self.verlauf: list[list[float]] = []  # je Stunde [PV kWh, Haus kWh, Preis €/kWh] – Speicher-Rechner
         self._ist: dict[str, Any] = {}
         self._ist_at = 0.0
 
@@ -704,10 +705,12 @@ class Energieplan:
         self.lasten_lauf = d.get("lasten_lauf") or {}
         self.tage = d.get("tage") or {}
         self.haus_faktor = max(0.6, min(1.5, _f(d.get("haus_faktor"), 1.0)))
+        self.verlauf = [x for x in (d.get("verlauf") or []) if isinstance(x, list) and len(x) == 3][-24 * 90:]
 
     def daten(self) -> dict[str, Any]:
         return {"manuell": self.manuell, "wp_punkte": self.wp_punkte[-120:], "wp_tag": self._wp_tag, "lasten_lauf": self.lasten_lauf,
-                "tage": dict(sorted(self.tage.items())[-35:]), "haus_faktor": round(self.haus_faktor, 3)}
+                "tage": dict(sorted(self.tage.items())[-35:]), "haus_faktor": round(self.haus_faktor, 3),
+                "verlauf": self.verlauf[-24 * 90:]}
 
     # ---------------------------------------------- Einstellungen
     def cfg(self, k: str, d: Any = 0.0) -> Any:
@@ -718,8 +721,9 @@ class Energieplan:
         return bool(_f(self.cfg("ep_aktiv"), 0))
 
     def laeuft(self) -> bool:
-        """Aktiv oder gerade etwas von Hand eingestellt."""
-        return self.aktiv() or bool(self._man("akku") or self._man("wp"))
+        """Aktiv, gerade etwas von Hand eingestellt oder Notstrom-Reserve nötig."""
+        ns = getattr(self.c, "notstrom", None)
+        return self.aktiv() or bool(self._man("akku") or self._man("wp")) or bool(ns and ns.aktiv()[0])
 
     def akku_art(self) -> str:
         return str(self.cfg("ep_akku_art", "keine") or "keine")
@@ -768,10 +772,11 @@ class Energieplan:
 
     def hat_wp(self) -> bool:
         c = self.c
-        return str(c.cfg("kessel") or "") == "wp" or bool(_f(c.cfg("wp_puffer"), 0)) or bool(c.ent("wp_leistung") or c.ent("wp_sg1") or c.ent("wp_sg2"))
+        return str(c.cfg("kessel") or "") == "wp" or bool(_f(c.cfg("wp_puffer"), 0)) or bool(c.ent("wp_leistung") or self.wp_sg())
 
     def wp_sg(self) -> bool:
-        return bool(self.c.ent("wp_sg1") or self.c.ent("wp_sg2"))
+        c = self.c
+        return bool(c.ent("wp_sg1") or c.ent("wp_sg2")) or (bool(getattr(c, "geraete", None)) and c.geraete.hat_wp_sg())
 
     # ---------------------------------------------- Handbetrieb
     def manuell_setzen(self, geraet: str, modus: str, stunden: float, soc: float | None = None) -> None:
@@ -930,6 +935,9 @@ class Energieplan:
                 "jetzt": self.akku_jetzt,
             }
             cfg["lasten"] = self._lasten(jetzt)
+            ns = getattr(c, "notstrom", None)
+            if ns and ns.aktiv()[0]:
+                cfg["min_soc"] = max(_f(cfg["min_soc"], 10), ns.reserve())
             wg = self._wirkungsgrad_gemessen()
             if wg and _f(self.cfg("ep_wirkungsgrad_auto", 1), 1):
                 cfg["wirkungsgrad"] = wg
@@ -947,6 +955,8 @@ class Energieplan:
                 "wp": self.hat_wp() and bool(_f(self.cfg("ep_wp", 0))), "wp_sg": self.wp_sg(), "raeume": bool(_f(self.cfg("ep_raeume", 0))),
             }
             p["wp_gelernt"] = len(self.wp_punkte) if wp_regression(self.wp_punkte) else 0
+            if ns:
+                p["notstrom"] = ns.anzeige()
             self.plan = p
             self._soc_plan = (p["stunden"][0]["soc"] if p.get("stunden") else None)
             self.fehler = ""
@@ -1052,6 +1062,8 @@ class Energieplan:
         d["haus_ist"] += i["haus"] / max(0.3, anteil)
         d["haus_plan"] += _f(p.get("haus"))
         d["n"] += 1
+        if anteil >= 0.8:  # für den Speicher-Rechner: echte Stundenwerte (PV, Haus, Preis)
+            self.verlauf = (self.verlauf + [[round(i["pv"] / anteil, 3), round(i["haus"] / anteil, 3), round(preis, 4)]])[-24 * 90:]
         # Selbstkorrektur des Hausverbrauchs (langsam)
         if _f(p.get("haus")) > 0.05 and i["haus"] > 0:
             r = max(0.5, min(2.0, (i["haus"] / max(0.3, anteil)) / (_f(p.get("haus")) / max(0.01, self.haus_faktor))))
@@ -1059,6 +1071,15 @@ class Energieplan:
         if len(self.tage) > 40:
             for k in sorted(self.tage)[:-35]:
                 self.tage.pop(k, None)
+
+    def speicher_rechner(self, preis_kwh_eur: float, extra: tuple[float, ...] | None = None) -> dict[str, Any]:
+        from .speicherrechner import rechnen
+
+        c = self.c
+        kap = c.speicher_kwh() if (c.ent("speicher_soc") or c.ent("speicher2_soc")) else 0.0
+        eta = (self._wirkungsgrad_gemessen() or _f(self.cfg("ep_wirkungsgrad", 90), 90)) / 100
+        einsp = float(c.cfg("einspeiseverguetung") or 0.08)
+        return rechnen(self.verlauf, kap, eta, preis_kwh_eur, einsp, bool(c.dyn_tarif() and c.preise), extra or (5.0, 10.0, 15.0))
 
     def kontrolle(self) -> dict[str, Any]:
         tage = []
@@ -1123,6 +1144,15 @@ class Energieplan:
                 ziel = _f(f.get("soc"), ziel)
             if soc is not None and soc >= ziel:
                 akku, grund = "halten", f"Ladeziel {ziel:.0f} % erreicht"
+        ns = getattr(self.c, "notstrom", None)
+        if ns and not m:
+            an, ng = ns.aktiv()
+            if an and soc is not None:
+                res = ns.reserve()
+                if soc < res - 0.5 and self.kann_netzladen():
+                    akku, grund, ziel = "laden", f"{ng} – lädt auf {res:.0f} %", max(ziel or 0.0, res)
+                elif soc <= res + 1 and akku == "normal" and self.kann_halten():
+                    akku, grund = "halten", f"{ng} – hält {res:.0f} %"
         self.akku_jetzt, self.akku_jetzt_grund = akku, grund
         if self.akku_art() != "keine":
             await self._akku_setzen(akku, ziel)
@@ -1277,6 +1307,8 @@ class Energieplan:
             "hat_wp": self.hat_wp(), "fenster": self.cfg("ep_fenster", []) or [],
             "lasten_cfg": self.cfg("ep_lasten", []) or [], "lasten_lauf": self.lasten_lauf, "kontrolle": self.kontrolle(),
             "geraete": self.c.geraete.anzeige() if getattr(self.c, "geraete", None) else {},
+            "notstrom": self.c.notstrom.anzeige() if getattr(self.c, "notstrom", None) else {},
+            "verlauf_tage": round(len(self.verlauf) / 24, 1),
         }
 
     def kurz(self) -> dict[str, Any]:
