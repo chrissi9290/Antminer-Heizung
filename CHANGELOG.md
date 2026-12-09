@@ -2,6 +2,45 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.0.0
+
+- **Neu starten bei null** (⚙ › Check & Hilfe): löscht Einstellungen (Werkszustand), Grenzwerte, Statistiken, Zähler, Rekorde, Rückblick, Energiefluss-Bilanz, Auto-/Speicher-Zähler, Wärmetauscher-Messungen und alles Gelernte; legt das CSV-Archiv beiseite und löscht auf Wunsch den Verlauf/die Langzeit-Statistik der eigenen Hauszentrale-Entitäten in Home Assistant (zugeordnete Sensoren bleiben unberührt). Die Sensor-Zuordnung bleibt, Geräte (mit Zugangsdaten) und Push-Dienst auf Wunsch. Vorher automatische Sicherung mit allem (unter „Automatische Sicherungen“ wieder einspielbar). Bestätigung durch Eintippen von „NULL“; danach startet die Hauszentrale neu, auf Wunsch mit dem Einrichtungs-Assistenten
+
+## 6.9.1
+
+- **Hoymiles HYS (Cloud):** Akku-Richtung aus `flows` (in: 10 = lädt, out: 10 = gibt ab), ohne Akku-Eintrag aus `real_power` (negativ = lädt aus dem Netz); PV aus `pv_power`, sonst Wechselrichter-Leistung + Ladeleistung, nie negativ (vorher wurde `real_power` als PV angezeigt – beim Laden aus dem Netz z. B. −2,8 kW); Zeitstempel der Cloud-Werte auf der Speicher-Seite (Cloud erneuert nur etwa alle 5 Minuten); „Testen“ zeigt PV, Netz, Stand und die Rohdaten
+- Doppelte Cloud-Geräte: gleiches Konto + Treiber gelten als dieselbe Anlage, wenn bei einem die Anlagen-Nummer fehlt
+
+## 6.9.0
+
+- **Wärmetauscher-Check** (Seite Effizienz): Abstand warm (Miner-Vorlauf − Puffer-Vorlauf) und kalt, LMTD, übertragene Leistung (Durchfluss × Wärmekapazität × Spreizung, sonst Miner-Leistung × Wasseranteil), Übertragungsfähigkeit UA in W/K; nur im ruhigen Betrieb (Miner > 10 min, Leistung stabil), Tagesmedian, Neuzustand = erste 7 Tage oder per Knopf; Push (höchstens monatlich), wenn bei üblicher Leistung mehr als 3 K (einstellbar) zusätzlicher Abstand nötig ist; Wärmekapazität einstellbar (Glykol)
+- **§14a:** Dimmsignal begrenzt jetzt auch Wallboxen (Strom), ladende Autos (bidirektional) und hebt die Wärmepumpe nicht an (SG-Ready, Überschuss-Meldung 0); Budget = Grenze − Wärmepumpe für die Autos, der Miner bekommt, was übrig bleibt. **Modul 3** (Netzentgelt nach Uhrzeit) wird jetzt auch bei festem Tarif und Preis-Sensor in Energieplan und aktuellem Preis berücksichtigt
+- **Stromausfall-Ablauf:** Erkennung über Rolle „Netz ausgefallen / Inselbetrieb“ oder „Netzspannung“ (unter 180 V für 10 s); Miner aus und gesperrt, Wallboxen/Autos laden nicht (V2H ins Haus bleibt), Wärmepumpe gesperrt (einstellbar), Heizstab und eigene Schalter aus; nach 2 min stabilem Netz wieder an; Push bei Beginn (mit Restlaufzeit) und Ende. Karte „Wenn der Strom ausfällt“ auf der Speicher-Seite mit Restlaufzeit aus Speichern + Auto
+- **Auto-Wochenplan:** je Wochentag Abfahrt und Ziel-Ladestand (leer = keine Abfahrt), gilt für Abfahrt-Sichern, Entladegrenze und Energieplan; Zähler „Auto → Haus“ und „zu Hause geladen“ (je Tag, 60 Tage, bleibt über Neustarts) mit gespartem Netzstrom
+- **Sicherung:** mit allem Gelernten (wird beim Einspielen zurückgeschrieben, die Hauszentrale lädt neu) und Option „ohne Passwörter“; beim Einspielen einer solchen Sicherung bleiben die gespeicherten Passwörter erhalten. Dateiname „hauszentrale-sicherung-…“
+
+## 6.8.0
+
+- **Anlage:** Puffer-Seite des Wärmetauschers zeigt wieder „Wasser Miner 1/2“ (oder eigene Fühler „Wärmetauscher → Puffer“), die Miner-Seite die neuen Fühler „Miner Vorlauf/Rücklauf“; Miner-Vorlauf zählt beim Übertemperatur-Notaus mit
+- **Speicher doppelt:** gleiche Geräte (Art, Treiber, Adresse/Seriennummer/Zugang) werden beim Laden und Speichern zusammengelegt; beim Anlegen auf der Speicher-Seite wird ein vorhandenes Gerät ersetzt statt doppelt angelegt; Speicher-Plätze, die auf gelöschte Geräte zeigen, werden frei und nicht mehr angezeigt
+- Hinweis bei „Steuerung“: verbunden, aber nur lesen → „steuern“ anhaken
+- **Bis zu 5 Batteriespeicher** (Speicher 4/5: Ladestand, Leistung, Kapazität, Vorzeichen) und Auswahl „Wie viele Batteriespeicher?“ (automatisch oder 1–5); „Wie viele Solaranlagen?“ (1–5) jetzt unter Einstellungen › Solar & Speicher, auch ohne eigene Prognose
+
+## 6.7.0
+
+- **Bidirektional: Hausspeicher aus dem Auto füllen** – Leistung (Standard 3.500 W) und Ziel (Standard 95 %) einstellbar; fährt sanft hoch, nimmt zurück, sobald Strom ins Netz ginge, Hysterese 3 %, Fahrreserve gilt immer
+- **„Ich lade auswärts / auf Arbeit“:** kein Netzladen zu Hause (Abfahrt, Reserve, Energieplan), Autostrom wird nicht „aufgehoben“, sondern immer zuerst genutzt (Auto vor Hausspeicher)
+- Beides auch im Einrichtungs-Assistenten
+- **Seite 🏠 Anlage:** Wärmetauscher zwischen Miner und Puffer (sichtbar, wenn die Wärmetauscher-Pumpe oder einer der neuen Fühler zugeordnet ist); neue Rollen „Miner Vorlauf → Wärmetauscher“, „Miner Rücklauf ← Wärmetauscher“, „Wärmetauscher → Puffer Vorlauf“, „Puffer → Wärmetauscher Rücklauf“ (ohne eigene Fühler weiter aus „Wasser Miner 1/2“); Vorlauf-Leitungen warm (Bernstein → Rot), Rücklauf-Leitungen blau, mit Fluss-Animation – auch bei Kamin, Wärmepumpe, Kessel und Heizkreis
+
+## 6.6.0
+
+- **Bidirektionales Laden (V2H / V2G):** neue Geräteart „Bidirektionale Wallbox“. Vorgabe in W (+ laden / − entladen) mit Fahrreserve (nie darunter), Ziel-Ladestand zur Abfahrt (Wochentage wählbar; notfalls wird rechtzeitig mit voller Leistung geladen, vor der Abfahrt nur so tief entladen, wie bis dahin wieder nachgeladen werden kann), Modi V2H / nur PV / schnell / aus, „Hausspeicher zuerst“ (Totband und sanftes Zurücknehmen, damit beide nicht gegeneinander regeln), kleinste Lade-/Entladeleistung, Anlauf-/Abschaltverzögerung beim PV-Laden; ohne Auto-Ladestand wird nie entladen
+- **Anbindung:** Modbus TCP mit eigenen Registern (Leistung, Ladestand, steckt, Vorgabe, Start-/Stopp-Folgen), MQTT (Themen, JSON-Feld) und HTTP/JSON – ohne fremde Integration. Katalog mit Hinweisen zu Quasar 2, BMW Wallbox Professional, E3/DC EDISN, ambiCHARGE, Kathrein KWB, SALIA/Mobilize
+- **Energieplan:** je Auto ein Stundenplan – laden in den günstigsten Stunden vor der Abfahrt (PV-Überschuss zählt zuerst), „aufheben“ wenn Netzstrom jetzt billig und später deutlich teurer ist (Wirkungsgrad und Verschleiß eingerechnet), V2G-Einspeisung nur wenn eingeschaltet und ab einstellbarem Preis/Ladestand; bei DWD-Unwetterwarnung bleibt das Auto voll
+- Einrichtungs-Assistent (Schritt E-Auto), Seite 🧩 Geräte (Formular, Modus-Knöpfe, Verbindungstest), Seite 🔋 Speicher (Karte „Auto als Speicher“), Energiefluss (Auto → Haus), Sensoren `sensor.hauszentrale_<auto>_leistung` und `_soc`
+- Hinweis zu V2G: Smart Meter, Anmeldung beim Netzbetreiber, VDE-AR-N 4105:2026-03, MiSpeL
+
 ## 6.5.0
 
 - **Öltank-Sensor:** neue Rolle „Öltank Ultraschall-Abstand“ (cm → Liter über die Tankform), weiterhin „Öltank Füllstand“ (l/%). Einmal am Tag (einstellbar, Standard 4 Uhr) ein Median-Wert als Messung → Verbrauch zwischen den Tagen, Ø je Tag (7/30 Tage), Monate, Gradtage; Tankungen werden am Anstieg erkannt und eingetragen; Rauschen erzeugt keinen Schein-Verbrauch mehr

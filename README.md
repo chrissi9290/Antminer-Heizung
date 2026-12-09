@@ -37,6 +37,7 @@ Der Einrichtungs-Assistent fragt, was du hast – und nur danach. Alles andere b
 - **Speicher direkt (ohne weitere Integration):** SMA Smart Energy / Sunny Boy Storage, Huawei LUNA2000, Sungrow SH, Fox ESS H3, Marstek Venus, Victron ESS, Fronius GEN24 (SunSpec), Zendure SolarFlow/Hyper (lokale Schnittstelle), Hoymiles MS-A2 (MQTT), Hoymiles HYS/HAS/HYT-Hybrid (S-Miles Cloud) – dazu „eigene Register“ für jedes andere Modbus-Gerät; Verbindungstest und Probelauf prüfen alles vor dem ersten Schalten
 - **Mehrere Speicher** (z. B. Zendure + Hoymiles) teilen sich die Arbeit nach Ladestand, Größe und Rangfolge – ohne gegeneinander zu regeln
 - **Wallboxen direkt:** go-e, KEBA, Alfen, openWB 2.x, Easee – Ladestrom folgt dem PV-Überschuss, 1/3 Phasen automatisch, Modi PV / Min+PV / Schnell
+- **Bidirektionales Laden (V2H, optional V2G):** das E-Auto als zweiter Hausspeicher – Fahrreserve, Abfahrtszeit mit Ziel-Ladestand, Hausspeicher zuerst, Energieplan lädt günstig und hebt den Autoakku für teure Stunden auf; Anbindung über Modbus-Register, MQTT oder HTTP
 - **Wärmepumpen direkt über Modbus:** Lambda und iDM bekommen den PV-Überschuss; Stiebel Eltron (ISG) und NIBE S-Serie SG-Ready ohne Relais
 - **Notstrom-Reserve bei Unwetter** (amtliche DWD-Warnungen) und **Speicher-Rechner** („Lohnt sich ein größerer Speicher?“ aus deinen echten Messwerten)
 - **Anleitungen Schritt für Schritt** für jedes Gerät direkt im Einrichtungs-Assistenten
