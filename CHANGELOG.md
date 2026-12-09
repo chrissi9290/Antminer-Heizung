@@ -2,6 +2,14 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.0.5
+
+- Hoymiles lokal: Seriennummern werden direkt vom Protobuf-Objekt genommen und als Ganzzahl übergeben (vorher Text aus der JSON-Umwandlung → „required argument is not an integer“); Wechselrichter-Seriennummer aus der Geräteliste des Sticks; Fehlermeldung mit Schritt (Stick-Info / Wechselrichter suchen / Daten lesen) und den gefundenen Seriennummern; nach einem Fehler wird beim nächsten Mal neu gesucht
+
+## 7.0.4
+
+- **Umladen zwischen Speichern erkennen:** lädt ein Speicher (> 200 W), während ein anderer abgibt, länger als 90 s → rote Meldung auf der Speicher-Seite mit Ursache (z. B. „Zendure regelt sich selbst – nur lesen“) und Knopf „… von der Hauszentrale regeln lassen“ (schaltet „steuern“ ein; dann greift der Schutz gegen Umladen aus 7.0.2); Eintrag im Geräte-Protokoll
+
 ## 7.0.3
 
 - **Hoymiles HYS/HAS/HYT: Werte lokal vom DTU-Stick** über die Bibliothek `hoymiles-wifi` (wird von Home Assistant automatisch installiert, keine weitere Integration): neues Feld „DTU-Stick lokal – IP“; Abfrage alle 35 s (nicht schneller – sonst kann der Stick die Cloud-Verbindung verlieren); Ladestand, Akku, Netz und PV werden aus den Feldnamen erkannt, bei Bedarf selbst festlegbar („Felder lokal“, mit Faktor und Vorzeichen); „Testen“ zeigt Quelle, erkannte Felder und alle lokalen Rohdaten. Die Cloud wird nur noch alle 5 min gelesen (Betriebsart, Rechte) und springt ein, wenn lokal nichts kommt. Steuern weiter über die Cloud
