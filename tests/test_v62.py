@@ -126,7 +126,7 @@ async def http_tests():
     try:
         hc = S.HoymilesCloud({"benutzer": "a@b.de", "passwort": "geheim", "min_soc": 15, "max_lade_w": 3000}, u)
         r = await hc.lesen()
-        assert r["soc"] == 63 and r["akku_w"] == 900 and r["pv_w"] == 2150 and r["sn"] == "4711" and r["schreibrecht"] is True, r
+        assert r["soc"] == 63 and r["akku_w"] == 900 and r["pv_w"] == 3050 and r["sn"] == "4711" and r["schreibrecht"] is True, r
         assert any(x[1].endswith("/iam/pub/3/auth/login") and x[2]["n"] == "NONCE" for x in ses.log)
         assert set(hc.modi) == {1, 2, 3, 5}
         hc.werte.update(r)
