@@ -1,6 +1,9 @@
 {
   "domain": "s21_heizung",
   "name": "Hauszentrale",
+  "after_dependencies": [
+    "mqtt"
+  ],
   "codeowners": [
     "@chrissi9290"
   ],
@@ -11,9 +14,6 @@
     "panel_custom",
     "recorder",
     "network"
-  ],
-  "after_dependencies": [
-    "mqtt"
   ],
   "documentation": "https://github.com/chrissi9290/Antminer-Heizung",
   "integration_type": "service",
