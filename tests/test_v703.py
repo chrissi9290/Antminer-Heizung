@@ -43,3 +43,27 @@ async def lauf():
 asyncio.run(lauf())
 M = open(REPO + "/custom_components/s21_heizung/manifest.json").read(); assert "hoymiles-wifi" in M
 print("v703 ok")
+
+# 7.0.5: Seriennummern als Ganzzahl (aus Protobuf-JSON kommen sie als Text)
+H = SP.HoymilesLokal
+assert H._als_zahl("412345678901") == 412345678901 and H._als_zahl(5) == 5 and H._als_zahl("1A2B") == 0x1A2B
+class Msg:
+    serial_number = "4143A0012345"
+assert H._serien(Msg(), {}) == "4143A0012345"
+assert H._serien(None, {"a.dtu_sn": "11", "inv.0.sn": "22"}, "11") == "22"
+got = []
+class DTU2:
+    def __init__(s, host): pass
+    async def async_get_gateway_info(s): return types.SimpleNamespace(serial_number="412000000001")
+    async def async_get_energy_storage_registry(s, dtu_serial_number):
+        assert isinstance(dtu_serial_number, int); return types.SimpleNamespace(inverters=[types.SimpleNamespace(serial_number="1630000000099")])
+    async def async_get_energy_storage_data(s, dtu_serial_number, inverter_serial_number):
+        assert isinstance(dtu_serial_number, int) and isinstance(inverter_serial_number, int)
+        got.append((dtu_serial_number, inverter_serial_number)); return {"bat_soc": 40}
+dtu.DTU = DTU2
+async def lauf2():
+    l = SP.HoymilesLokal("1.2.3.4")
+    r = await l.lesen()
+    assert got == [(412000000001, 1630000000099)] and r == {"bat_soc": 40}, (got, r)
+asyncio.run(lauf2())
+print("v705 ok")

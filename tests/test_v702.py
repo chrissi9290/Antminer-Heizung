@@ -36,3 +36,20 @@ async def lauf():
     h.t.modi.clear(); await mg._steuern(h); assert h.t.modi == []   # nicht sofort wieder
 asyncio.run(lauf())
 print("v702 ok")
+
+# 7.0.4: Konflikt erkennen + Abhilfe
+async def konfl():
+    u = MG.Umgebung(http=lambda: None, netz_w=lambda: 19.0)
+    mg = MG.GeraeteManager(u)
+    z = MG.Geraet({"id": "zen", "name": "Zendure", "art": "speicher", "treiber": "zendure", "host": "1.2.3.4", "steuern": False}, u)
+    z.t = T(); z.werte = {"soc": 43, "akku_w": 959.0}
+    h = MG.Geraet({"id": "hm", "name": "Hoymiles", "art": "speicher", "treiber": "zendure", "host": "1.2.3.5", "steuern": True}, u)
+    h.t = M(); h.werte = {"soc": 40, "akku_w": -3840.0}
+    mg.geraete = {"zen": z, "hm": h}
+    mg.konflikt_pruefen(1000.0); assert mg.konflikt is None          # erst nach 90 s
+    mg.konflikt_pruefen(1100.0)
+    k = mg.konflikt; assert k and k["loesung"] == {"steuern": "zen", "name": "Zendure"} and "regelt sich selbst" in k["text"], k
+    assert mg.anzeige()["konflikt"] == k
+    z.werte["akku_w"] = 0.0; mg.konflikt_pruefen(1200.0); assert mg.konflikt is None
+asyncio.run(konfl())
+print("v704 ok")
