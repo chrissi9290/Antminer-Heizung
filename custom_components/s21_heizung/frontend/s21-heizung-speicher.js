@@ -301,6 +301,11 @@ export function installSpeicher(cls, h) {
       <span>Speicher <b>${akkuSum > 15 ? "lädt " + W(akkuSum) : akkuSum < -15 ? "gibt ab " + W(-akkuSum) : "ruht"}</b></span>
       ${Number.isFinite(reicht) ? `<span>reicht noch ca. <b>${reicht >= 1 ? fmt(reicht, 1) + " h" : fmt(reicht * 60) + " min"}</b></span>` : ""}
       ${modus ? `<span>Betriebsart <b>${ICON[modus] || ""} ${esc(NAME[modus] || modus)}</b></span>` : ""}
+      ${(() => {
+        const k = (this._spGd || {}).konflikt;
+        if (!k) return "";
+        return `<div class="spk-warum" style="border-color:#c0392b;flex-basis:100%">🔁 <b>Speicher laden sich gegenseitig</b> (seit ${fmt(Math.round(k.seit_s / 60))} min): ${esc(k.text)}${k.loesung && k.loesung.steuern ? `<br><button class="primary small" data-spkonfl="${esc(k.loesung.steuern)}">${esc(k.loesung.name)} von der Hauszentrale regeln lassen</button>` : ""}</div>`;
+      })()}
       ${f.pv_negativ ? `<span class="bad-line small">☀️ Der PV-Sensor (${esc(String(f.pv_negativ[2] || f.pv_negativ[0]))}) meldet ${W(f.pv_negativ[1])} – PV kann nicht negativ sein. Das ist vermutlich die Wechselrichter-Leistung (beim Laden aus dem Netz negativ). Wird als 0 gerechnet; unter ⚙ besser den reinen PV-Sensor zuordnen.</span>` : ""}
       ${(() => {
         const st = (((this._spGd || {}).geraete) || []).map((g) => (g.werte || {}).stand).filter(Boolean);
@@ -683,6 +688,19 @@ export function installSpeicher(cls, h) {
           }
         } catch (x) {
           this.$("spk-fmsg").textContent = x.message || String(x);
+        }
+        return;
+      }
+      const kf = c("[data-spkonfl]");
+      if (kf) {
+        const liste = JSON.parse(JSON.stringify((this._settings || {}).geraete || []));
+        const g = liste.find((x) => x.id === kf.dataset.spkonfl);
+        if (g) {
+          g.steuern = true;
+          await geraeteSpeichern(liste, { ep_akku_art: "direkt" });
+          kf.textContent = "✓ wird jetzt geregelt";
+          kf.disabled = true;
+          setTimeout(() => this._spLaden(), 1500);
         }
         return;
       }

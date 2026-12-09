@@ -358,6 +358,8 @@ class GeraeteManager:
         self.p14a: float | None = None  # §14a: gedimmt → Leistungsgrenze (W) für alles Steuerbare zusammen
         self.ausfall = False  # Stromausfall: nichts laden, Wärmepumpe je nach Einstellung sperren
         self.bidi_zaehler: dict[str, dict[str, Any]] = {}
+        self.konflikt: dict[str, Any] | None = None
+        self._konflikt_seit: float | None = None
         self.ausfall_wp_sperren = True
 
     # ------------------------------------------------------------ §14a
@@ -438,8 +440,42 @@ class GeraeteManager:
                 _LOGGER.warning("Geräte: Runde fehlgeschlagen", exc_info=True)
             await asyncio.sleep(2)
 
+    def konflikt_pruefen(self, jetzt: float) -> None:
+        """Lädt ein Speicher, während ein anderer abgibt (> 200 W, länger als 90 s)? → Hinweis mit Ursache und Abhilfe."""
+        sp = [g for g in self.speicher() if not g.fehler and g.werte.get("akku_w") is not None]
+        laden = [g for g in sp if _f(g.werte.get("akku_w")) > 200]
+        geben = [g for g in sp if _f(g.werte.get("akku_w")) < -200]
+        if not laden or not geben or self.speicher_aktion == "laden":
+            self._konflikt_seit, self.konflikt = None, None
+            return
+        self._konflikt_seit = getattr(self, "_konflikt_seit", None) or jetzt
+        if jetzt - self._konflikt_seit < 90:
+            return
+        def kann(g: Geraet) -> bool:
+            return getattr(g.t, "steuerung", "") == "sollwert"
+        # wer lässt sich von der Hauszentrale regeln, steht aber auf „nur lesen“?
+        frei = [g for g in laden + geben if kann(g) and not g.cfg.get("steuern")]
+        selbst = [g for g in laden + geben if not kann(g) or not g.cfg.get("steuern")]
+        if frei:
+            text = (f"{frei[0].cfg['name']} regelt sich selbst (nur lesen) – zwei Speicher regeln unabhängig auf denselben Zähler und laden sich gegenseitig. "
+                    f"Lass {frei[0].cfg['name']} von der Hauszentrale regeln: dann gibt er nur ab, was das Haus braucht, und lädt nur echten Überschuss.")
+            loesung = {"steuern": frei[0].cfg["id"], "name": frei[0].cfg["name"]}
+        elif len(selbst) >= 2:
+            text = ("Beide Speicher regeln sich selbst (eigene Zähler/Automatik) und laden sich gegenseitig. Abhilfe: einen davon in der Hersteller-App "
+                    "auf feste Leistung/aus stellen oder einen Speicher wählen, den die Hauszentrale per Leistungsvorgabe regeln kann.")
+            loesung = None
+        else:
+            text = (f"{laden[0].cfg['name']} lädt ({_f(laden[0].werte.get('akku_w')):.0f} W), während {geben[0].cfg['name']} abgibt "
+                    f"({-_f(geben[0].werte.get('akku_w')):.0f} W). Die Hauszentrale bremst den geregelten Speicher – Werte aus der Cloud können bis zu 5 min alt sein.")
+            loesung = None
+        self.konflikt = {"text": text, "seit_s": round(jetzt - self._konflikt_seit), "laden": [g.cfg["name"] for g in laden], "geben": [g.cfg["name"] for g in geben], "loesung": loesung}
+        if jetzt - getattr(self, "_konflikt_log", -1e9) > 1800:
+            self._konflikt_log = jetzt
+            self.protokoll = (self.protokoll + [f"{time.strftime('%H:%M:%S')} Umladen zwischen Speichern erkannt: {', '.join(self.konflikt['laden'])} lädt, {', '.join(self.konflikt['geben'])} gibt ab"])[-40:]
+
     async def runde(self) -> None:
         jetzt = time.monotonic()
+        self.konflikt_pruefen(jetzt)
         for g in list(self.geraete.values()):
             if jetzt - g.gelesen_at < g.intervall():
                 continue
@@ -862,7 +898,7 @@ class GeraeteManager:
                 "wp_art": getattr(g.t, "art", None) if g.art == "wp" else None,
                 "prio": g.cfg.get("prio") if g.art == "speicher" else None,
             })
-        return {"geraete": out, "aktion": self.speicher_aktion, "ziel": self.speicher_ziel, "protokoll": self.protokoll[-15:]}
+        return {"geraete": out, "aktion": self.speicher_aktion, "ziel": self.speicher_ziel, "protokoll": self.protokoll[-15:], "konflikt": getattr(self, "konflikt", None)}
 
 
 def ha_umgebung(hass: Any, netz_w: Callable[[], float | None], darf_steuern: Callable[[], bool] | None = None) -> Umgebung:

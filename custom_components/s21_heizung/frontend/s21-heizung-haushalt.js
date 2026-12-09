@@ -1,7 +1,7 @@
-import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=7.0.3";
+import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=7.0.5";
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=7.0.3";
+import { wmo } from "./s21-heizung-haus.js?v=7.0.5";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 

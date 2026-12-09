@@ -602,6 +602,34 @@ class HoymilesLokal:
         self._dtu: Any = None
         self._kw: dict[str, Any] | None = None
         self.roh: dict[str, Any] = {}
+        self.roh_info: dict[str, Any] = {}
+        self.stufe = ""
+
+    @staticmethod
+    def _als_zahl(v: Any) -> Any:
+        """Seriennummern kommen aus Protobuf-JSON als Text („412345…“) – die Bibliothek braucht eine Ganzzahl."""
+        if isinstance(v, int) or v is None:
+            return v
+        t = str(v).strip()
+        if t.isdigit():
+            return int(t)
+        try:
+            return int(t, 16)
+        except ValueError:
+            return v
+
+    @staticmethod
+    def _serien(msg: Any, flach: dict[str, Any], ausser: Any = None) -> Any:
+        """Seriennummer direkt am Protobuf-Objekt (bleibt Ganzzahl), sonst aus den flachen Daten."""
+        for attr in ("serial_number", "dtu_serial_number", "sn", "dtu_sn"):
+            v = getattr(msg, attr, None)
+            if v not in (None, "", 0) and v != ausser:
+                return v
+        for k, v in flach.items():
+            n = k.lower().split(".")[-1]
+            if ("serial" in n or n.endswith("sn")) and v not in (None, "", 0, "0") and v != ausser and str(v) != str(ausser):
+                return v
+        return None
 
     @staticmethod
     def _kwargs(fn: Any, werte: dict[str, Any]) -> dict[str, Any]:
@@ -615,9 +643,9 @@ class HoymilesLokal:
         for name in sig.parameters:
             n = name.lower()
             if "dtu" in n and "serial" in n and werte.get("dtu"):
-                out[name] = werte["dtu"]
+                out[name] = HoymilesLokal._als_zahl(werte["dtu"])
             elif "inverter" in n and "serial" in n and werte.get("wr"):
-                out[name] = werte["wr"]
+                out[name] = HoymilesLokal._als_zahl(werte["wr"])
         return out
 
     async def lesen(self) -> dict[str, Any]:
@@ -629,14 +657,29 @@ class HoymilesLokal:
             self._dtu = DTU(self.host)
         if self._kw is None:
             werte: dict[str, Any] = {}
-            gi = _flach(_als_dict(await self._dtu.async_get_gateway_info()))
-            werte["dtu"] = next((v for k, v in gi.items() if "serial" in k.lower() or k.lower().endswith("sn")), None)
+            self.stufe = "Stick-Info"
+            gi_msg = await self._dtu.async_get_gateway_info()
+            if gi_msg is None:
+                raise GeraetFehler("Der DTU-Stick antwortet lokal nicht (IP richtig? gleiches Netz?)")
+            werte["dtu"] = self._serien(gi_msg, _flach(_als_dict(gi_msg)))
             fn_reg = getattr(self._dtu, "async_get_energy_storage_registry", None)
             if fn_reg is not None:
-                reg = _flach(_als_dict(await fn_reg(**self._kwargs(fn_reg, werte))))
-                werte["wr"] = next((v for k, v in reg.items() if ("serial" in k.lower() or k.lower().endswith("sn")) and v != werte["dtu"]), None)
+                self.stufe = "Wechselrichter suchen"
+                reg_msg = await fn_reg(**self._kwargs(fn_reg, werte))
+                inv = None
+                for attr in ("inverters", "inverter", "devices", "storages"):
+                    liste = getattr(reg_msg, attr, None)
+                    if liste:
+                        try:
+                            inv = liste[0]
+                        except (TypeError, IndexError, KeyError):
+                            inv = None
+                        break
+                werte["wr"] = (self._serien(inv, {}) if inv is not None else None) or self._serien(None, _flach(_als_dict(reg_msg)), werte["dtu"])
             self._kw = werte
+            self.roh_info = {"dtu_serial": str(werte.get("dtu")), "wr_serial": str(werte.get("wr"))}
         fn = self._dtu.async_get_energy_storage_data
+        self.stufe = "Daten lesen"
         antwort = await fn(**self._kwargs(fn, self._kw))
         if antwort is None:
             self._kw = None
@@ -851,7 +894,10 @@ class HoymilesCloud(Speicher):
         except GeraetFehler as err:
             self.lokal_fehler = str(err)
         except Exception as err:  # noqa: BLE001
-            self.lokal_fehler = f"lokal: {type(err).__name__}: {err}"
+            self.lokal_fehler = f"{self.lokal.stufe or 'lokal'}: {type(err).__name__}: {err}"
+            if self.lokal.roh_info:
+                self.lokal_fehler += f" (Stick {self.lokal.roh_info.get('dtu_serial')}, Wechselrichter {self.lokal.roh_info.get('wr_serial')})"
+            self.lokal._kw = None  # beim nächsten Mal neu suchen
         if time.monotonic() - self._cloud_at > 300 or "soc" not in out:
             try:
                 self._cloud_werte = await self._cloud_lesen()
