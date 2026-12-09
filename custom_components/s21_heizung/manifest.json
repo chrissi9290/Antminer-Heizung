@@ -12,6 +12,9 @@
     "recorder",
     "network"
   ],
+  "after_dependencies": [
+    "mqtt"
+  ],
   "documentation": "https://github.com/chrissi9290/Antminer-Heizung",
   "integration_type": "service",
   "iot_class": "local_polling",
