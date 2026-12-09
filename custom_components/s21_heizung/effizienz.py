@@ -274,6 +274,11 @@ class Effizienz:
         c = self.c
         preis = c.festpreis() if hasattr(c, "festpreis") else 0.3
         out: dict[str, Any] = {"grundlast": self.grundlast.anzeige(preis)}
+        if getattr(c, "wtcheck", None) is not None:
+            try:
+                out["wt"] = c.wtcheck.anzeige()
+            except Exception:  # noqa: BLE001
+                pass
         if getattr(c, "flussbilanz", None):
             out["autarkie"] = autarkie_ziel(c.flussbilanz, _f(c.cfg("autarkie_ziel"), 0))
         if getattr(c, "pvcheck", None):

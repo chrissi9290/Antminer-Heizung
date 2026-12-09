@@ -18,6 +18,8 @@ export const SP_HTML = `
       <section class="card"><div class="card-head"><h3>⛈️ Notstrom-Reserve</h3><span class="badge" data-k="spk-nbadge">–</span></div><div data-k="spk-not"></div></section>
       <section class="card"><div class="card-head"><h3>💡 Lohnt sich ein größerer Speicher?</h3></div><div data-k="spk-rech"></div></section>
     </div>
+    <section class="card"><div class="card-head"><h3>⚡ Wenn der Strom ausfällt</h3><span class="badge" data-k="spk-fbadge">–</span></div><div data-k="spk-ausfall"></div></section>
+    <section class="card" data-k="spk-autobox" hidden><div class="card-head"><h3>🔁 Auto als Speicher</h3><span class="badge" data-k="spk-abadge">–</span></div><div data-k="spk-auto"></div></section>
     <section class="card"><div class="card-head"><h3>⚙️ Einrichtung: welcher Wechselrichter, welcher Speicher?</h3><button class="ghost small" data-spneu>＋ hinzufügen</button></div>
       <div data-k="spk-liste"></div><div data-k="spk-form"></div>
     </section>
@@ -64,7 +66,12 @@ export const SP_CSS = `
 
 const NAME = { normal: "Normal", halten: "Halten", laden: "Laden", auto: "Automatik", beobachten: "nur beobachten" };
 const ICON = { normal: "▶️", halten: "⏸️", laden: "🔌", auto: "🤖" };
-const SPEICHER = [["speicher_soc", "speicher_leistung", "speicher_vorzeichen", "speicher_kwh"], ["speicher2_soc", "speicher2_leistung", "speicher2_vorzeichen", "speicher2_kwh"], ["speicher3_soc", "speicher3_leistung", "speicher3_vorzeichen", "speicher3_kwh"]];
+const SPEICHER = [["speicher_soc", "speicher_leistung", "speicher_vorzeichen", "speicher_kwh"], ["speicher2_soc", "speicher2_leistung", "speicher2_vorzeichen", "speicher2_kwh"], ["speicher3_soc", "speicher3_leistung", "speicher3_vorzeichen", "speicher3_kwh"], ["speicher4_soc", "speicher4_leistung", "speicher4_vorzeichen", "speicher4_kwh"], ["speicher5_soc", "speicher5_leistung", "speicher5_vorzeichen", "speicher5_kwh"]];
+/* gleiches Gerät (Treiber + Adresse/Seriennummer/Zugang) = kein zweiter Speicher */
+export function geraetSchluessel(g) {
+  const ident = [g.host, g.sn, g.benutzer].map((x) => String(x || "").trim().toLowerCase());
+  return ident.some(Boolean) ? [g.art || "speicher", g.treiber, ...ident, g.port || "", g.unit || "", g.modell_variante || ""].join("|") : null;
+}
 
 export function installSpeicher(cls, h) {
   const { fmt, escapeHtml } = h;
@@ -79,10 +86,18 @@ export function installSpeicher(cls, h) {
     const s = this._settings || {};
     const geraete = s.geraete || [];
     const out = [];
+    const gesehen = new Set();
+    const anzahl = Number(s.speicher_anzahl) || 0;
     SPEICHER.forEach(([socR, wR, vzK, kwhK], i) => {
       const eSoc = cfg[socR];
       const eW = cfg[wR];
       if (!eSoc && !eW) return;
+      if (anzahl && i >= anzahl) return;
+      const mm = String(eSoc || eW || "").match(/^sensor\.hauszentrale_(.+)_(soc|leistung)$/);
+      if (mm) {
+        if (!geraete.some((x) => x.id === mm[1]) || gesehen.has(mm[1])) return; // gelöschtes oder doppelt zugeordnetes Gerät
+        gesehen.add(mm[1]);
+      }
       const stS = eSoc && hs.states[eSoc];
       const stW = eW && hs.states[eW];
       let w = stW ? Number(stW.state) : NaN;
@@ -114,9 +129,36 @@ export function installSpeicher(cls, h) {
     }
     this._spSteuer();
     this._spPlan();
+    this._spAuto();
     this._spListe();
     this._spNot();
+    this._spAusfall();
     this._spRech();
+  };
+
+  /* ---------- Stromausfall ---------- */
+  P._spAusfall = function () {
+    const box = this.$("spk-ausfall");
+    if (!box || box.contains(this.shadowRoot.activeElement)) return;
+    const s = this._settings || {};
+    const a = (this._ep || {}).ausfall || {};
+    const r = a.reicht || {};
+    const cfg = this._cfg || {};
+    const erkannt = !!(cfg.netz_ausfall || cfg.netz_spannung);
+    this.$("spk-fbadge").textContent = a.aktiv ? "⚡ Ausfall!" : a.eingerichtet ? "wacht" : "aus";
+    const h = r.h != null ? (r.h >= 48 ? `${fmt(r.h / 24, 1)} Tage` : `${fmt(r.h, 1)} h`) : "–";
+    box.innerHTML = `
+      ${a.aktiv ? `<div class="spk-warum" style="border-color:#c0392b">⚡ <b>Stromausfall seit ${esc(new Date(a.seit * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))} Uhr</b> – Miner, Wallbox${Number(s.ausfall_wp_sperren ?? 1) ? ", Wärmepumpe" : ""} und ${(a.abgeschaltet || []).length} Verbraucher aus.</div>` : ""}
+      <div class="spk-big" style="display:flex;gap:18px;flex-wrap:wrap;align-items:baseline;margin:6px 0">
+        <div><div class="dim small">Reicht bei Ausfall etwa</div><div style="font-size:28px;font-weight:700">${h}</div></div>
+        <div class="small">nutzbar <b>${fmt(r.kwh ?? 0, 1)} kWh</b>${r.kwh_auto ? ` (davon Auto ${fmt(r.kwh_auto, 1)} kWh)` : ""}<br>bei jetzt <b>${r.last_w != null ? fmt(r.last_w) + " W" : "–"}</b> Verbrauch ohne Miner</div>
+      </div>
+      <p class="dim small">Nur wenn dein Speicher Ersatzstrom/Notstrom kann. Bei Ausfall schaltet die Hauszentrale ab, was die Reserve leer zieht, und danach alles wieder ein.</p>
+      ${!erkannt ? `<p class="bad-line small">Zum Erkennen unter ⚙ eine Rolle zuordnen: „Netz ausgefallen / Inselbetrieb“ (Meldung des Wechselrichters) oder „Netzspannung“.</p>` : ""}
+      <div class="spk-opts"><label style="display:inline-flex;align-items:center;gap:6px;width:auto"><input type="checkbox" data-spa="ausfall_aktiv" style="width:auto" ${Number(s.ausfall_aktiv) ? "checked" : ""}> einschalten</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;width:auto"><input type="checkbox" data-spa="ausfall_wp_sperren" style="width:auto" ${Number(s.ausfall_wp_sperren ?? 1) ? "checked" : ""}> Wärmepumpe sperren</label></div>
+      <div class="spk-opts">Außerdem ausschalten: <input type="text" data-spa="ausfall_abwerfen" placeholder="switch.trockner, switch.sauna" style="min-width:240px" value="${esc(s.ausfall_abwerfen || "")}">
+        <button class="ghost small" data-spasave>Speichern</button></div>`;
   };
 
   /* ---------- Notstrom-Reserve ---------- */
@@ -258,7 +300,14 @@ export function installSpeicher(cls, h) {
       <span>Ladestand <b>${Number.isFinite(soc) ? fmt(soc) + " %" : "–"}</b>${Number.isFinite(rest) ? ` · ${fmt(rest, 1)} kWh` : ""}</span>
       <span>Speicher <b>${akkuSum > 15 ? "lädt " + W(akkuSum) : akkuSum < -15 ? "gibt ab " + W(-akkuSum) : "ruht"}</b></span>
       ${Number.isFinite(reicht) ? `<span>reicht noch ca. <b>${reicht >= 1 ? fmt(reicht, 1) + " h" : fmt(reicht * 60) + " min"}</b></span>` : ""}
-      ${modus ? `<span>Betriebsart <b>${ICON[modus] || ""} ${esc(NAME[modus] || modus)}</b></span>` : ""}`;
+      ${modus ? `<span>Betriebsart <b>${ICON[modus] || ""} ${esc(NAME[modus] || modus)}</b></span>` : ""}
+      ${(() => {
+        const st = (((this._spGd || {}).geraete) || []).map((g) => (g.werte || {}).stand).filter(Boolean);
+        if (!st.length) return "";
+        const t = new Date(String(st[0]).replace(" ", "T"));
+        const min = Number.isFinite(t.getTime()) ? Math.round((Date.now() - t.getTime()) / 60000) : null;
+        return `<span class="dim small">☁️ Cloud-Werte von ${esc(String(st[0]).slice(11, 16))} Uhr${min != null && min >= 2 ? ` (vor ${min} min)` : ""} – die Hoymiles-Cloud erneuert sie nur etwa alle 5 Minuten. Nach dem Umschalten dauert es so lange, bis „lädt“ angezeigt wird.</span>`;
+      })()}`;
   };
 
   /* ---------- Steuerung ---------- */
@@ -279,7 +328,10 @@ export function installSpeicher(cls, h) {
         laden bis <input type="number" min="10" max="100" step="5" data-spziel value="${esc(String((m && m.soc) || s.ep_ziel_soc || 90))}"> %</div>
       <div class="spk-warum">${m ? `✋ <b>Von Hand: ${esc(NAME[m.modus])}</b> bis ${esc(new Date(m.bis).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))} Uhr – danach wieder Automatik.` : `🤖 <b>Automatik: ${esc(NAME[j.akku] || "Normal")}</b><br>${esc(j.akku_grund || "Der Energieplan entscheidet nach Strompreis und Sonne.")}`}</div>
       ${!Number(s.ep_aktiv) ? `<p class="small">Der Energieplan ist aus – Automatik heißt dann: der Speicher macht, was er selbst will. <button class="ghost small" data-spepan>Energieplan einschalten</button></p>` : ""}
-      ${art === "keine" || !st.akku ? `<p class="bad-line small">Der Speicher wird noch nicht angesprochen – die Knöpfe wirken erst, wenn unten ein Wechselrichter/Speicher eingerichtet ist.</p>` : ""}
+      ${art === "keine" || !st.akku ? (() => {
+        const sp = ((this._settings || {}).geraete || []).filter((g) => (g.art || "speicher") === "speicher");
+        return `<p class="bad-line small">${sp.length && !sp.some((g) => g.steuern) ? "Die Speicher sind verbunden, werden aber nur gelesen – die Knöpfe wirken, sobald unten bei einem Speicher „steuern“ angehakt ist." : "Der Speicher wird noch nicht angesprochen – die Knöpfe wirken erst, wenn unten ein Wechselrichter/Speicher eingerichtet ist."}</p>`;
+      })() : ""}
       ${Number(s.beobachten) ? `<p class="dim small">👁️ „Nur beobachten“ ist an: Es wird angezeigt, aber nichts geschaltet.</p>` : ""}
       <div class="spk-opts">nie unter <input type="number" min="0" max="90" step="5" data-spmin value="${esc(String(s.ep_min_soc ?? 10))}"> % · aus dem Netz höchstens bis <input type="number" min="10" max="100" step="5" data-spmax value="${esc(String(s.ep_ziel_soc ?? 90))}"> % <button class="ghost small" data-spgrenz>Speichern</button></div>`;
   };
@@ -312,6 +364,52 @@ export function installSpeicher(cls, h) {
     box.innerHTML = svg + `<div class="dim small">🟩 laden · 🟦 halten · grau: Strompreis · blaue Linie: Ladestand</div>` +
       (bl.length ? bl.map((b) => `<div class="small" style="margin-top:6px">${ICON[b.aktion]} <b>${esc(new Date(b.von).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))}–${esc(new Date(b.bis).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))} ${esc(NAME[b.aktion])}</b> – ${esc(b.grund || "")}</div>`).join("") : `<p class="dim small">Heute nichts Besonderes: Eigenverbrauch.</p>`) +
       `<p class="dim small">Mehr im 📅 Fahrplan.</p>`;
+  };
+
+  /* ---------- Bidirektionales Laden ---------- */
+  P._spAuto = function () {
+    const box = this.$("spk-auto");
+    const karte = this.$("spk-autobox");
+    if (!box || !karte) return;
+    const ger = (((this._ep || {}).geraete || {}).geraete || []).filter((g) => g.art === "bidi");
+    const cfgs = ((this._settings || {}).geraete || []).filter((g) => g.art === "bidi");
+    karte.hidden = !cfgs.length;
+    if (!cfgs.length) return;
+    const plaene = ((this._ep || {}).plan || {}).autos || {};
+    const FARBE = { laden: "#2e9d57", halten: "#3d7be0", einspeisen: "#c0392b", normal: "rgba(127,127,127,.18)" };
+    this.$("spk-abadge").textContent = ger.some((g) => (g.werte || {}).w < -50) ? "versorgt das Haus" : ger.some((g) => (g.werte || {}).w > 50) ? "lädt" : ger.some((g) => (g.werte || {}).auto) ? "steckt" : "unterwegs";
+    box.innerHTML = cfgs.map((c) => {
+      const l = ger.find((g) => g.id === c.id) || {};
+      const w = l.werte || {};
+      const soc = w.soc;
+      const res = Number(c.min_soc ?? 40), ziel = Number(c.ziel_soc ?? 80);
+      const balken = `<div style="position:relative;height:16px;border-radius:8px;background:rgba(127,127,127,.15);margin:6px 0 2px;overflow:hidden">
+        <div style="position:absolute;top:0;bottom:0;left:0;width:${Math.max(0, Math.min(100, soc ?? 0))}%;background:${soc != null && soc <= res ? "#e0a03d" : "#2e9d57"}"></div>
+        <div title="Fahrreserve" style="position:absolute;top:0;bottom:0;left:${res}%;width:2px;background:#c0392b"></div>
+        <div title="Ziel zur Abfahrt" style="position:absolute;top:0;bottom:0;left:${ziel}%;width:2px;background:#3d7be0"></div></div>
+        <div class="dim small">🟥 Fahrreserve ${fmt(res)} % · 🟦 Ziel ${fmt(ziel)} %${c.abfahrt ? ` zur Abfahrt ${esc(c.abfahrt)}` : ""}${c.v2g ? " · V2G erlaubt" : ""}${c.haus_laden ? ` · füllt den Hausspeicher bis ${fmt(c.haus_laden_bis ?? 95)} % (${fmt(c.haus_laden_w ?? 3500)} W)` : ""}${c.extern_laden ? " · lädt auswärts" : ""}</div>`;
+      const st = ((plaene[c.id] || {}).stunden || []).slice(0, 24);
+      const dx = 100 / Math.max(1, st.length);
+      const leiste = st.length
+        ? `<svg viewBox="0 0 100 9" preserveAspectRatio="none" style="width:100%;height:18px;margin-top:8px">${st.map((x, i) => `<rect x="${i * dx + 0.1}" y="0" width="${dx - 0.2}" height="9" fill="${FARBE[x.aktion] || FARBE.normal}"><title>${esc(new Date(x.t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }))} ${esc(x.grund || "Haus decken, wenn nötig")}</title></rect>`).join("")}</svg>
+        <div class="dim small">nächste 24 h: 🟩 laden · 🟦 aufheben · ${c.v2g ? "🟥 einspeisen · " : ""}grau: ans Haus abgeben, wenn nötig</div>`
+        : `<p class="dim small">Mit eingeschaltetem Energieplan steht hier, wann das Auto lädt und wann es das Haus versorgt.</p>`;
+      const z = (l.bidi || {}).zaehler;
+      let stat = "";
+      if (z) {
+        const tage = Object.entries(z.tage || {}).sort();
+        const heute = (z.tage || {})[new Date().toISOString().slice(0, 10)] || [0, 0];
+        const t30 = tage.slice(-30).reduce((a, [, v]) => a + (v[0] || 0), 0);
+        const preis = Number((this._settings || {}).strompreis) || 0.3;
+        stat = `<div class="small" style="margin-top:6px">🔁 Auto → Haus: heute <b>${fmt(heute[0], 1)} kWh</b> · 30 Tage <b>${fmt(t30, 0)} kWh</b> (≈ ${fmt(t30 * preis, 0)} € Netzstrom gespart) · gesamt ${fmt(z.haus_kwh || 0, 0)} kWh${z.geladen_kwh ? ` · zu Hause geladen ${fmt(z.geladen_kwh, 0)} kWh` : ""}</div>`;
+      }
+      const wplan = c.wochenplan && Object.keys(c.wochenplan).length ? `<div class="dim small">📅 ${["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((t, i) => {
+        const d = c.wochenplan[String(i + 1)] || {};
+        return `${t} ${d.ab ? `${esc(d.ab)}→${fmt(d.ziel ?? 80)} %` : "–"}`;
+      }).join(" · ")}</div>` : "";
+      const jetzt = w.w == null ? "–" : w.w < -50 ? `gibt <b>${fmt(-w.w)} W</b> ans Haus` : w.w > 50 ? `lädt <b>${fmt(w.w)} W</b>` : w.auto ? "steckt, ruht" : "nicht angesteckt";
+      return `<div style="margin-bottom:12px"><b>${esc(c.name)}</b> · ${soc != null ? `<b>${fmt(soc)} %</b>` : "Ladestand –"} · ${jetzt}${l.aktion ? `<div class="small">${esc(l.aktion)}</div>` : ""}${l.fehler ? `<p class="bad-line small">${esc(l.fehler)}</p>` : ""}${!c.steuern ? `<p class="dim small">Nur lesen – „steuern“ unter 🧩 Geräte einschalten.</p>` : ""}${balken}${wplan}${stat}${leiste}</div>`;
+    }).join("");
   };
 
   /* ---------- Einrichtung ---------- */
@@ -452,6 +550,13 @@ export function installSpeicher(cls, h) {
         this._spPlan();
         return;
       }
+      const spaCk = c('input[type="checkbox"][data-spa]');
+      if (c("[data-spasave]") || spaCk) {
+        const v = {};
+        root.querySelectorAll("[data-spa]").forEach((i) => (v[i.dataset.spa] = i.type === "checkbox" ? (i.checked ? 1 : 0) : i.value.trim()));
+        if (await this._putSettings(v)) setTimeout(() => this._spLaden(), 1500);
+        return;
+      }
       if (c("[data-spnsave]")) {
         const v = {};
         root.querySelectorAll("[data-spn]").forEach((i) => (v[i.dataset.spn] = i.type === "checkbox" ? (i.checked ? 1 : 0) : i.tagName === "SELECT" ? i.value : Number(i.value)));
@@ -528,16 +633,24 @@ export function installSpeicher(cls, h) {
         if (!e.treiber) return;
         if (!e.id) e.id = (e.name || e.treiber).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "speicher";
         const liste = JSON.parse(JSON.stringify((this._settings || {}).geraete || []));
+        const key = geraetSchluessel(e);
+        const gleich = key ? liste.find((g) => g.id !== e.id && geraetSchluessel(g) === key) : null;
+        if (gleich) e.id = gleich.id; // dasselbe Gerät schon da → ersetzen statt doppelt anlegen
         const i = liste.findIndex((g) => g.id === e.id);
         if (i >= 0) liste[i] = e;
         else liste.push(e);
         // freien Speicher-Platz suchen und zuordnen
         const cfg = this._cfg || {};
-        const platz = SPEICHER.findIndex(([socR]) => !cfg[socR] || cfg[socR] === `sensor.hauszentrale_${e.id}_soc`);
-        const p = platz >= 0 ? platz : 0;
+        const eigen = SPEICHER.findIndex(([socR]) => cfg[socR] === `sensor.hauszentrale_${e.id}_soc`);
+        const frei = SPEICHER.findIndex(([socR]) => {
+          const m = String(cfg[socR] || "").match(/^sensor\.hauszentrale_(.+)_soc$/);
+          return !cfg[socR] || (m && !liste.some((g) => g.id === m[1]));
+        });
+        const p = eigen >= 0 ? eigen : frei >= 0 ? frei : 0;
         const [socR, wR, vzK, kwhK] = SPEICHER[p];
         await this._hass.callWS({ type: "s21_heizung/set_entities", entities: { [socR]: `sensor.hauszentrale_${e.id}_soc`, [wR]: `sensor.hauszentrale_${e.id}_leistung` } });
-        if (await geraeteSpeichern(liste, { hat_speicher: 1, [vzK]: 0, ...(e.kap_kwh ? { [kwhK]: e.kap_kwh } : {}), ...(e.steuern ? { ep_akku_art: "direkt" } : {}) })) {
+        const anz = Number((this._settings || {}).speicher_anzahl) || 0;
+        if (await geraeteSpeichern(liste, { hat_speicher: 1, [vzK]: 0, ...(anz && p + 1 > anz ? { speicher_anzahl: p + 1 } : {}), ...(e.kap_kwh ? { [kwhK]: e.kap_kwh } : {}), ...(e.steuern ? { ep_akku_art: "direkt" } : {}) })) {
           this.$("spk-form").innerHTML = "";
           if (this._loadConfig) await this._loadConfig();
           this._spListe();
@@ -569,7 +682,7 @@ export function installSpeicher(cls, h) {
         try {
           const r = await this._hass.callWS({ type: "s21_heizung/geraete", aktion: "testen", geraet: g });
           const w = r.werte || {};
-          msg(te.dataset.sptest, r.ok ? `✅ Ladestand ${w.soc != null ? fmt(w.soc) + " %" : "–"}, Leistung ${w.akku_w != null ? W(w.akku_w) : "–"}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`);
+          msg(te.dataset.sptest, r.ok ? `✅ Ladestand ${w.soc != null ? fmt(w.soc) + " %" : "–"}, ${w.akku_w > 15 ? "lädt" : w.akku_w < -15 ? "gibt ab" : "ruht"} ${w.akku_w != null ? W(Math.abs(w.akku_w)) : "–"}${w.pv_w != null ? `, PV ${W(w.pv_w)}` : ""}${w.netz_w != null ? `, Netz ${W(w.netz_w)}` : ""}${w.stand ? ` · Stand ${esc(String(w.stand).slice(11, 16))}` : ""}${w.roh ? `<details class="small"><summary>Rohdaten der Cloud</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(JSON.stringify(w.roh, null, 1))}</pre></details>` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`);
         } catch (x) {
           msg(te.dataset.sptest, `<span class="bad-line">✗ ${esc(x.message || String(x))}</span>`);
         }

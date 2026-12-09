@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "6.5.0"
+VERSION = "7.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -20,6 +20,10 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("puffer_unten", "sensor.shelly1pmg4_e4b063786bc0_temperatur_3", ["sensor"], "Puffer 2 unten (Miner-Puffer)", "Buffer 2 bottom"),
         ("wasser1", "sensor.shelly1pmg4_e4b063786bc0_temperatur_4", ["sensor"], "Wasser Miner 1", "Miner water 1"),
         ("wasser2", "sensor.shelly1pmg4_e4b063786bc0_temperatur_5", ["sensor"], "Wasser Miner 2", "Miner water 2"),
+        ("miner_vl", "", ["sensor"], "Miner Vorlauf → Wärmetauscher (warm, optional)", "Miner flow to heat exchanger (hot)"),
+        ("miner_rl", "", ["sensor"], "Miner Rücklauf ← Wärmetauscher (kalt, optional)", "Miner return from heat exchanger (cold)"),
+        ("wt_vl", "", ["sensor"], "Wärmetauscher → Puffer Vorlauf (optional)", "Heat exchanger to buffer flow"),
+        ("wt_rl", "", ["sensor"], "Puffer → Wärmetauscher Rücklauf (optional)", "Buffer to heat exchanger return"),
         ("leistung", "sensor.miner_zyber_leistung", ["sensor"], "Miner-Leistung (gemessen)", "Miner power (measured)"),
         ("netz", "", ["sensor"], "Netz-/PV-Sensor (Rohwert in W oder kW)", "Grid/PV sensor (raw, W or kW)"),
         ("netz_bezug_kwh", "", ["sensor"], "Stromzähler Bezug (kWh-Zählerstand, z. B. Lesekopf – optional)", "Grid meter import (kWh)"),
@@ -76,6 +80,12 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("speicher2_leistung", "", ["sensor"], "Speicher 2 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 2 power (W)"),
         ("speicher3_soc", "", ["sensor"], "Speicher 3 Ladestand (%, optional)", "Battery 3 SOC (%)"),
         ("speicher3_leistung", "", ["sensor"], "Speicher 3 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 3 power (W)"),
+        ("netz_ausfall", "", ANY_ONOFF, "Netz ausgefallen / Inselbetrieb (an = Stromausfall, optional)", "Grid outage / island mode"),
+        ("netz_spannung", "", ["sensor"], "Netzspannung (V, optional – unter der Grenze = Stromausfall)", "Grid voltage (V)"),
+        ("speicher4_soc", "", ["sensor"], "Speicher 4 Ladestand (%, optional)", "Battery 4 SOC (%)"),
+        ("speicher4_leistung", "", ["sensor"], "Speicher 4 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 4 power (W)"),
+        ("speicher5_soc", "", ["sensor"], "Speicher 5 Ladestand (%, optional)", "Battery 5 SOC (%)"),
+        ("speicher5_leistung", "", ["sensor"], "Speicher 5 Leistung (W – Vorzeichen unter Einstellungen › Hausspeicher)", "Battery 5 power (W)"),
         ("netzladen_schalter", "", ["switch", "input_boolean", "script"], "Speicher aus dem Netz laden (Schalter, optional)", "Charge battery from grid (switch)"),
         ("akku_entladesperre", "", ["switch", "input_boolean"], "Speicher: Entladen sperren (Schalter, an = nicht entladen)", "Battery: block discharge (switch)"),
         ("akku_modus", "", ["select", "input_select"], "Speicher: Betriebsart (Auswahl-Entität des Wechselrichters)", "Battery: operating mode (select)"),
@@ -203,6 +213,19 @@ SETTINGS: dict[str, Any] = {
     "speicher_kwh": 16.0,
     "speicher2_kwh": 10.0,
     "speicher3_kwh": 10.0,
+    "speicher4_kwh": 10.0,
+    "speicher5_kwh": 10.0,
+    "speicher_anzahl": 0.0,  # wie viele Hausspeicher (1–5), 0 = alle eingerichteten
+    # 6.9: Stromausfall-Ablauf
+    "ausfall_aktiv": 0.0,
+    "ausfall_v": 180.0,  # V – darunter (10 s) gilt das Netz als weg
+    "ausfall_wp_sperren": 1.0,  # Wärmepumpe während des Ausfalls sperren (SG-Ready 1)
+    "ausfall_abwerfen": "",  # Schalter, die bei Ausfall ausgehen (Komma-getrennt) – danach wieder an
+    "ausfall_min_soc": 5.0,  # % Rest im Speicher (für die Restlaufzeit, wenn nicht je Gerät eingestellt)
+    # 6.9: Wärmetauscher-Check
+    "wt_check": 1.0,
+    "wt_warn_k": 3.0,  # K mehr Temperaturabstand als im Neuzustand → Hinweis
+    "wt_cp": 4.18,  # kJ/(kg·K) – Wasser 4,18; mit Glykol etwa 3,8
     # 2.5: Solar-Seite
     "solar_seite": 0.0,  # Solar-Seite anzeigen
     "pv_kwp": 10.0,  # alt (bis 2.8) – wird in Solaranlagen übernommen
@@ -565,6 +588,8 @@ SETTINGS: dict[str, Any] = {
     "speicher_vorzeichen": 0.0,  # Speicher 1: 1 = Sensor meldet Laden negativ (positiv = Abgabe ins Haus)
     "speicher2_vorzeichen": 0.0,  # Speicher 2
     "speicher3_vorzeichen": 0.0,  # Speicher 3
+    "speicher4_vorzeichen": 0.0,
+    "speicher5_vorzeichen": 0.0,
     # Netzbezug
     "netz_max_w": 0.0,  # W – höchster Netzbezug des Hauses, 0 = aus
     # Kamin
@@ -716,7 +741,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"ww_sonne_schalter", "wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
+SETTINGS_TEXT = {"ausfall_abwerfen", "ww_sonne_schalter", "wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

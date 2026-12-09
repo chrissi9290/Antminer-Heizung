@@ -412,6 +412,12 @@ class Controller:
         from .notstrom import Notstrom
 
         self.notstrom = Notstrom(self)
+        from .stromausfall import Stromausfall
+
+        self.ausfall = Stromausfall(self)
+        from .wtcheck import WtCheck
+
+        self.wtcheck = WtCheck(self)
         from .effizienz import Effizienz
 
         self.effizienz = Effizienz(self)
@@ -469,6 +475,10 @@ class Controller:
             return bool(float(self._settings().get("hat_puffer", 1)))
         except (TypeError, ValueError):
             return True
+
+    def ausfall_wp_gesperrt(self) -> bool:
+        a = getattr(self, "ausfall", None)
+        return bool(a is not None and a.aktiv and float(self.cfg("ausfall_wp_sperren") if self.cfg("ausfall_wp_sperren") is not None else 1))
 
     def p14a_gedimmt(self) -> bool:
         cfg = self._settings()
@@ -552,7 +562,8 @@ class Controller:
             return True
         return kh is not None and kk is not None and kh > kk + 3 and kh > 40
 
-    SPEICHER = (("speicher_soc", "speicher_leistung", "speicher_kwh"), ("speicher2_soc", "speicher2_leistung", "speicher2_kwh"), ("speicher3_soc", "speicher3_leistung", "speicher3_kwh"))
+    SPEICHER = (("speicher_soc", "speicher_leistung", "speicher_kwh"), ("speicher2_soc", "speicher2_leistung", "speicher2_kwh"), ("speicher3_soc", "speicher3_leistung", "speicher3_kwh"),
+                ("speicher4_soc", "speicher4_leistung", "speicher4_kwh"), ("speicher5_soc", "speicher5_leistung", "speicher5_kwh"))
 
     def akku_w(self) -> float | None:
         """Summe der Ladeleistung aller Speicher (W, Laden positiv)."""
@@ -676,7 +687,7 @@ class Controller:
         self.stop()
         self.phase = "laeuft" if self.running() else "aus"
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, TICK))
-        watch = [self.ent(r) for r in ("wasser1", "wasser2", "kuehlpumpe", "ww_temp") if self.ent(r)]
+        watch = [self.ent(r) for r in ("wasser1", "wasser2", "miner_vl", "kuehlpumpe", "ww_temp") if self.ent(r)]
         watch += [self.ent(m["wasser"]) for m in self.miners() if m.get("wasser") and self.ent(m["wasser"])]
         if watch:
             self._unsubs.append(async_track_state_change_event(self.hass, watch, self._on_safety_change))
@@ -809,9 +820,17 @@ class Controller:
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Effizienz: Fehler", exc_info=True)
             try:
+                self.wtcheck.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Wärmetauscher-Check: Fehler", exc_info=True)
+            try:
                 await self.notstrom.tick()
             except Exception:  # noqa: BLE001
                 _LOGGER.debug("Notstrom: Fehler", exc_info=True)
+            try:
+                await self.ausfall.tick()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Stromausfall: Fehler", exc_info=True)
             try:
                 await self.eplan.tick()
             except Exception:  # noqa: BLE001
@@ -1161,7 +1180,7 @@ class Controller:
         wmax = self.nv("wasser_max")
         w = [self.f("wasser1"), self.f("wasser2")]
         running = self.running()
-        hot = [x for x in self.water_temps() if x is not None and x >= wmax]
+        hot = [x for x in [*self.water_temps(), self.f("miner_vl") if self.ent("miner_vl") else None] if x is not None and x >= wmax]  # Miner-Vorlauf vor dem WT zählt mit
         if hot:
             await self.trip(f"Wasser {max(hot):.1f} °C über Notaus-Grenze".replace(".", ","))
             return
@@ -1368,7 +1387,7 @@ class Controller:
             "ohne_puffer": not self.hat_puffer() and not self.ueberschuss(),
             "pv_zuteilung": self.em.miner_w if self.cfg("em_aktiv") else None,
             "hk_pumpe": self.hk_pumpe(),
-            "p14a_w": float(cfg.get("p14a_limit_w") or 4200) if self.p14a_gedimmt() else None,
+            "p14a_w": max(0.0, float(cfg.get("p14a_limit_w") or 4200) - (self.geraete.p14a_verbrauch() if getattr(self, "geraete", None) is not None else 0.0)) if self.p14a_gedimmt() else None,
             "drossel": bool(cfg.get("drossel_aktiv")),
             "drossel_temp": (
                 max([x for x in (self.f("wasser1"), self._w2()) if x is not None], default=None)
@@ -1398,6 +1417,13 @@ class Controller:
             self.miner_will = False
             return
         if self.notaus or self.test_laeuft():
+            return
+        if getattr(self, "ausfall", None) is not None and self.ausfall.aktiv:
+            self.grund = "Stromausfall – Speicher versorgt das Haus, Miner bleibt aus"
+            self.status = f"⚡ Stromausfall ({dt_util.now().strftime('%H:%M')})"
+            self.miner_will = False
+            if self.running():
+                self.run(self.sequence_stop())
             return
         self.update_speicher()
         if self.cfg("em_aktiv"):
@@ -1585,9 +1611,18 @@ class Controller:
             return 0.0
         return _eur_kwh(v)
 
+    def m3_delta(self, t: Any) -> float:
+        """§14a Modul 3: Netzentgelt-Abweichung – bei selbst geholten Börsenpreisen ist sie schon drin."""
+        cfg = self._settings()
+        if self.dyn_tarif() and str(cfg.get("tarif_quelle") or "sensor") in ("boerse", "awattar", "tibber") and getattr(self, "_preise_quelle", ""):
+            return 0.0
+        from .tarife import m3_delta
+
+        return m3_delta(cfg.get("netz_m3") or {}, dt_util.as_local(t))
+
     def aktueller_preis(self) -> float:
         p = self.preis_um(dt_util.now()) if self.ent("strompreis_dyn") and self.dyn_tarif() else None
-        return p if p is not None else self.festpreis()
+        return (p if p is not None else self.festpreis()) + self.m3_delta(dt_util.now())
 
     # ---------------------------------------------------------------- Fahrplan heute/morgen
     async def _wetter_stunden(self) -> None:
@@ -1963,6 +1998,8 @@ class Controller:
     # ---------------------------------------------------------------- §14a: Dimmsignal sofort befolgen
     async def p14a_guard(self) -> None:
         gedimmt = self.p14a_gedimmt()
+        if getattr(self, "geraete", None) is not None:
+            self.geraete.p14a = float(self.cfg("p14a_limit_w") or 4200) if gedimmt else None
         if gedimmt != self._p14a_war:
             self._p14a_war = gedimmt
             self.next_auto = 0  # Signal geändert: sofort neu regeln
@@ -1970,6 +2007,8 @@ class Controller:
         if not gedimmt or self.phase != "laeuft" or self.busy() or not self.running():
             return
         limit = float(self.cfg("p14a_limit_w") or 4200)
+        if getattr(self, "geraete", None) is not None:
+            limit = max(0.0, limit - self.geraete.p14a_verbrauch())  # Wärmepumpe und Autos zuerst, der Miner bekommt den Rest
         if self.total_power() <= limit + 150:
             return
         zeit = dt_util.now().strftime("%H:%M")
@@ -2537,6 +2576,9 @@ class Controller:
         self.eplan.laden(data.get("eplan"))
         self.effizienz.grundlast.laden(data.get("effizienz"))
         self.effizienz.zaehler.laden(data.get("eff_zaehler"))
+        self.wtcheck.laden(data.get("wtcheck"))
+        if getattr(self, "geraete", None) is not None:
+            self.geraete.zaehler_laden(data.get("bidi_zaehler"))
         self.saison.laden(data.get("saison"))
         self.notbetrieb.laden(data.get("notbetrieb"))
         self.flussbilanz.laden(data.get("fluss"))
@@ -2553,9 +2595,13 @@ class Controller:
         except Exception:  # noqa: BLE001
             _LOGGER.debug("Vorschau: Laden fehlgeschlagen", exc_info=True)
 
+    def speicherstand(self) -> dict[str, Any]:
+        """Alles Gelernte (Abkühlkurve, Verbrauch, Zähler, Prognose …) – für den Speicher und die Sicherung."""
+        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}}
+
     def save(self) -> None:
-        if self._store:
-            self._store.async_delay_save(lambda: {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten()}, 10)
+        if self._store and not getattr(self, "_kein_speichern", False):
+            self._store.async_delay_save(self.speicherstand, 10)
 
     def selbsttest(self) -> dict[str, Any]:
         from .selbsttest import pruefen
@@ -2603,18 +2649,21 @@ class Controller:
             auto = sum(float(self.em.ist(e) or 0) for e in wb)
             if getattr(self, "geraete", None):
                 auto += sum(max(0.0, float(g.werte.get("w") or 0)) for g in self.geraete.geraete.values() if g.art == "wallbox" and not g.fehler)
+            bidi = [g for g in self.geraete.geraete.values() if g.art == "bidi" and not g.fehler] if getattr(self, "geraete", None) else []
+            v2h = sum(max(0.0, -float(g.werte.get("w") or 0)) for g in bidi)  # Auto gibt ans Haus ab
+            auto += sum(max(0.0, float(g.werte.get("w") or 0)) for g in bidi)
             km = sum(float(a.get("power") or 0) for a in (self.km.api or {}).values() if isinstance(a, dict) and a.get("ok"))
             haus = None
             if ueb is not None:
                 verbrauch = (erz or 0.0) - ueb - (akku or 0.0)
-                haus = max(0.0, verbrauch - miner - wp - auto - km)
+                haus = max(0.0, verbrauch + v2h - miner - wp - auto - km)
             return {
                 "pv": r(erz), "netz": r(-ueb) if ueb is not None else None, "akku": r(akku), "akku_soc": self.soc(),
-                "haus": r(haus), "miner": r(miner), "wp": r(wp), "auto": r(auto), "km": r(km),
+                "haus": r(haus), "miner": r(miner), "wp": r(wp), "auto": r(auto), "v2h": r(v2h) if bidi else None, "auto_soc": next((g.werte.get("soc") for g in bidi if g.werte.get("soc") is not None), None), "km": r(km),
                 "wp_th": r(self.strat.th_live) if self.strat.aktiv() else None,
                 "miner_th": r(miner * float(self.cfg("wasseranteil") or 90) / 100) if not self.kuehler() else 0,
                 "puffer_pct": self.puffer_pct(), "puffer_oben": self.f("puffer_oben"),
-                "hat": {"pv": erz is not None, "akku": akku is not None, "wp": self.strat.aktiv(), "auto": bool(wb), "km": bool(self.km.api), "puffer": self.hat_puffer()},
+                "hat": {"pv": erz is not None, "akku": akku is not None, "wp": self.strat.aktiv(), "auto": bool(wb) or bool(bidi), "v2h": bool(bidi), "km": bool(self.km.api), "puffer": self.hat_puffer()},
             }
         except Exception:  # noqa: BLE001
             _LOGGER.debug("Energiefluss nicht berechenbar", exc_info=True)

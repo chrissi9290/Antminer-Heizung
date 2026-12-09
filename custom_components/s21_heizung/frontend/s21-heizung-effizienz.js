@@ -17,6 +17,7 @@ export const EFZ_HTML = `
       <section class="card"><div class="card-head"><h3>💶 Stromrechnung im Voraus</h3><span class="badge" data-k="efz-r-badge">–</span></div><div data-k="efz-r"></div></section>
       <section class="card"><div class="card-head"><h3>🔌 Einspeisung & Bezug prüfen</h3><span class="badge" data-k="efz-e-badge">–</span></div><div data-k="efz-e"></div></section>
     </div>
+    <section class="card"><div class="card-head"><h3>🔁 Wärmetauscher Miner → Puffer</h3><span class="badge" data-k="efz-wt-badge">–</span></div><div data-k="efz-wt"></div></section>
     <section class="card"><div class="card-head"><h3>⚖️ Tarif-Vergleich</h3><span class="badge" data-k="efz-t-badge">–</span></div><div data-k="efz-t"><p class="dim small">wird gerechnet …</p></div></section>
     <section class="card"><div class="card-head"><h3>🚰 Hydraulischer Abgleich</h3><span class="badge" data-k="efz-ab-badge">–</span></div><div data-k="efz-ab"></div></section>
     <section class="card"><div class="card-head"><h3>♨️ Wärmepumpe & Heizkurve</h3><span class="badge" data-k="efz-h-badge">–</span></div><div data-k="efz-h"></div></section>
@@ -86,6 +87,34 @@ export function installEffizienz(cls, h) {
     this._efzEin();
     this._efzAb();
     this._efzTarife();
+    this._efzWt();
+  };
+
+  P._efzWt = function () {
+    const box = this.$("efz-wt");
+    if (!box) return;
+    const w = (this._efz || {}).wt || {};
+    const b = this.$("efz-wt-badge");
+    const be = w.bewertung || {};
+    b.textContent = !w.eingerichtet ? "Fühler fehlen" : be.stufe === "reinigen" ? "reinigen" : be.stufe === "beobachten" ? "beobachten" : (w.tage || []).length ? "in Ordnung" : "misst noch";
+    b.className = `badge ${be.stufe === "reinigen" ? "warn" : be.stufe === "gut" ? "ok" : ""}`;
+    if (!w.eingerichtet) {
+      box.innerHTML = `<p class="dim">Ordne unter ⚙ „Miner Vorlauf → Wärmetauscher“ und „Miner Rücklauf ← Wärmetauscher“ zu. Die Puffer-Seite kommt aus „Wasser Miner 1/2“ oder den eigenen Fühlern „Wärmetauscher → Puffer“. Dann misst die Hauszentrale im ruhigen Betrieb, wie gut der Wärmetauscher überträgt – und meldet, wenn er verkalkt oder verschmutzt.</p>`;
+      return;
+    }
+    const j = w.jetzt;
+    const tage = w.tage || [];
+    const maxUa = Math.max(1, ...tage.map((t) => t[1]), w.neu_ua || 0);
+    box.innerHTML = `
+      ${j ? `<div class="efz-kpis" style="display:flex;gap:18px;flex-wrap:wrap">
+        <div><div class="dim small">Abstand warm</div><b style="font-size:20px">${fmt(j.dt_warm, 1)} K</b></div>
+        <div><div class="dim small">Abstand kalt</div><b style="font-size:20px">${fmt(j.dt_kalt, 1)} K</b></div>
+        <div><div class="dim small">übertragen</div><b style="font-size:20px">${fmt(j.q_w / 1000, 2)} kW</b></div>
+        <div><div class="dim small">Übertragung</div><b style="font-size:20px">${fmt(j.ua)} W/K</b></div></div>` : `<p class="small">Gerade keine Messung (Miner aus oder Werte fehlen).</p>`}
+      ${be.mehr_k != null ? `<div class="efz-hin ${be.stufe === "reinigen" ? "warn" : ""}">${be.stufe === "reinigen" ? "⚠️" : be.stufe === "beobachten" ? "👀" : "✅"} Gegenüber dem Neuzustand braucht der Tauscher bei gleicher Leistung <b>${fmt(Math.max(0, be.mehr_k), 1)} K</b> mehr Temperaturabstand${be.verlust_pct > 0 ? ` (Übertragung −${fmt(be.verlust_pct, 0)} %)` : ""}. Hinweis ab ${fmt(be.grenze_k, 1)} K.${be.stufe === "reinigen" ? " Spülen (z. B. mit Zitronensäure) und Kreis entlüften." : ""}</div>` : `<p class="dim small">${tage.length < 7 ? `Neuzustand wird aus den ersten 7 Tagen ermittelt – bisher ${tage.length} Tage${w.heute_n ? `, heute ${w.heute_n} Messungen` : ""}.` : ""}</p>`}
+      ${tage.length ? `<div class="efz-bars" title="Übertragung je Tag (W/K)">${tage.map((t) => `<span class="${w.neu_ua && t[1] < w.neu_ua * 0.85 ? "warn" : ""}" style="height:${Math.max(4, (t[1] / maxUa) * 100)}%" title="${esc(t[0])}: ${fmt(t[1])} W/K bei ${fmt(t[3] / 1000, 1)} kW, Abstand ${fmt(t[2], 1)} K"></span>`).join("")}</div>` : ""}
+      <p class="dim small">Leistung aus ${esc(w.quelle_q || "")}, Puffer-Seite aus ${esc(w.puffer_quelle || "")}. Gemessen nur, wenn der Miner über 10 min ruhig läuft.
+        <button class="ghost small" data-efzwtneu>Jetzt als Neuzustand (z. B. nach dem Spülen)</button></p>`;
   };
 
   P._efzRech = function () {
@@ -338,6 +367,15 @@ export function installEffizienz(cls, h) {
       this._efzTar[Number(i)][k] = t.type === "number" ? Number(t.value) || 0 : t.value;
     });
     root.addEventListener("click", async (ev) => {
+      if (ev.target.closest("[data-efzwtneu]")) {
+        try {
+          this._efz = await this._hass.callWS({ type: "s21_heizung/effizienz", aktion: "wt_neu" });
+          this._efzWt();
+        } catch (e) {
+          this.$("efz-wt").insertAdjacentHTML("beforeend", `<p class="bad-line small">${esc(e.message || String(e))}</p>`);
+        }
+        return;
+      }
       const tn = ev.target.closest("[data-efztneu],[data-efztweg],[data-efztsave]");
       if (tn) {
         root.querySelectorAll("[data-efzt]").forEach((x) => {

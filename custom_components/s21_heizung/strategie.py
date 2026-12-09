@@ -1382,7 +1382,7 @@ class Strategie:
         p_ist = c.f(self.puffer_rolle()) if self.aktiv() else c.f("puffer_oben")
         soc_th = max(0.0, min(kap, (p_ist - t_min) / max(1.0, t_max - t_min) * kap)) if p_ist is not None else kap / 2
         # Akku
-        akku_kap = _f(cfg.get("speicher_kwh"), 0) + _f(cfg.get("speicher2_kwh"), 0) + _f(cfg.get("speicher3_kwh"), 0)
+        akku_kap = _f(cfg.get("speicher_kwh"), 0) + _f(cfg.get("speicher2_kwh"), 0) + _f(cfg.get("speicher3_kwh"), 0) + _f(cfg.get("speicher4_kwh"), 0) + _f(cfg.get("speicher5_kwh"), 0)
         akku_max = _f(cfg.get("speicher_max_w"), 5000) / 1000 or 5.0
         soc = c.soc()
         akku = akku_kap * soc / 100 if (akku_kap > 0 and soc is not None) else None

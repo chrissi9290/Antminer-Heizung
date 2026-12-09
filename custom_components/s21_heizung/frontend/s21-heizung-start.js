@@ -1,6 +1,8 @@
 /* Einrichtungs-Assistent ab 6.0: Energie zuerst (PV, Speicher, Tarif, Wärmepumpe, E-Auto) – der Miner ist ein Bonus.
    Nutzt die Schritte des bisherigen Assistenten für Miner, Puffer und Pumpen weiter. */
 
+import { bidiRegister } from "./s21-heizung-direkt.js?v=7.0.0";
+
 export const START_CSS = `
 .wz-hat { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 8px 0 12px; }
 .wz-hat button { text-align: left; border: 2px solid var(--divider-color, rgba(127,127,127,.3)); background: transparent; color: var(--primary-text-color); border-radius: 14px; padding: 12px 14px; cursor: pointer; font: inherit; display: flex; gap: 10px; align-items: flex-start; }
@@ -160,9 +162,15 @@ export function installStart(cls, h) {
       const wbE = (w.dev.wb = w.dev.wb || { katalog: "" });
       const wbK = (kat.wallboxen || []).find((x) => x.id === wbE.katalog);
       const wbDa = (w.geraete || []).find((g) => g.art === "wallbox");
+      const biE = (w.dev.bi = w.dev.bi || { katalog: "" });
+      const biK = (kat.bidi || []).find((x) => x.id === biE.katalog);
+      const biDa = (w.geraete || []).find((g) => g.art === "bidi");
       html = `<h2>E-Auto</h2><p class="dim">Die Hauszentrale lädt das Auto mit Sonnenstrom (Strom folgt dem Überschuss, 1/3 Phasen automatisch) oder bis zur Abfahrt in den günstigsten Stunden – und der Hausspeicher wird dabei nicht ins Auto entleert.</p>
         <h3>Wallbox</h3>
         ${wbDa ? `<ul class="wz-ok"><li>✓ ${esc(wbDa.name)} – direkt verbunden (Lademodus „PV“ – änderbar unter 🧩 Geräte)</li></ul>` : `<div class="wz-fields wz-kat"><label class="wz-f" style="grid-column:1/-1"><span>Wallbox direkt anbinden (optional)</span><select data-wzwbkat><option value="">– keine / über Home Assistant –</option>${(kat.wallboxen || []).map((x) => `<option value="${esc(x.id)}" ${wbE.katalog === x.id ? "selected" : ""}>${esc(x.hersteller)} · ${esc(x.name)}</option>`).join("")}</select></label></div>${wbK ? this._wzDevForm("wb", wbK, wbE) : ""}`}
+        <h3>🔁 Bidirektional laden (optional)</h3>
+        <p class="dim small">Kann dein Auto Strom zurückgeben (V2H)? Dann wird es zum zweiten Hausspeicher: abends und nachts deckt es das Haus, bleibt aber immer über der Fahrreserve und ist zur Abfahrt wieder voll. Einspeisen ins Netz (V2G) bleibt aus, bis du es unter 🧩 Geräte einschaltest.</p>
+        ${biDa ? `<ul class="wz-ok"><li>✓ ${esc(biDa.name)} – Auto als Hausspeicher (Reserve ${biDa.min_soc ?? 40} %, Abfahrt ${esc(biDa.abfahrt || "–")}). Register/Themen und V2G unter 🧩 Geräte › ✏️.</li></ul>` : `<div class="wz-fields wz-kat"><label class="wz-f" style="grid-column:1/-1"><span>Bidirektionale Wallbox</span><select data-wzbikat><option value="">– keine –</option>${(kat.bidi || []).map((x) => `<option value="${esc(x.id)}" ${biE.katalog === x.id ? "selected" : ""}>${esc(x.hersteller)} · ${esc(x.name)}${x.treiber ? "" : " (nur Hinweis)"}</option>`).join("")}</select></label></div>${biK ? this._wzDevForm("bi", biK, biE) : ""}`}
         <h3>Abfahrt & Ziel</h3>
         <div class="wz-fields">
           <label class="wz-f"><span>Akku des Autos</span><span class="u"><input type="number" data-wza="akku_kwh" value="${a.akku_kwh}" min="5" step="1"> kWh</span></label>
@@ -225,6 +233,7 @@ export function installStart(cls, h) {
       ${f.includes("benutzer") ? inp("benutzer", "Zugang (E-Mail / Telefon)") + inp("passwort", "Passwort", "password") : ""}
       ${f.includes("sn") ? inp("sn", "Seriennummer") : ""}
       ${key === "wb" ? inp("max_a", "Höchststrom (A)", "number", 16) : ""}
+      ${key === "bi" ? inp("min_soc", "Fahrreserve – nie unter (%)", "number", 40) + inp("max_entlade_w", "Max. Entladen (W)", "number", 7000) + `<label class="wz-f"><span>Wo lädst du meistens?</span><select data-wzdev="bi:extern_laden"><option value="">zu Hause</option><option value="1" ${e.extern_laden ? "selected" : ""}>auswärts / auf Arbeit (kostenlos)</option></select></label>` + inp("haus_laden_w", "Hausspeicher aus dem Auto füllen mit (W, 0 = nein)", "number", 0) : ""}
     </div><div class="wz-big"><button class="ghost" data-wzdevtest="${key}">🔌 Verbindung testen</button><button class="primary" data-wzdevadd="${key}">Übernehmen</button></div><div class="wz-werte" data-wzdevmsg="${key}"></div>`;
   };
 
@@ -234,10 +243,18 @@ export function installStart(cls, h) {
     this.$("wz-body").querySelectorAll(`[data-wzdev^="${key}:"]`).forEach((i) => (e[i.dataset.wzdev.split(":")[1]] = i.type === "number" ? Number(i.value) : i.value.trim()));
     w.dev[key] = e;
     const kat = this._wzKat || {};
-    const k = (key === "wb" ? kat.wallboxen : kat.wp_modbus || []).find((x) => x.id === e.katalog) || {};
-    const name = `${k.hersteller || ""} ${k.name || ""}`.split(/[/–(]/)[0].trim().slice(0, 40);
-    const basis = { art: key === "wb" ? "wallbox" : "wp", treiber: k.treiber, katalog: k.id, name, host: e.host || "", port: e.port || k.port || 502, unit: e.unit || k.unit || 1, sn: e.sn || "", benutzer: e.benutzer || "", passwort: e.passwort || "", steuern: true };
+    const k = (key === "wb" ? kat.wallboxen : key === "bi" ? kat.bidi : kat.wp_modbus || []).find((x) => x.id === e.katalog) || {};
+    const name = key === "bi" ? `Auto ${k.hersteller === "Eigene Register" ? "(Modbus)" : k.hersteller || ""}`.trim() : `${k.hersteller || ""} ${k.name || ""}`.split(/[/–(]/)[0].trim().slice(0, 40);
+    const basis = { art: key === "wb" ? "wallbox" : key === "bi" ? "bidi" : "wp", treiber: k.treiber, katalog: k.id, name, host: e.host || "", port: e.port || k.port || 502, unit: e.unit || k.unit || 1, sn: e.sn || "", benutzer: e.benutzer || "", passwort: e.passwort || "", steuern: true };
     if (key === "wb") Object.assign(basis, { ladepunkt: e.ladepunkt || 1, max_a: e.max_a || 16, min_a: 6, phasen_max: 3, wb_modus: "pv", vorrang_ab_soc: 101 });
+    if (key === "bi") {
+      const a = w.auto || {};
+      const kw = Number(a.kw) || 7;
+      Object.assign(basis, { bidi_modus: "v2h", kap_kwh: Number(a.akku_kwh) || 60, ziel_soc: Number(a.ziel_soc) || 80, abfahrt: a.bis || "", abfahrt_tage: "12345",
+        max_lade_w: Math.round(kw * 1000), max_entlade_w: Number(e.max_entlade_w) || Math.round(kw * 1000), min_soc: Number(e.min_soc) || 40, min_lade_w: 1400, min_entlade_w: 300,
+        haus_vorrang: true, v2g: false, register: bidiRegister(k.treiber, null), steuern: false,
+        extern_laden: !!e.extern_laden, haus_laden: Number(e.haus_laden_w) > 0, haus_laden_w: Number(e.haus_laden_w) || 3500, haus_laden_bis: 95 });
+    }
     return basis;
   };
 
@@ -318,7 +335,7 @@ export function installStart(cls, h) {
           try {
             const r = await this._hass.callWS({ type: "s21_heizung/geraete", aktion: "testen", geraet: cfg });
             const v = r.werte || {};
-            box.innerHTML = r.ok ? `✓ Verbunden${v.w != null ? ` · Leistung <b>${Math.round(v.w)} W</b>` : ""}${key === "wb" ? ` · Auto ${v.auto ? "steckt" : "nicht verbunden"}` : ""}${v.sg != null ? ` · SG-Stufe ${v.sg}` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`;
+            box.innerHTML = r.ok ? `✓ Verbunden${v.w != null ? ` · Leistung <b>${Math.round(v.w)} W</b>` : ""}${key === "wb" || key === "bi" ? ` · Auto ${v.auto ? "steckt" : "nicht verbunden"}` : ""}${key === "bi" && v.soc != null ? ` · Ladestand <b>${Math.round(v.soc)} %</b>` : ""}${v.sg != null ? ` · SG-Stufe ${v.sg}` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`;
           } catch (e) {
             box.innerHTML = `<span class="bad-line">✗ ${esc(e.message || String(e))}</span>`;
           }
@@ -386,6 +403,12 @@ export function installStart(cls, h) {
           if (a.zone) w.set.tarif_zone = a.zone;
           if (a.mwst) w.set.tarif_mwst_pct = a.mwst;
         }
+        return this._wzRender();
+      }
+      if (t.matches("[data-wzbikat]")) {
+        this._wzCollect();
+        w.dev = w.dev || {};
+        w.dev.bi = { katalog: t.value };
         return this._wzRender();
       }
       if (t.matches("[data-wzwbkat]")) {

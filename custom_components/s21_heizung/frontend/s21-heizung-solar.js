@@ -161,6 +161,8 @@ const SPEICHER = [
   ["speicher_soc", "speicher_leistung", "speicher_kwh"],
   ["speicher2_soc", "speicher2_leistung", "speicher2_kwh"],
   ["speicher3_soc", "speicher3_leistung", "speicher3_kwh"],
+  ["speicher4_soc", "speicher4_leistung", "speicher4_kwh"],
+  ["speicher5_soc", "speicher5_leistung", "speicher5_kwh"],
 ];
 
 export function installSolar(cls, h) {
@@ -637,7 +639,7 @@ export function installSolar(cls, h) {
     if (fcPts.length) series.push({ name: "Prognose", color: FARBEN.prog, pts: fcPts, dash: "6 5" });
     this._chart("sl-chart", series, "W", 0, { t0, t1: t0 + 864e5, line: true });
     /* Ladestand */
-    const socSer = SPEICHER.map(([socR], i) => ({ name: `Speicher ${i + 1}`, color: ["#2fb7a5", "#3fb950", "#8bc34a"][i], pts: cfg[socR] && r[cfg[socR]] ? r[cfg[socR]] : [] })).filter((x) => x.pts.length);
+    const socSer = SPEICHER.map(([socR], i) => ({ name: `Speicher ${i + 1}`, color: ["#2fb7a5", "#3fb950", "#8bc34a", "#e0a03d", "#7e57c2"][i], pts: cfg[socR] && r[cfg[socR]] ? r[cfg[socR]] : [] })).filter((x) => x.pts.length);
     if (socSer.length) this._chart("sl-soc", socSer, "%", 0, { t0, t1: t0 + 864e5, line: true });
   };
 

@@ -478,6 +478,39 @@ def hm_rechte_text(meldung: str) -> str:
             "Anlage › Einstellungen › Batterie die Betriebsart selbst umstellen kannst. Erst dann geht es auch hier.")
 
 
+def hm_werte(d: dict[str, Any], vorzeichen: float = 1.0) -> dict[str, Any]:
+    """S-Miles „count_station_real_data“ → Ladestand, Akku (W, + laden), PV (W, nie negativ), Netz (W).
+
+    - bms_power ist immer ein Betrag; die Richtung steht in flows (in: 10 = Akku ist Ziel → lädt, out: 10 = Akku gibt ab).
+    - PV kommt aus reflux_station_data.pv_power. real_power ist die Wechselrichter-Leistung am Hausnetz
+      (negativ, wenn er aus dem Netz in den Akku lädt) – also nicht die PV.
+    - Ohne Akku-Eintrag in flows: Richtung aus real_power (negativ = lädt), sonst ruht der Akku.
+    """
+    rf = d.get("reflux_station_data") or {}
+    bms = abs(_f(rf.get("bms_power")))
+    real = _f(d.get("real_power")) if d.get("real_power") not in (None, "") else None
+    pv = _f(rf.get("pv_power")) if rf.get("pv_power") not in (None, "") else None
+    richtung = 0
+    flows = rf.get("flows")
+    if isinstance(flows, list):
+        for fl in flows:
+            if isinstance(fl, dict) and fl.get("out") == 10:
+                richtung = -1
+            elif isinstance(fl, dict) and fl.get("in") == 10:
+                richtung = 1
+    if richtung == 0 and bms > 20:
+        if real is not None and abs(real) > 50:
+            richtung = 1 if real < 0 else -1
+        elif not isinstance(flows, list):
+            richtung = 1
+    if pv is None and real is not None:
+        pv = max(0.0, real + (bms if richtung == 1 else -bms if richtung == -1 else 0.0))
+    soc = rf.get("bms_soc")
+    return {"soc": _f(soc) if soc not in (None, "") else None, "akku_w": bms * richtung * vorzeichen,
+            "pv_w": max(0.0, pv) if pv is not None else None,
+            "netz_w": _f(rf.get("grid_power")) if rf.get("grid_power") not in (None, "") else None}
+
+
 class HoymilesCloud(Speicher):
     """Hoymiles Hybrid-Wechselrichter HYS-LV, HAS-LV, HYT-HV (und HiBattery) über die S-Miles Cloud.
 
@@ -665,19 +698,13 @@ class HoymilesCloud(Speicher):
             raise GeraetFehler(f"Hoymiles: {r.get('message') or 'keine Daten'}")
         d = r.get("data") or {}
         rf = d.get("reflux_station_data") or {}
-        bms = _f(rf.get("bms_power"))
-        richtung = 0
-        for fl in rf.get("flows") or []:
-            if isinstance(fl, dict) and fl.get("out") == 10:
-                richtung = -1
-            elif isinstance(fl, dict) and fl.get("in") == 10:
-                richtung = 1
-        if richtung == 0 and rf.get("flows") is None:
-            richtung = 1 if bms >= 0 else -1  # ältere Firmware ohne Flussangabe
-        akku = abs(bms) * richtung * self.vorzeichen
-        soc = rf.get("bms_soc")
-        out = {"soc": _f(soc) if soc is not None else None, "akku_w": akku, "pv_w": _f(d.get("real_power")) if d.get("real_power") is not None else None,
-               "netz_w": _f(rf.get("grid_power")) if rf.get("grid_power") is not None else None, "sn": sid}
+        out = hm_werte(d, self.vorzeichen)
+        out["sn"] = sid
+        # Die Cloud erneuert diese Werte nur etwa alle 5 Minuten – Alter mitgeben, damit die Anzeige es sagen kann
+        stand = str(d.get("last_data_time") or rf.get("last_data_time") or "")
+        if stand:
+            out["stand"] = stand
+        out["roh"] = {"real_power": d.get("real_power"), "last_data_time": stand, **{k: rf.get(k) for k in ("pv_power", "bms_power", "bms_soc", "grid_power", "load_power", "flows")}}
         # Betriebsarten lesen dauert über die Cloud oft 5–20 s – nur ab und zu und nicht bei jedem Lesen warten
         if time.monotonic() - self._modi_at > (1800 if self.modi else 600):
             try:

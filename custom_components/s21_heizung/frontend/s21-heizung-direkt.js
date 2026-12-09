@@ -2,7 +2,7 @@
 
 export const DX_HTML = `
   <section class="card" style="grid-column:1/-1"><div class="card-head"><h3>⚡ Direkt verbunden</h3><span class="badge" data-k="dx-n">–</span><button class="ghost small" data-dxneu>＋ Gerät</button></div>
-    <p class="dim small">Speicher, Wallboxen, Wärmepumpen, Shelly, Tasmota und ESPHome spricht die Hauszentrale hier selbst an – ohne weitere Integration. Ihre Werte erscheinen als <code>sensor.hauszentrale_…</code> und lassen sich überall zuordnen.</p>
+    <p class="dim small">Speicher, Wallboxen (auch bidirektional), Wärmepumpen, Shelly, Tasmota und ESPHome spricht die Hauszentrale hier selbst an – ohne weitere Integration. Ihre Werte erscheinen als <code>sensor.hauszentrale_…</code> und lassen sich überall zuordnen.</p>
     <div data-k="dx-liste"></div><div data-k="dx-form"></div>
   </section>
   <section class="card" style="grid-column:1/-1"><div class="card-head"><h3>🩺 Box-Check</h3><button class="ghost small" data-dxcheck>↻</button></div><div data-k="dx-check"><p class="dim small">lädt …</p></div></section>`;
@@ -23,10 +23,26 @@ export const DX_CSS = `
 .dx-anl ol { margin: 6px 0 0 18px; padding: 0; display: grid; gap: 4px; }
 .dx-wbm { display: inline-flex; gap: 4px; }
 .dx-wbm button.an { background: var(--primary-color, #e8822a); color: var(--text-primary-color, #fff); }
+.dx-tage { display: flex; gap: 4px; flex-wrap: wrap; }
+.dx-tage label { flex-direction: row !important; align-items: center; gap: 3px !important; }
+.dx-v2g { grid-column: 1/-1; font-size: 13px; padding: 8px 10px; border-radius: 10px; background: rgba(127,127,127,.08); }
 .dx-ck { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(127,127,127,.12); font-size: 14px; }
 .dx-ck span:first-child { width: 22px; }
 .dx-ck small { display: block; color: var(--secondary-text-color); }
 `;
+
+const BIDI_MODI = [["v2h", "🔁 Auto als Hausspeicher (V2H)"], ["pv", "☀️ nur PV-Laden"], ["schnell", "⚡ Schnell laden"], ["aus", "⏸ aus"]];
+const TAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const BIDI_REG = {
+  bidi_register: { leistung: { adr: "", typ: "i32", art: "holding", skal: 1, laden_positiv: true }, soc: { adr: "", typ: "u16", art: "holding", skal: 1 }, steckt: { adr: "", typ: "u16", art: "holding", werte: "1" }, soll: { adr: "", typ: "i32", skal: 1, laden_positiv: true }, start: [], stopp: [] },
+  bidi_mqtt: { t_leistung: "", t_soc: "", t_steckt: "", t_soll: "", laden_positiv: true, json_feld: "" },
+  bidi_http: { url_lesen: "http://…/status", p_leistung: "", p_soc: "", p_steckt: "", url_soll: "http://…/set?w={w}", methode: "GET", laden_positiv: true },
+};
+const BIDI_KEY = { bidi_register: "soll", bidi_mqtt: "t_soll", bidi_http: "url_soll" };
+export function bidiRegister(treiber, reg) {
+  const k = BIDI_KEY[treiber];
+  return reg && k && Object.prototype.hasOwnProperty.call(reg, k) ? reg : JSON.parse(JSON.stringify(BIDI_REG[treiber] || {}));
+}
 
 const KLEIN = [["shelly", "Shelly (Gen 1–4, Plus, Pro, 3EM)"], ["tasmota", "Tasmota (Steckdose, Lesekopf …)"], ["esphome", "ESPHome mit web_server"]];
 
@@ -68,15 +84,19 @@ export function installDirekt(cls, h) {
           const w = l.werte || {};
           let werte = "";
           if (g.art === "wallbox") werte = `<span>Leistung <b>${w.w != null ? fmt(w.w) + " W" : "–"}</b></span><span>Auto <b>${w.auto ? "steckt" : "–"}</b></span><span>Strom <b>${w.a != null ? fmt(w.a) + " A" : "–"}</b></span>${l.aktion ? `<span>Betrieb <b>${esc(l.aktion)}</b></span>` : ""}`;
-          else if (g.art === "wp") werte = `${w.w != null ? `<span>Leistung <b>${fmt(w.w)} W</b></span>` : ""}${l.aktion ? `<span>Betrieb <b>${esc(l.aktion)}</b></span>` : ""}`;
+          else if (g.art === "bidi") {
+            const plan = l.bidi_plan || [];
+            werte = `<span>Leistung <b>${w.w != null ? (w.w < 0 ? "→ Haus " + fmt(-w.w) : fmt(w.w)) + " W" : "–"}</b></span><span>Auto <b>${w.auto ? "steckt" : "–"}</b></span><span>Ladestand <b>${w.soc != null ? fmt(w.soc) + " %" : "–"}</b></span><span>Reserve <b>${fmt(g.min_soc ?? 40)} %</b></span>${g.abfahrt ? `<span>Abfahrt <b>${esc(g.abfahrt)} → ${fmt(g.ziel_soc ?? 80)} %</b></span>` : ""}${plan[0] && plan[0] !== "normal" ? `<span>Plan <b>${esc(plan[1] || plan[0])}</b></span>` : ""}${l.aktion ? `<span>Betrieb <b>${esc(l.aktion)}</b></span>` : ""}`;
+          } else if (g.art === "wp") werte = `${w.w != null ? `<span>Leistung <b>${fmt(w.w)} W</b></span>` : ""}${l.aktion ? `<span>Betrieb <b>${esc(l.aktion)}</b></span>` : ""}`;
           else if (g.art === "speicher") werte = `<span>Ladestand <b>${w.soc != null ? fmt(w.soc) + " %" : "–"}</b></span><span>Leistung <b>${w.akku_w != null ? fmt(w.akku_w) + " W" : "–"}</b></span>${l.aktion ? `<span>Betrieb <b>${esc(l.aktion)}${l.sollwert != null ? ` (${fmt(-l.sollwert)} W)` : ""}</b></span>` : ""}`;
           else werte = Object.entries(w).slice(0, 8).map(([k, v]) => `<span>${esc(k)} <b>${fmt(v[0], 1)} ${esc(v[1])}</b></span>`).join("") + Object.entries(l.schalter || {}).map(([n, an]) => `<span>Schalter ${esc(n)} <b>${an ? "an" : "aus"}</b></span>`).join("");
-          const icon = { speicher: "🔋", wallbox: "🚗", wp: "♨️" }[g.art] || "🔌";
+          const icon = { speicher: "🔋", wallbox: "🚗", wp: "♨️", bidi: "🔁" }[g.art] || "🔌";
           const wbModi = g.art === "wallbox" ? `<span class="dx-wbm">${[["pv", "☀️ PV"], ["minpv", "🔋 Min+PV"], ["schnell", "⚡ Schnell"], ["aus", "⏸"]].map(([v, t]) => `<button class="ghost small ${(g.wb_modus || "pv") === v ? "an" : ""}" data-dxwb="${esc(g.id)}" data-m="${v}">${t}</button>`).join("")}</span>` : "";
+          const biModi = g.art === "bidi" ? `<span class="dx-wbm">${[["v2h", "🔁 V2H"], ["pv", "☀️ PV"], ["schnell", "⚡"], ["aus", "⏸"]].map(([v, t]) => `<button class="ghost small ${(g.bidi_modus || "v2h") === v ? "an" : ""}" data-dxbi="${esc(g.id)}" data-m="${v}">${t}</button>`).join("")}</span>` : "";
           return `<div class="dx-g"><div class="dx-g-kopf"><b>${icon} ${esc(g.name)}</b>
             <span class="bx-st ${l.fehler ? "bad" : ""}">${l.fehler ? "Fehler" : l.ok_vor_s != null ? "verbunden" : "…"}</span>
             ${g.art !== "klein" ? `<label class="chk"><input type="checkbox" data-dxsteuern="${esc(g.id)}" ${g.steuern ? "checked" : ""}> steuern</label>` : ""}
-            ${g.art === "speicher" ? `<button class="ghost small" data-dxprobe="${esc(g.id)}" title="Speicher kurz laden/entladen und Vorzeichen prüfen">Probelauf</button>` : ""}${wbModi}
+            ${g.art === "speicher" ? `<button class="ghost small" data-dxprobe="${esc(g.id)}" title="Speicher kurz laden/entladen und Vorzeichen prüfen">Probelauf</button>` : ""}${wbModi}${biModi}
             <button class="ghost small" data-dxuebern="${esc(g.id)}" title="Werte den Rollen zuordnen">Zuordnen</button>
             <button class="ghost small" data-dxedit="${esc(g.id)}">✏️</button><button class="ghost small" data-dxdel="${esc(g.id)}">🗑</button></div>
             <div class="dx-werte">${werte}</div>${w.hinweis ? `<p class="dim small">⚠️ ${esc(w.hinweis)}</p>` : ""}${l.fehler ? `<p class="bad-line small">${esc(l.fehler)}</p>` : ""}<div data-dxmsg="${esc(g.id)}" class="small"></div></div>`;
@@ -88,7 +108,7 @@ export function installDirekt(cls, h) {
 
   P._dxKatEintrag = function (e) {
     const kat = this._dxKat || {};
-    const liste = e.art === "wallbox" ? kat.wallboxen || [] : e.art === "wp" ? kat.wp_modbus || [] : e.art === "speicher" ? kat.speicher || [] : [];
+    const liste = e.art === "wallbox" ? kat.wallboxen || [] : e.art === "bidi" ? kat.bidi || [] : e.art === "wp" ? kat.wp_modbus || [] : e.art === "speicher" ? kat.speicher || [] : [];
     return liste.find((x) => x.id === e.katalog) || null;
   };
 
@@ -103,6 +123,7 @@ export function installDirekt(cls, h) {
     const sp = (kat.speicher || []).filter((x) => x.treiber);
     const wb = (kat.wallboxen || []).filter((x) => x.treiber);
     const wpm = kat.wp_modbus || [];
+    const bi = kat.bidi || [];
     const e = (this._dxEntwurf = g ? JSON.parse(JSON.stringify(g)) : { art: "speicher", katalog: "", treiber: "", name: "", host: "", port: 502, unit: 1, max_lade_w: 2500, max_entlade_w: 2500, kap_kwh: 10, steuern: false, normal_selbst: true, register: {}, prio: 1 });
     const k = this._dxKatEintrag(e);
     const felder = (k && k.felder) || [];
@@ -110,12 +131,14 @@ export function installDirekt(cls, h) {
     const sel = (v, a, t) => `<option value="${v}" ${a ? "selected" : ""}>${t}</option>`;
     const reg = JSON.stringify(e.register && Object.keys(e.register).length ? e.register : { soc: { adr: 0, typ: "u16", art: "holding", skal: 1 }, leistung: { adr: 0, typ: "i16", art: "holding", skal: 1, laden_positiv: true }, normal: [], halten: [], laden: [] }, null, 1);
     const cloud = k && k.verbindung === "cloud";
-    const mb = (e.art === "speicher" && (!k || k.verbindung === "modbus")) || (e.art === "wallbox" && ["alfen", "openwb2"].includes(e.treiber)) || e.art === "wp";
-    const hostNoetig = !(cloud || e.treiber === "easee" || e.treiber === "hoymiles_msa2");
+    const mb = (e.art === "speicher" && (!k || k.verbindung === "modbus")) || (e.art === "wallbox" && ["alfen", "openwb2"].includes(e.treiber)) || e.art === "wp" || e.treiber === "bidi_register";
+    const hostNoetig = !(cloud || ["easee", "hoymiles_msa2", "bidi_mqtt", "bidi_http"].includes(e.treiber) || (e.art === "bidi" && !e.treiber));
+    if (e.art === "bidi" && e.treiber) e.register = bidiRegister(e.treiber, e.register);
     this.$("dx-form").innerHTML = `<div class="dx-g"><div class="dx-form">
       <label>Gerät<select data-dxf="typ">${['<option value="">– wählen –</option>',
         '<optgroup label="🔋 Speicher / Wechselrichter">', ...sp.map((x) => sel(`sp:${esc(x.id)}`, e.art === "speicher" && e.katalog === x.id, `${esc(x.hersteller)} · ${esc(x.name)}`)), "</optgroup>",
         '<optgroup label="🚗 Wallbox">', ...wb.map((x) => sel(`wb:${esc(x.id)}`, e.art === "wallbox" && e.katalog === x.id, `${esc(x.hersteller)} · ${esc(x.name)}`)), "</optgroup>",
+        '<optgroup label="🔁 Bidirektionale Wallbox (Auto als Speicher)">', ...bi.map((x) => sel(`bi:${esc(x.id)}`, e.art === "bidi" && e.katalog === x.id, `${esc(x.hersteller)} · ${esc(x.name)}${x.treiber ? "" : " – nur Hinweis"}`)), "</optgroup>",
         '<optgroup label="♨️ Wärmepumpe direkt (Modbus)">', ...wpm.map((x) => sel(`wp:${esc(x.id)}`, e.art === "wp" && e.katalog === x.id, `${esc(x.hersteller)} · ${esc(x.name)}`)), "</optgroup>",
         '<optgroup label="🔌 Schalter & Zähler">', ...KLEIN.map(([v, t]) => sel(`kl:${v}`, e.art === "klein" && e.treiber === v, t)), "</optgroup>"].join("")}</select></label>
       <label>Name<input data-dxf="name" value="${esc(e.name || "")}" placeholder="z. B. Speicher Keller"></label>
@@ -133,6 +156,25 @@ export function installDirekt(cls, h) {
         ${n("min_a", "Mindeststrom (A)", 6)}${n("max_a", "Höchststrom (A)", 16)}
         <label>Phasen<select data-dxf="phasen_max">${sel(3, Number(e.phasen_max || 3) === 3, k && k.phasen ? "3 (automatisch 1 ↔ 3 umschalten)" : "3")}${sel(1, Number(e.phasen_max) === 1, "nur 1")}</select></label>
         ${n("vorrang_ab_soc", "Vorrang vor dem Hausspeicher ab Ladestand (%, 101 = nie)", 101)}${n("reserve_w", "Überschuss-Reserve (W)", 0, "50")}` : ""}
+      ${e.art === "bidi" && e.treiber ? `<label>Betrieb<select data-dxf="bidi_modus">${BIDI_MODI.map(([v, t]) => sel(v, (e.bidi_modus || "v2h") === v, t)).join("")}</select></label>
+        ${n("kap_kwh", "Akku des Autos (kWh)", 60, "1")}${n("max_lade_w", "Max. Laden (W)", 7000, "100")}${n("max_entlade_w", "Max. Entladen (W)", 7000, "100")}
+        ${n("min_lade_w", "Kleinste Ladeleistung (W)", 1400, "100")}${n("min_entlade_w", "Kleinste Entladeleistung (W)", 300, "50")}
+        ${n("min_soc", "Fahrreserve – nie unter (%)", 40)}${n("ziel_soc", "Ziel zur Abfahrt (%)", 80)}
+        <label class="ck" style="grid-column:1/-1"><input type="checkbox" data-dxwpan ${e.wochenplan && Object.keys(e.wochenplan).length ? "checked" : ""}> Wochenplan: jeder Tag eigene Abfahrt und eigenes Ziel</label>
+        ${e.wochenplan && Object.keys(e.wochenplan).length ? `<div class="dx-wplan" style="grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(90px,1fr));gap:6px">${TAGE.map((t, i) => {
+          const d = e.wochenplan[String(i + 1)] || {};
+          return `<div style="display:flex;flex-direction:column;gap:3px"><b class="small">${t}</b><input type="time" data-dxwp="${i + 1}:ab" value="${esc(d.ab || "")}" title="leer = keine Abfahrt"><label class="small">Ziel %<input type="number" min="10" max="100" data-dxwp="${i + 1}:ziel" value="${esc(String(d.ziel ?? e.ziel_soc ?? 80))}"></label></div>`;
+        }).join("")}<p class="dim small" style="grid-column:1/-1">Uhrzeit leer = an dem Tag keine Abfahrt (z. B. Wochenende).</p></div>`
+        : `<label>Abfahrt (leer = keine)<input type="time" data-dxf="abfahrt" value="${esc(e.abfahrt || "")}"></label>
+        <label>An diesen Tagen<span class="dx-tage">${TAGE.map((t, i) => `<label><input type="checkbox" data-dxtag="${i + 1}" ${String(e.abfahrt_tage ?? "1234567").includes(String(i + 1)) ? "checked" : ""}>${t}</label>`).join("")}</span></label>`}
+        <label class="ck"><input type="checkbox" data-dxf="haus_vorrang" ${e.haus_vorrang !== false ? "checked" : ""}> Hausspeicher zuerst (Auto springt erst ein, wenn er nicht reicht)</label>
+        <label class="ck"><input type="checkbox" data-dxf="extern_laden" ${e.extern_laden ? "checked" : ""}> Ich lade unterwegs / auf Arbeit (kostenlos) – zu Hause nie aus dem Netz laden, Autostrom immer zuerst nutzen</label>
+        <label class="ck"><input type="checkbox" data-dxf="haus_laden" ${e.haus_laden ? "checked" : ""}> Hausspeicher aus dem Auto füllen</label>
+        ${e.haus_laden ? `${n("haus_laden_w", "Leistung Auto → Hausspeicher (W)", 3500, "100")}${n("haus_laden_bis", "Hausspeicher füllen bis (%)", 95)}` : ""}
+        <label class="ck"><input type="checkbox" data-dxf="v2g" ${e.v2g ? "checked" : ""}> V2G: in teuren Stunden ins Netz einspeisen</label>
+        ${e.v2g ? `${n("v2g_ab_ct", "Einspeisen ab Preis (ct/kWh)", 35)}${n("v2g_min_soc", "Einspeisen nur über (%)", 60)}` : ""}
+        <div class="dx-v2g">ℹ️ ${esc(kat.v2g_hinweis || "")}</div>
+        <label style="grid-column:1/-1">${e.treiber === "bidi_mqtt" ? "MQTT-Themen" : e.treiber === "bidi_http" ? "Adressen und JSON-Pfade" : "Register"} (Vorgabe: + laden / − entladen)<textarea class="dx-reg" data-dxf="register">${esc(JSON.stringify(e.register, null, 1))}</textarea></label>` : ""}
       ${e.art === "wp" ? `${e.treiber === "lambda" ? `<label class="ck"><input type="checkbox" data-dxf="ueberschuss_negativ" ${e.ueberschuss_negativ ? "checked" : ""}> Lambda erwartet Überschuss negativ („Neg. E-Überschuss“)</label>` : ""}
         ${["stiebel_sg", "nibe_sg"].includes(e.treiber) ? n("sg_ab_w", "Ohne Energieplan: Anheben ab Überschuss (W)", 1500, "100") : ""}
         ${n("vorrang_ab_soc", "Vorrang vor dem Hausspeicher ab Ladestand (%, 101 = nie)", 101)}${n("reserve_w", "Überschuss-Reserve (W)", 0, "50")}` : ""}
@@ -158,6 +200,19 @@ export function installDirekt(cls, h) {
         }
       } else e[k] = i.value.trim();
     });
+    const wp = [...this.$("dx-form").querySelectorAll("[data-dxwp]")];
+    const wpan = this.$("dx-form").querySelector("[data-dxwpan]");
+    if (wpan && !wpan.checked) e.wochenplan = {};
+    else if (wp.length) {
+      e.wochenplan = {};
+      wp.forEach((i) => {
+        const [tag, k] = i.dataset.dxwp.split(":");
+        e.wochenplan[tag] = e.wochenplan[tag] || {};
+        e.wochenplan[tag][k] = k === "ziel" ? Number(i.value) || 80 : i.value.trim();
+      });
+    }
+    const tage = [...this.$("dx-form").querySelectorAll("[data-dxtag]")];
+    if (tage.length) e.abfahrt_tage = tage.filter((i) => i.checked).map((i) => i.dataset.dxtag).join("") || "1234567";
     return e;
   };
 
@@ -219,12 +274,26 @@ export function installDirekt(cls, h) {
       if (t.dataset.dxf === "typ") {
         const [a, v] = t.value.split(":");
         const K = this._dxKat || {};
-        const kat = (a === "wb" ? K.wallboxen : a === "wp" ? K.wp_modbus : K.speicher || []).find((x) => x.id === v);
+        const kat = (a === "wb" ? K.wallboxen : a === "bi" ? K.bidi : a === "wp" ? K.wp_modbus : K.speicher || []).find((x) => x.id === v);
         const nm = kat ? `${kat.hersteller} ${kat.name}`.split(/[/–(]/)[0].trim().slice(0, 40) : v;
         if (a === "sp") Object.assign(this._dxEntwurf, { art: "speicher", katalog: v, treiber: kat.treiber, port: kat.port || 502, unit: kat.unit || 1, modell_variante: kat.variante || "", name: this._dxEntwurf.name || nm });
         else if (a === "wb") Object.assign(this._dxEntwurf, { art: "wallbox", katalog: v, treiber: kat.treiber, port: kat.port || 502, unit: kat.unit || 1, name: this._dxEntwurf.name || nm, wb_modus: this._dxEntwurf.wb_modus || "pv", min_a: 6, max_a: 16, phasen_max: 3, vorrang_ab_soc: 101 });
+        else if (a === "bi") Object.assign(this._dxEntwurf, { art: "bidi", katalog: v, treiber: kat.treiber || "", port: kat.port || 502, unit: kat.unit || 1, name: this._dxEntwurf.name || nm, register: kat.treiber ? bidiRegister(kat.treiber, null) : {}, bidi_modus: "v2h", kap_kwh: 60, max_lade_w: 7000, max_entlade_w: 7000, min_lade_w: 1400, min_entlade_w: 300, min_soc: 40, ziel_soc: 80, abfahrt: "07:00", abfahrt_tage: "12345", haus_vorrang: true, v2g: false });
         else if (a === "wp") Object.assign(this._dxEntwurf, { art: "wp", katalog: v, treiber: kat.treiber, port: kat.port || 502, unit: kat.unit || 1, name: this._dxEntwurf.name || nm, vorrang_ab_soc: 101 });
         else Object.assign(this._dxEntwurf, { art: "klein", katalog: "", treiber: v, port: 80, name: this._dxEntwurf.name || v });
+        if (a !== "bi") this._dxLesen();
+        return this._dxFormular(this._dxEntwurf);
+      }
+      if (t.dataset.dxwpan !== undefined) {
+        this._dxLesen();
+        const ent = this._dxEntwurf;
+        if (t.checked) {
+          const tage = String(ent.abfahrt_tage ?? "12345");
+          ent.wochenplan = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [String(n), { ab: tage.includes(String(n)) ? ent.abfahrt || "07:00" : "", ziel: ent.ziel_soc ?? 80 }]));
+        } else ent.wochenplan = {};
+        return this._dxFormular(ent);
+      }
+      if (["v2g", "haus_laden", "extern_laden"].includes(t.dataset.dxf)) {
         this._dxLesen();
         return this._dxFormular(this._dxEntwurf);
       }
@@ -253,6 +322,17 @@ export function installDirekt(cls, h) {
         }
         return;
       }
+      const bim = c("[data-dxbi]");
+      if (bim) {
+        const liste = JSON.parse(JSON.stringify((this._settings || {}).geraete || []));
+        const g = liste.find((x) => x.id === bim.dataset.dxbi);
+        if (g) {
+          g.bidi_modus = bim.dataset.m;
+          await speichern(liste);
+          this._dxRender();
+        }
+        return;
+      }
       if (c("[data-dxneu]")) return this._dxFormular(null);
       if (c("[data-dxabbr]")) return (this.$("dx-form").innerHTML = "");
       const ed = c("[data-dxedit]");
@@ -271,7 +351,7 @@ export function installDirekt(cls, h) {
           msg.textContent = x.message;
           return;
         }
-        if (!e.treiber) return (msg.textContent = "Bitte ein Gerät wählen.");
+        if (!e.treiber) return (msg.textContent = e.art === "bidi" ? "Für diese Box gibt es (noch) keine offene Schnittstelle – siehe Hinweis oben. Mit offenen Registern, MQTT oder HTTP die passende Variante wählen." : "Bitte ein Gerät wählen.");
         if (c("[data-dxtest]")) {
           msg.textContent = "Verbinde …";
           try {
@@ -279,6 +359,7 @@ export function installDirekt(cls, h) {
             const w = r.werte || {};
             const txt = e.art === "speicher" ? `Ladestand ${w.soc != null ? fmt(w.soc) + " %" : "–"}, Leistung ${w.akku_w != null ? fmt(w.akku_w) + " W" : "–"}${w.schreibrecht === true ? " · Betriebsart änderbar: ja" : w.schreibrecht === false ? " · Betriebsart änderbar: <b>nein</b>" : ""}`
               : e.art === "wallbox" ? `Leistung ${fmt(w.w || 0)} W, Auto ${w.auto ? "steckt" : "nicht verbunden"}, Strom ${w.a != null ? fmt(w.a) + " A" : "–"}`
+              : e.art === "bidi" ? `Leistung ${w.w != null ? fmt(w.w) + " W" : "–"}, Auto ${w.auto ? "steckt" : "nicht verbunden"}, Ladestand ${w.soc != null ? fmt(w.soc) + " %" : "– (ohne Ladestand entlädt die Hauszentrale nicht)"}`
               : e.art === "wp" ? `verbunden${w.w != null ? `, Leistung ${fmt(w.w)} W` : ""}${w.sg != null ? `, SG-Stufe ${w.sg}` : ""}`
               : `${Object.keys(w).length} Werte, ${Object.keys(r.schalter || {}).length} Schalter`;
             msg.innerHTML = r.ok ? `✓ ${txt}${w.hinweis ? `<br><span class="bad-line">${esc(w.hinweis)}</span>` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`;

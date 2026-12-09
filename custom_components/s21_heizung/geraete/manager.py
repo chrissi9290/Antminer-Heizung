@@ -20,10 +20,11 @@ from typing import Any, Callable
 
 from .klein import KLEIN
 from .speicher import TREIBER, GeraetFehler, mit_zeitlimit
+from .bidi import BIDI_MODI, BIDI_TREIBER, BidiRegler
 from .wallbox import WALLBOXEN, WbRegler
 from .wp import WAERMEPUMPEN_DIREKT
 
-ARTEN = {"speicher": TREIBER, "klein": KLEIN, "wallbox": WALLBOXEN, "wp": WAERMEPUMPEN_DIREKT}
+ARTEN = {"speicher": TREIBER, "klein": KLEIN, "wallbox": WALLBOXEN, "wp": WAERMEPUMPEN_DIREKT, "bidi": BIDI_TREIBER}
 WB_MODI = ("aus", "pv", "minpv", "schnell")
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,12 +43,63 @@ def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:30] or "geraet"
 
 
+def wochenplan_pruefen(value: Any, min_soc: float) -> dict[str, Any]:
+    """{"1": {"ab": "07:00", "ziel": 80}, …, "7": {"ab": ""}} – leer = an dem Tag keine Abfahrt. {} = kein Wochenplan."""
+    if not isinstance(value, dict) or not value:
+        return {}
+    out = {}
+    for tag in "1234567":
+        d = value.get(tag) if isinstance(value.get(tag), dict) else {}
+        ab = str(d.get("ab") or "").strip()
+        if ab and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", ab):
+            raise ValueError(f"Wochenplan: Uhrzeit „{ab}“ bitte als HH:MM")
+        out[tag] = {"ab": ab, "ziel": max(min_soc, min(100.0, _f(d.get("ziel"), 80)))}
+    return out
+
+
+def geraet_schluessel(g: dict[str, Any]) -> tuple | None:
+    """Gleiches Gerät = gleiche Art, Treiber und Adresse/Seriennummer/Zugang (ohne Kennung kein Vergleich)."""
+    ident = tuple(str(g.get(k) or "").strip().lower() for k in ("host", "sn", "benutzer"))
+    if not any(ident):
+        return None
+    return (str(g.get("art") or "speicher"), str(g.get("treiber") or ""), *ident, str(g.get("port") or ""), str(g.get("unit") or ""), str(g.get("modell_variante") or ""))
+
+
+def geraete_entdoppeln(value: Any) -> Any:
+    """Doppelt angelegte Geräte (z. B. Assistent + Speicher-Seite) entfernen – das erste bleibt.
+
+    Cloud-Geräte (Zugang ohne Adresse): gleiches Konto und gleicher Treiber = dieselbe Anlage, auch wenn bei einem die
+    Anlagen-Nummer leer ist (dann nimmt der Treiber automatisch die erste Anlage des Kontos)."""
+    if not isinstance(value, list):
+        return value
+    out, gesehen, cloud = [], set(), {}
+    for g in value:
+        if not isinstance(g, dict):
+            out.append(g)
+            continue
+        k = geraet_schluessel(g)
+        if k is not None and k in gesehen:
+            continue
+        benutzer = str(g.get("benutzer") or "").strip().lower()
+        if benutzer and not str(g.get("host") or "").strip():
+            ck = (str(g.get("art") or "speicher"), str(g.get("treiber") or ""), benutzer)
+            sn = str(g.get("sn") or "").strip()
+            bisher = cloud.setdefault(ck, [])
+            if any(not s or not sn or s == sn for s in bisher):
+                continue
+            bisher.append(sn)
+        if k is not None:
+            gesehen.add(k)
+        out.append(g)
+    return out
+
+
 def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
     """Geräteliste aus den Einstellungen prüfen."""
     if not isinstance(value, list):
         raise ValueError("Geräte: Liste erwartet")
     out, ids = [], set()
-    for g in value[:20]:
+    for g in geraete_entdoppeln(value)[:20]:
         if not isinstance(g, dict):
             continue
         art = str(g.get("art") or "speicher")
@@ -68,7 +120,7 @@ def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
             "host": host, "port": int(_f(g.get("port"), 502 if art == "speicher" else 80)), "unit": int(_f(g.get("unit"), 1)),
             "rtu": bool(g.get("rtu")), "sn": str(g.get("sn") or "").strip()[:40], "modell_variante": str(g.get("modell_variante") or "")[:10],
             "max_lade_w": max(50.0, min(50000.0, _f(g.get("max_lade_w"), 2500))), "max_entlade_w": max(50.0, min(50000.0, _f(g.get("max_entlade_w"), 2500))),
-            "kap_kwh": max(0.0, min(500.0, _f(g.get("kap_kwh"), 0))), "min_soc": max(0.0, min(90.0, _f(g.get("min_soc"), 10))),
+            "kap_kwh": max(0.0, min(500.0, _f(g.get("kap_kwh"), 0))), "min_soc": max(0.0, min(90.0, _f(g.get("min_soc"), 40 if art == "bidi" else 10))),
             "vorzeichen_umkehren": bool(g.get("vorzeichen_umkehren")), "steuern": bool(g.get("steuern")),
             "normal_selbst": bool(g.get("normal_selbst", True)), "ziel_netz_w": max(-500.0, min(500.0, _f(g.get("ziel_netz_w"), 20))),
             "benutzer": str(g.get("benutzer") or "")[:40], "passwort": str(g.get("passwort") or "")[:80],
@@ -85,6 +137,24 @@ def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
             # Wärmepumpe
             "ueberschuss_negativ": bool(g.get("ueberschuss_negativ")), "sg_ab_w": max(0.0, min(20000.0, _f(g.get("sg_ab_w"), 1500))),
         }
+        if art == "bidi":
+            ab = str(g.get("abfahrt") or "").strip()
+            if ab and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", ab):
+                raise ValueError(f"Abfahrt „{ab}“ bitte als HH:MM")
+            tage = "".join(sorted({c for c in str(g.get("abfahrt_tage") or "1234567") if c in "1234567"})) or "1234567"
+            x.update({
+                "bidi_modus": str(g.get("bidi_modus") or "v2h") if str(g.get("bidi_modus") or "v2h") in BIDI_MODI else "v2h",
+                "ziel_soc": max(x["min_soc"], min(100.0, _f(g.get("ziel_soc"), 80))), "abfahrt": ab, "abfahrt_tage": tage,
+                "v2g": bool(g.get("v2g")), "v2g_ab_ct": max(5.0, min(200.0, _f(g.get("v2g_ab_ct"), 35))),
+                "v2g_min_soc": max(x["min_soc"], min(100.0, _f(g.get("v2g_min_soc"), 60))),
+                "haus_vorrang": bool(g.get("haus_vorrang", True)), "min_lade_w": max(0.0, min(11000.0, _f(g.get("min_lade_w"), 1400))),
+                "min_entlade_w": max(0.0, min(5000.0, _f(g.get("min_entlade_w"), 300))),
+                "max_lade_w": max(500.0, min(22000.0, _f(g.get("max_lade_w"), 7000))), "max_entlade_w": max(500.0, min(22000.0, _f(g.get("max_entlade_w"), 7000))),
+                "kap_kwh": max(0.0, min(200.0, _f(g.get("kap_kwh"), 60))),
+                "extern_laden": bool(g.get("extern_laden")), "haus_laden": bool(g.get("haus_laden")),
+                "haus_laden_w": max(300.0, min(22000.0, _f(g.get("haus_laden_w"), 3500))), "haus_laden_bis": max(10.0, min(100.0, _f(g.get("haus_laden_bis"), 95))),
+                "wochenplan": wochenplan_pruefen(g.get("wochenplan"), x["min_soc"]),
+            })
         if art == "wallbox" and x["min_a"] > x["max_a"]:
             x["min_a"] = x["max_a"]
         out.append(x)
@@ -171,6 +241,8 @@ class Geraet:
         self.art = cfg["art"]
         self.t = ARTEN[self.art][cfg["treiber"]](cfg, u)
         self.wb = WbRegler() if self.art == "wallbox" else None
+        self.bidi = BidiRegler() if self.art == "bidi" else None
+        self.bidi_plan: tuple[str, str] = ("normal", "")
         self.wb_a: float | None = None
         self.wb_ph: int | None = None
         self.wp_stufe: int | None = None
@@ -211,7 +283,7 @@ class Geraet:
             return
         self.fehler = ""
         self.ok_at = time.monotonic()
-        if self.art in ("speicher", "wallbox", "wp"):
+        if self.art in ("speicher", "wallbox", "wp", "bidi"):
             self.werte = {k: v for k, v in r.items() if v is not None}
             if hasattr(self.t, "werte"):
                 self.t.werte.update(self.werte)
@@ -230,8 +302,10 @@ class Geraet:
                     self.u.setzen(f"sensor.hauszentrale_{gid}_{'leistung' if key == 'akku_w' else 'pv' if key == 'pv_w' else 'soc'}",
                                   round(v, 1) if isinstance(v, (int, float)) and verfuegbar else "unavailable",
                                   {**basis, "unit_of_measurement": einheit, "device_class": klasse, "state_class": "measurement", "friendly_name": f"{self.cfg['name']} {name}"})
-        elif self.art in ("wallbox", "wp"):
-            felder = [("w", "W", "Leistung", "power", "leistung")]
+        elif self.art in ("wallbox", "wp", "bidi"):
+            felder = [("w", "W", "Leistung" + (" (+ laden / − entladen)" if self.art == "bidi" else ""), "power", "leistung")]
+            if self.art == "bidi":
+                felder += [("soc", "%", "Auto-Ladestand", "battery", "soc")]
             if self.art == "wallbox":
                 felder += [("a", "A", "Ladestrom", "current", "strom"), ("kwh", "kWh", "Zähler", "energy", "energie")]
             for key, einheit, name, klasse, suffix in felder:
@@ -264,6 +338,25 @@ class GeraeteManager:
         self.speicher_aktion = "normal"
         self.speicher_ziel: float | None = None
         self.protokoll: list[str] = []
+        self.p14a: float | None = None  # §14a: gedimmt → Leistungsgrenze (W) für alles Steuerbare zusammen
+        self.ausfall = False  # Stromausfall: nichts laden, Wärmepumpe je nach Einstellung sperren
+        self.bidi_zaehler: dict[str, dict[str, Any]] = {}
+        self.ausfall_wp_sperren = True
+
+    # ------------------------------------------------------------ §14a
+    def p14a_wp_w(self) -> float:
+        return sum(max(0.0, _f(g.werte.get("w"))) for g in self.geraete.values() if g.art == "wp" and not g.fehler)
+
+    def p14a_auto_budget(self) -> float | None:
+        """Was Wallboxen/Autos zusammen ziehen dürfen: Grenze minus Wärmepumpe (Heizen geht vor). Stromausfall: 0."""
+        if self.ausfall:
+            return 0.0
+        return None if self.p14a is None else max(0.0, self.p14a - self.p14a_wp_w())
+
+    def p14a_verbrauch(self) -> float:
+        """Was gerade an steuerbaren Geräten (ohne Miner) läuft: Wärmepumpe, Wallboxen, ladende Autos."""
+        ev = sum(max(0.0, _f(g.werte.get("w"))) for g in self.geraete.values() if g.art in ("wallbox", "bidi") and not g.fehler)
+        return self.p14a_wp_w() + ev
 
     # ------------------------------------------------------------ Konfiguration
     async def setzen(self, liste: list[dict[str, Any]]) -> None:
@@ -299,6 +392,8 @@ class GeraeteManager:
             return [f"sensor.hauszentrale_{gid}_leistung", f"sensor.hauszentrale_{gid}_strom", f"sensor.hauszentrale_{gid}_energie"]
         if g.art == "wp":
             return [f"sensor.hauszentrale_{gid}_leistung"]
+        if g.art == "bidi":
+            return [f"sensor.hauszentrale_{gid}_leistung", f"sensor.hauszentrale_{gid}_soc"]
         return [f"sensor.hauszentrale_{gid}_{slug(k)}" for k in g.werte] + [f"switch.hauszentrale_{gid}_{slug(n)}" for n in g.schalter]
 
     def starten(self, erstellen: Callable[[Any], asyncio.Task]) -> None:
@@ -333,6 +428,8 @@ class GeraeteManager:
                 continue
             await g.lesen()
             g.veroeffentlichen()
+            if g.art == "bidi":
+                self._bidi_zaehlen(g, jetzt)
             if g.fehler or not g.cfg.get("steuern"):
                 continue
             if not self.u.darf_steuern():
@@ -344,6 +441,8 @@ class GeraeteManager:
                 await self._wallbox(g, jetzt)
             elif g.art == "wp":
                 await self._wp(g, jetzt)
+            elif g.art == "bidi":
+                await self._bidi(g, jetzt)
 
     # ------------------------------------------------------------ Speicher steuern
     def speicher_setzen(self, aktion: str, ziel: float | None = None) -> None:
@@ -478,6 +577,14 @@ class GeraeteManager:
         else:
             a, ph = g.wb.schritt(modus, ueb, cfg, jetzt, getattr(t, "kann_phasen", False), g.werte.get("phasen"))
         a = float(int(a)) if a >= 1 else 0.0
+        budget = self.p14a_auto_budget()
+        if budget is not None and a > 0:
+            andere = sum(max(0.0, _f(x.werte.get("w"))) for x in self.geraete.values() if x is not g and x.art in ("wallbox", "bidi"))
+            max_a = int(max(0.0, budget - andere) / (230 * max(1, ph or 1)))
+            if max_a < _f(cfg.get("min_a"), 6):
+                a, g.wb.grund = 0.0, "Stromausfall – lädt nicht" if self.ausfall else "§14a gedimmt"
+            elif a > max_a:
+                a, g.wb.grund = float(max_a), f"§14a gedimmt ({budget:.0f} W)"
         try:
             if getattr(t, "kann_phasen", False) and g.werte.get("phasen") in (1, 3) and ph != g.werte.get("phasen") and g.wb_ph != ph:
                 await mit_zeitlimit(t.strom(0))
@@ -494,6 +601,89 @@ class GeraeteManager:
                     self._log(g, f"{'Laden an' if a else 'Laden aus'} ({g.wb.grund})")
                 g.wb_a, g.gesendet_at = a, jetzt
             g.aktion = f"{modus}: {g.wb.grund}" + (f" · {a:.0f} A × {ph}" if a else "")
+        except (GeraetFehler, OSError, RuntimeError) as err:
+            g.fehler = f"Steuern: {err}"
+
+    # ------------------------------------------------------------ Bidirektionale Wallbox (Auto als Speicher)
+    def bidi(self) -> list[Geraet]:
+        return [g for g in self.geraete.values() if g.art == "bidi"]
+
+    def bidi_modus(self, gid: str, modus: str) -> None:
+        g = self.geraete.get(gid)
+        if g is None or g.art != "bidi" or modus not in BIDI_MODI:
+            raise GeraetFehler("Bidirektionale Wallbox oder Modus unbekannt")
+        g.cfg["bidi_modus"] = modus
+        g.gelesen_at = 0
+
+    def bidi_plan_setzen(self, gid: str, aktion: str, grund: str = "") -> None:
+        """Vom Energieplan: normal | laden | halten | einspeisen."""
+        g = self.geraete.get(gid)
+        if g is not None and g.art == "bidi":
+            g.bidi_plan = (aktion if aktion in ("normal", "laden", "halten", "einspeisen") else "normal", grund)
+
+    def _bidi_zaehlen(self, g: Geraet, jetzt: float) -> None:
+        """kWh Auto → Haus und Netz/PV → Auto zählen (je Tag, 60 Tage)."""
+        from datetime import date
+
+        z = self.bidi_zaehler.setdefault(g.cfg["id"], {"haus_kwh": 0.0, "geladen_kwh": 0.0, "tage": {}})
+        w = g.werte.get("w")
+        vorher = getattr(g, "_z_at", None)
+        g._z_at = jetzt
+        if w is None or g.fehler or vorher is None or jetzt - vorher > 300:
+            return
+        kwh = abs(_f(w)) * (jetzt - vorher) / 3_600_000
+        k = "haus_kwh" if _f(w) < 0 else "geladen_kwh"
+        z[k] = round(z[k] + kwh, 4)
+        tag = date.today().isoformat()
+        t = z["tage"].setdefault(tag, [0.0, 0.0])
+        t[0 if k == "haus_kwh" else 1] = round(t[0 if k == "haus_kwh" else 1] + kwh, 4)
+        if len(z["tage"]) > 60:
+            for alt in sorted(z["tage"])[:-60]:
+                z["tage"].pop(alt, None)
+
+    def zaehler_daten(self) -> dict[str, Any]:
+        return self.bidi_zaehler
+
+    def zaehler_laden(self, d: Any) -> None:
+        if isinstance(d, dict):
+            self.bidi_zaehler = {k: v for k, v in d.items() if isinstance(v, dict)}
+
+    def auto_entlade_w(self) -> float:
+        """Was die Autos gerade ins Haus abgeben (W, positiv)."""
+        return sum(max(0.0, -_f(g.werte.get("w"))) for g in self.bidi() if not g.fehler)
+
+    async def _bidi(self, g: Geraet, jetzt: float) -> None:
+        from datetime import datetime
+
+        t, cfg = g.t, g.cfg
+        haus_soc = self.akku_soc()
+        haus_min = 10.0
+        if haus_soc is not None:
+            sp = self.speicher()
+            haus_min = min((_f(x.cfg.get("min_soc"), 10) for x in sp), default=10.0)
+        elif hasattr(self.u, "akku_soc"):
+            try:
+                haus_soc = self.u.akku_soc()
+            except Exception:  # noqa: BLE001
+                haus_soc = None
+        soc = g.werte.get("soc")
+        soll = g.bidi.schritt(str(cfg.get("bidi_modus") or "v2h"), g.bidi_plan[0], self.u.netz_w(), _f(g.werte.get("w")),
+                              None if soc is None else _f(soc), bool(g.werte.get("auto")), cfg, datetime.now().astimezone(), jetzt, haus_soc, haus_min)
+        budget = self.p14a_auto_budget()
+        if budget is not None and soll > 0:
+            andere = sum(max(0.0, _f(x.werte.get("w"))) for x in self.geraete.values() if x is not g and x.art in ("wallbox", "bidi"))
+            frei = max(0.0, budget - andere)
+            if soll > frei:
+                soll = 0.0 if frei < _f(cfg.get("min_lade_w"), 1400) else round(frei / 10) * 10
+                g.bidi.grund = "Stromausfall – lädt nicht" if self.ausfall else f"§14a gedimmt – lädt {'nicht' if not soll else f'höchstens {soll:.0f} W'}"
+        try:
+            wdh = float(getattr(t, "wiederholen_s", 30) or 30)
+            if abs(soll - g.sollwert) >= 50 or jetzt - g.gesendet_at > wdh or (soll == 0) != (g.sollwert == 0):
+                await mit_zeitlimit(t.leistung(soll), float(getattr(t, "zeitlimit", 12.0)))
+                if (soll > 0) != (g.sollwert > 0) or (soll < 0) != (g.sollwert < 0):
+                    self._log(g, f"{soll:+.0f} W ({g.bidi.grund})")
+                g.sollwert, g.gesendet_at = soll, jetzt
+            g.aktion = g.bidi.grund
         except (GeraetFehler, OSError, RuntimeError) as err:
             g.fehler = f"Steuern: {err}"
 
@@ -514,7 +704,7 @@ class GeraeteManager:
             if getattr(t, "art", "") == "ueberschuss":
                 ueb = self._ueberschuss(_f(g.werte.get("w")), _f(cfg.get("vorrang_ab_soc"), 101))
                 ueb = max(0.0, (ueb or 0.0) - _f(cfg.get("reserve_w")))
-                if g.wp_stufe == 1:
+                if g.wp_stufe == 1 or self.p14a is not None or self.ausfall:
                     ueb = 0.0  # Sperre (§14a / Energieplan): kein Überschuss melden
                 ueb = round(ueb / 50) * 50
                 if g.wp_ueber is None or abs(ueb - g.wp_ueber) >= 100 or jetzt - g.gesendet_at > wdh:
@@ -526,6 +716,10 @@ class GeraeteManager:
             if stufe is None:
                 ueb = self._ueberschuss(_f(g.werte.get("w")), _f(cfg.get("vorrang_ab_soc"), 101)) or 0.0
                 stufe = 3 if ueb >= _f(cfg.get("sg_ab_w"), 1500) else 2
+            if self.p14a is not None and stufe in (3, 4):
+                stufe = 2  # gedimmt: nicht anheben
+            if self.ausfall:
+                stufe = 1 if self.ausfall_wp_sperren else min(stufe, 2)
             if g.gesendet != stufe or jetzt - g.gesendet_at > max(wdh, 300):
                 await mit_zeitlimit(t.sg(stufe))
                 if g.gesendet != stufe:
@@ -617,10 +811,14 @@ class GeraeteManager:
             out.append({
                 "id": g.cfg["id"], "name": g.cfg["name"], "art": g.art, "treiber": g.cfg["treiber"], "fehler": g.fehler,
                 "ok_vor_s": round(jetzt - g.ok_at) if g.ok_at else None, "werte": g.werte, "schalter": g.schalter,
-                "aktion": g.aktion, "sollwert": g.sollwert if getattr(g.t, "steuerung", "") == "sollwert" else None,
+                "aktion": g.aktion, "sollwert": g.sollwert if getattr(g.t, "steuerung", "") == "sollwert" or g.art == "bidi" else None,
                 "steuern": bool(g.cfg.get("steuern")), "steuerung": getattr(g.t, "steuerung", ""),
                 "entitaeten": self._entitaeten(g),
                 "wb_modus": g.cfg.get("wb_modus") if g.art == "wallbox" else None,
+                "bidi_modus": g.cfg.get("bidi_modus") if g.art == "bidi" else None,
+                "bidi_plan": list(g.bidi_plan) if g.art == "bidi" else None,
+                "bidi": {**{k: g.cfg.get(k) for k in ("ziel_soc", "min_soc", "abfahrt", "abfahrt_tage", "v2g", "kap_kwh", "extern_laden", "haus_laden", "haus_laden_w", "haus_laden_bis", "wochenplan")},
+                         "zaehler": self.bidi_zaehler.get(g.cfg["id"])} if g.art == "bidi" else None,
                 "wp_art": getattr(g.t, "art", None) if g.art == "wp" else None,
                 "prio": g.cfg.get("prio") if g.art == "speicher" else None,
             })

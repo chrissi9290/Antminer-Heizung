@@ -96,6 +96,33 @@ WALLBOXEN: list[dict[str, Any]] = [
      "anleitung": ["Direkte OCPP-Anbindung ist noch in Arbeit. Bis dahin: Wallbox über ihre Home-Assistant-Anbindung einbinden und als Verbraucher mit Frist (Energieplan) steuern."]},
 ]
 
+# Bidirektionale Wallboxen (V2H / V2G). Stand Dezember 2026 – die meisten Boxen werden noch über die Hersteller-App bzw.
+# das Energiemanagement des Herstellers gesteuert. Offen ansprechbar sind sie über eigene Register (Modbus), MQTT oder HTTP.
+BIDI_ANL_ALLG = "Ohne „steuern“ liest die Hauszentrale nur mit; die Box bleibt in ihrer eigenen Automatik."
+BIDI: list[dict[str, Any]] = [
+    {"id": "bidi_register", "hersteller": "Eigene Register", "name": "jede Box mit Modbus TCP (Register aus der Hersteller-Unterlage)", "treiber": "bidi_register", "felder": ["host", "port", "unit"], "port": 502, "unit": 1,
+     "anleitung": ["In der Box (bzw. ihrem Installateur-Menü) den Modbus-TCP-Server einschalten – oft ab Werk aus.", "Aus der Modbus-Unterlage des Herstellers eintragen: Register für Leistung, Auto-Ladestand, „Auto steckt“ und die Leistungs-Vorgabe (Vorzeichen beachten: + laden / − entladen, sonst „laden_positiv“: false).", "Falls die Box eine Freigabe oder ein Lebenszeichen braucht: unter „start“ als [Register, Typ, Wert] eintragen; „stopp“ wird bei 0 W gesendet.", "Testen, speichern – erst nur lesen lassen, dann „steuern“ einschalten.", BIDI_ANL_ALLG]},
+    {"id": "bidi_mqtt", "hersteller": "MQTT", "name": "Box oder Brücke mit MQTT (z. B. eigene OCPP-Brücke, Node-RED, ESP)", "treiber": "bidi_mqtt", "felder": [],
+     "anleitung": ["MQTT in Home Assistant eingerichtet haben (Mosquitto).", "Themen eintragen: Leistung (W), Ladestand (%), steckt (1/0) – und das Thema, auf das die Hauszentrale die Vorgabe in W schickt (+ laden / − entladen).", "Kommen die Werte als JSON, das Feld unter „json_feld“ angeben.", BIDI_ANL_ALLG]},
+    {"id": "bidi_http", "hersteller": "HTTP", "name": "Box mit lokaler REST-Schnittstelle (JSON)", "treiber": "bidi_http", "felder": [],
+     "anleitung": ["Adresse zum Lesen (liefert JSON) und Pfade zu den Werten eintragen, z. B. „data.power“ oder „nrg.11“.", "Adresse für die Vorgabe mit {w} als Platzhalter, z. B. http://192.168.1.50/api/set?power={w}.", BIDI_ANL_ALLG]},
+    {"id": "kathrein_kwb", "hersteller": "Kathrein", "name": "KWB (AC, ISO 15118-20) – Modbus-Server", "treiber": "bidi_register", "felder": ["host", "port", "unit"], "port": 502, "unit": 1,
+     "hinweis": "Die KWB hat einen Modbus-TCP-Server (ab Werk aus, nur Holding-Register). Die Register stehen im „Kathrein ModBus-Server Register-Mapping“ – ob dort eine Entlade-Vorgabe freigegeben ist, hängt von der Firmware ab.",
+     "anleitung": ["Im Web-Menü der KWB den Modbus-Server einschalten (Port 502).", "Register aus dem Kathrein-Mapping in die Vorlage übernehmen.", "Erst nur lesen (steuern aus), Werte prüfen, dann steuern."]},
+    {"id": "quasar2", "hersteller": "Wallbox", "name": "Quasar 2 (DC, CCS)", "treiber": None,
+     "hinweis": "V2H wird bisher über die Wallbox-App mit einem passenden Zähler eingeschaltet; eine offene Schnittstelle für eine Entlade-Vorgabe ist nicht veröffentlicht. Laut Hersteller läuft V2H nicht gleichzeitig mit „Solar Charging“.",
+     "nur_info": "Bis es eine offene Schnittstelle gibt: Quasar in der eigenen Automatik lassen. Liefert eine Brücke die Werte per MQTT, „MQTT“ wählen – die Hauszentrale rechnet das Auto dann im Plan mit."},
+    {"id": "bmw_pro", "hersteller": "BMW", "name": "Wallbox Professional (DC, BMW Neue Klasse)", "treiber": None,
+     "hinweis": "Gesteuert über BMW bzw. das Energiemanagement des Partners (z. B. E.ON, SOLARWATT). Keine offene lokale Schnittstelle bekannt.",
+     "nur_info": "Box in der Hersteller-Steuerung lassen. Sobald Werte per Modbus/MQTT lesbar sind, eine der offenen Varianten wählen."},
+    {"id": "e3dc_edisn", "hersteller": "E3/DC", "name": "EDISN (DC)", "treiber": None,
+     "hinweis": "Läuft im E3/DC-Energiemanagement zusammen mit dem Hauskraftwerk.", "nur_info": "Das E3/DC-System regelt selbst. Den Hausspeicher bindest du wie gewohnt an; die Box bleibt beim E3/DC-System."},
+    {"id": "ambicharge", "hersteller": "Ambibox", "name": "ambiCHARGE (DC)", "treiber": None,
+     "hinweis": "Steuerung über die Ambibox-Plattform. Ob eine lokale Schnittstelle (z. B. Modbus/EEBUS) freigeschaltet ist, beim Hersteller erfragen.", "nur_info": "Gibt es Modbus-Register: „Eigene Register“ wählen."},
+    {"id": "salia_bidi", "hersteller": "SALIA / Mobilize", "name": "bidirektionale AC-Box (z. B. Mobilize PowerBox Verso)", "treiber": None,
+     "hinweis": "AC-bidirektional, an bestimmte Fahrzeuge gebunden (z. B. VW ID. ab Software 3.5, Renault 5).", "nur_info": "Steuerung über das Hersteller-System. Mit offenen Registern: „Eigene Register“."},
+]
+
 WAERMEPUMPEN_MODBUS: list[dict[str, Any]] = [
     {"id": "lambda", "hersteller": "Lambda / Zewotherm", "name": "EU-L-Serie – bekommt den PV-Überschuss", "treiber": "lambda", "port": 502, "unit": 1,
      "anleitung": ["Am Display: Einstellungen › Modbus TCP an (ggf. vom Lambda-Service freischalten lassen).", "E-Manager: Kommunikationsart „ModBus Client“, Messpunkt „E-Eintrag“ (Überschuss positiv).", "IP eintragen, testen, speichern, Steuern an. Die Hauszentrale meldet laufend den Überschuss – auch 0, sonst zeigt die Lambda „E-Manager ungültiger Wert“."]},
@@ -135,4 +162,6 @@ WAERMEPUMPEN: list[dict[str, Any]] = [
 
 
 def katalog() -> dict[str, Any]:
-    return {"speicher": SPEICHER, "waermepumpen": WAERMEPUMPEN, "wallboxen": WALLBOXEN, "wp_modbus": WAERMEPUMPEN_MODBUS}
+    from .bidi import v2g_hinweis
+
+    return {"speicher": SPEICHER, "waermepumpen": WAERMEPUMPEN, "wallboxen": WALLBOXEN, "wp_modbus": WAERMEPUMPEN_MODBUS, "bidi": BIDI, "v2g_hinweis": v2g_hinweis()}
