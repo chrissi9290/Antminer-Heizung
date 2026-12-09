@@ -2,6 +2,20 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.0.3
+
+- **Hoymiles HYS/HAS/HYT: Werte lokal vom DTU-Stick** über die Bibliothek `hoymiles-wifi` (wird von Home Assistant automatisch installiert, keine weitere Integration): neues Feld „DTU-Stick lokal – IP“; Abfrage alle 35 s (nicht schneller – sonst kann der Stick die Cloud-Verbindung verlieren); Ladestand, Akku, Netz und PV werden aus den Feldnamen erkannt, bei Bedarf selbst festlegbar („Felder lokal“, mit Faktor und Vorzeichen); „Testen“ zeigt Quelle, erkannte Felder und alle lokalen Rohdaten. Die Cloud wird nur noch alle 5 min gelesen (Betriebsart, Rechte) und springt ein, wenn lokal nichts kommt. Steuern weiter über die Cloud
+
+## 7.0.2
+
+- **Kein Umladen zwischen Speichern:** Die per Leistungsvorgabe geregelten Speicher (z. B. Zendure) rechnen heraus, was andere Speicher (eigene Automatik, Cloud-Betriebsarten wie Hoymiles) gerade laden bzw. abgeben – sie decken nur noch den echten Hausbedarf und laden nur aus echtem Überschuss. Eintrag im Geräte-Protokoll, wenn dadurch Leistung zurückgehalten wird
+- Speicher mit Betriebsarten (Hoymiles): lädt er trotz „Normal/Halten“ aus dem Netz oder aus einem anderen Speicher, wird die Betriebsart erneut gesendet (höchstens alle 10 min) – die Cloud übernimmt Umschaltungen manchmal nicht beim ersten Mal
+
+## 7.0.1
+
+- PV-Rollen (Solaranlage 1–5): negative Werte gelten als 0 (PV verbraucht nichts – negativ ist z. B. die Wechselrichter-Leistung eines Hybrid-Wechselrichters, der aus dem Netz lädt); dadurch stimmt der Hausverbrauch wieder (vorher 0 W); Hinweis auf der Speicher-Seite mit dem betroffenen Sensor
+- Kapazität je Speicher: bei Geräten der Hauszentrale die Kapazität des Geräts (vorher die des Speicher-Platzes – nach dem Zusammenlegen der Doppelten waren 16 und 10 kWh vertauscht); gilt für Anzeige, gemeinsamen Ladestand und Energieplan
+
 ## 7.0.0
 
 - **Neu starten bei null** (⚙ › Check & Hilfe): löscht Einstellungen (Werkszustand), Grenzwerte, Statistiken, Zähler, Rekorde, Rückblick, Energiefluss-Bilanz, Auto-/Speicher-Zähler, Wärmetauscher-Messungen und alles Gelernte; legt das CSV-Archiv beiseite und löscht auf Wunsch den Verlauf/die Langzeit-Statistik der eigenen Hauszentrale-Entitäten in Home Assistant (zugeordnete Sensoren bleiben unberührt). Die Sensor-Zuordnung bleibt, Geräte (mit Zugangsdaten) und Push-Dienst auf Wunsch. Vorher automatische Sicherung mit allem (unter „Automatische Sicherungen“ wieder einspielbar). Bestätigung durch Eintippen von „NULL“; danach startet die Hauszentrale neu, auf Wunsch mit dem Einrichtungs-Assistenten
