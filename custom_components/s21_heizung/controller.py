@@ -504,8 +504,17 @@ class Controller:
         st = self.hass.states.get(eid) if eid else None
         return st.state if st else None
 
+    PV_ROLLEN = ("pv_erzeugung", "pv2_erzeugung", "pv3_erzeugung", "pv4_erzeugung", "pv5_erzeugung")
+
     def f(self, role: str) -> float | None:
-        return _num(self.s(role))
+        v = _num(self.s(role))
+        if v is not None and v < 0 and role in self.PV_ROLLEN:
+            # PV kann nichts verbrauchen: negativ meldet z. B. ein Hybrid-Wechselrichter, der aus dem Netz den Akku lädt
+            self._pv_negativ = (role, v, self.ent(role))
+            return 0.0
+        if v is not None and role in self.PV_ROLLEN and getattr(self, "_pv_negativ", None) and self._pv_negativ[0] == role:
+            self._pv_negativ = None
+        return v
 
     def nv(self, key: str) -> float:
         st = self.hass.states.get(NUMBER_ENTITY.format(key))
@@ -587,13 +596,23 @@ class Controller:
             v = self.f(rolle)
             if v is None:
                 continue
-            k = float(self.cfg(kwh_key) or 10)
+            k = self._kap(rolle, kwh_key)
             summe += max(0.0, min(100.0, v)) * k
             kap += k
         return summe / kap if kap else None
 
+    def _kap(self, soc_rolle: str, kwh_key: str) -> float:
+        """Nutzbare kWh eines Speicher-Platzes: bei einem Gerät der Hauszentrale dessen Kapazität, sonst die Einstellung."""
+        eid = str(self.ent(soc_rolle) or "")
+        g = getattr(self, "geraete", None)
+        if eid.startswith("sensor.hauszentrale_") and g is not None:
+            x = g.geraete.get(eid[len("sensor.hauszentrale_"):].rsplit("_soc", 1)[0])
+            if x is not None and float(x.cfg.get("kap_kwh") or 0) > 0:
+                return float(x.cfg["kap_kwh"])
+        return float(self.cfg(kwh_key) or 10)
+
     def speicher_kwh(self) -> float:
-        return sum(float(self.cfg(kwh) or 10) for soc, _l, kwh in self.SPEICHER if self.ent(soc)) or float(self.cfg("speicher_kwh") or 10)
+        return sum(self._kap(soc, kwh) for soc, _l, kwh in self.SPEICHER if self.ent(soc)) or float(self.cfg("speicher_kwh") or 10)
 
     def update_speicher(self) -> None:
         soc = self.soc()
@@ -2663,6 +2682,7 @@ class Controller:
                 "wp_th": r(self.strat.th_live) if self.strat.aktiv() else None,
                 "miner_th": r(miner * float(self.cfg("wasseranteil") or 90) / 100) if not self.kuehler() else 0,
                 "puffer_pct": self.puffer_pct(), "puffer_oben": self.f("puffer_oben"),
+                "pv_negativ": list(getattr(self, "_pv_negativ", None) or []) or None,
                 "hat": {"pv": erz is not None, "akku": akku is not None, "wp": self.strat.aktiv(), "auto": bool(wb) or bool(bidi), "v2h": bool(bidi), "km": bool(self.km.api), "puffer": self.hat_puffer()},
             }
         except Exception:  # noqa: BLE001

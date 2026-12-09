@@ -200,7 +200,7 @@ export function espYaml(g, ctx = {}) {
       S.sml.push(`  - id: sml_${n}\n    uart_id: ${u}`);
       S.sensor.push(`  - platform: sml\n    sml_id: sml_${n}\n    name: ${q(nm + " Bezug")}\n    obis_code: "1-0:1.8.0"\n    unit_of_measurement: kWh\n    accuracy_decimals: 3\n    device_class: energy\n    state_class: total_increasing\n    filters:\n      - multiply: 0.001`);
       S.sensor.push(`  - platform: sml\n    sml_id: sml_${n}\n    name: ${q(nm + " Einspeisung")}\n    obis_code: "1-0:2.8.0"\n    unit_of_measurement: kWh\n    accuracy_decimals: 3\n    device_class: energy\n    state_class: total_increasing\n    filters:\n      - multiply: 0.001`);
-      S.sensor.push(`  - platform: sml\n    sml_id: sml_${n}\n    name: ${q(nm + " Leistung")}\n    obis_code: "1-0:17.0.0"\n    unit_of_measurement: W\n    accuracy_decimals: 0\n    device_class: power\n    state_class: measurement`);
+      S.sensor.push(`  - platform: sml\n    sml_id: sml_${n}\n    name: ${q(nm + " Leistung")}\n    obis_code: "1-0:17.0.3"\n    unit_of_measurement: W\n    accuracy_decimals: 0\n    device_class: power\n    state_class: measurement`);
     } else if (t.typ === "impuls") {
       nutze(t.pin, nm);
       const imp = Math.max(0.001, zahl(t.imp_je, 1000));

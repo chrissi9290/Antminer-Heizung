@@ -2,32 +2,41 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.0.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.0.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.0.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.0.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.0.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.0.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.0.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.0.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.0.0";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.0.0";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.0.0";
-import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.0.0";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.0.0";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.0.0";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.0.0";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.0.0";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.0.0";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.0.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.0.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.0.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.0.3";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.0.3";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.0.3";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.0.3";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.0.3";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.0.3";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.0.3";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.0.3";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.0.3";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.0.3";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.0.3";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.0.3";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.0.3";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.0.3";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.0.3";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.0.3";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.0.3";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.0.3";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.0.3";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.0.3";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "7.0.0";
+const PANEL_VERSION = "7.0.3";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["7.0.3", [
+    ["<b>⚡ Hoymiles lokal:</b> Ladestand und Leistung direkt vom DTU-Stick (alle 35 s statt alle 5 min aus der Cloud) – Umschalten weiter über die Cloud. IP des Sticks beim Speicher eintragen; fällt lokal aus, kommen die Werte automatisch aus der Cloud."],
+  ]],
+  ["7.0.2", [
+    ["<b>🔋 Kein Umladen zwischen Speichern:</b> Lädt ein Speicher (z. B. Hoymiles in eigener Regie), gibt der andere (z. B. Zendure) nur noch ab, was das Haus wirklich braucht – und lädt nicht mit dem, was ein anderer abgibt. Lädt ein Speicher trotz „Normal“ weiter aus dem Netz, wird die Betriebsart neu gesendet."],
+  ]],
+  ["7.0.1", [
+    ["<b>Speicher-Seite:</b> negative Werte eines PV-Sensors (z. B. Wechselrichter-Leistung beim Laden aus dem Netz) zählen als 0 – Hausverbrauch stimmt wieder, mit Hinweis auf den Sensor. Kapazität je Speicher kommt vom Gerät selbst, nicht mehr vom Platz."],
+  ]],
   ["7.0.0", [
     ["<b>🧹 Neu starten bei null</b> (⚙ › Check & Hilfe): alle Einstellungen, Statistiken, Zähler, Verläufe und alles Gelernte weg – nur die Sensor-Zuordnung bleibt (Geräte und Push auf Wunsch). Vorher automatische Sicherung."],
   ]],

@@ -511,6 +511,140 @@ def hm_werte(d: dict[str, Any], vorzeichen: float = 1.0) -> dict[str, Any]:
             "netz_w": _f(rf.get("grid_power")) if rf.get("grid_power") not in (None, "") else None}
 
 
+# ---------------------------------------------------------------- Hoymiles: Werte lokal vom DTU (Bibliothek hoymiles-wifi)
+def _flach(d: Any, pfad: str = "", out: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Verschachtelte Antwort → {"a.b.0.c": wert} (nur Zahlen/Text)."""
+    out = {} if out is None else out
+    if isinstance(d, dict):
+        for k, v in d.items():
+            _flach(v, f"{pfad}.{k}" if pfad else str(k), out)
+    elif isinstance(d, (list, tuple)):
+        for i, v in enumerate(d):
+            _flach(v, f"{pfad}.{i}", out)
+    elif isinstance(d, (int, float, str)) and not isinstance(d, bool):
+        out[pfad] = d
+    return out
+
+
+def _als_dict(msg: Any) -> Any:
+    if msg is None or isinstance(msg, (dict, list, int, float, str)):
+        return msg
+    try:
+        from google.protobuf.json_format import MessageToDict
+
+        return MessageToDict(msg, preserving_proto_field_name=True)
+    except Exception:  # noqa: BLE001
+        return {k: _als_dict(v) for k, v in vars(msg).items() if not k.startswith("_")} if hasattr(msg, "__dict__") else str(msg)
+
+
+LOKAL_SUCHE = {
+    # Feld: (muss enthalten, darf nicht enthalten)
+    "soc": (("soc",), ("min", "max", "rev", "reserve", "peak", "limit", "soh", "set")),
+    "akku": (("bat",), ("soc", "soh", "temp", "_v", "volt", "_i", "curr", "cap", "energy", "sts", "status", "sn", "ver", "max", "min", "limit", "cnt", "num")),
+    "netz": (("grid",), ("_v", "volt", "_i", "curr", "freq", "energy", "sn", "ver", "max", "min", "limit", "sts", "status")),
+    "pv": (("pv",), ("_v", "volt", "_i", "curr", "energy", "sn", "ver", "max", "min", "limit", "sts", "status", "num", "cnt")),
+}
+
+
+def lokal_werte(flach: dict[str, Any], felder: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Aus den DTU-Rohdaten Ladestand, Akku-Leistung (+ laden), PV und Netz holen.
+
+    felder (optional, aus den Einstellungen): {"soc": "pfad", "akku": "pfad", "akku_faktor": 0.1, "akku_laden_negativ": true, …}
+    Ohne Angabe: Feldnamen erraten (soc / bat…p / grid…p / pv…p). „Testen“ zeigt alle Rohdaten zum Nachschauen."""
+    felder = felder or {}
+    zahlen = {k: _f(v, float("nan")) for k, v in flach.items()}
+    zahlen = {k: v for k, v in zahlen.items() if v == v}
+
+    def finden(name: str) -> tuple[str, float] | None:
+        pfad = felder.get(name)
+        if pfad:
+            return (pfad, zahlen[pfad]) if pfad in zahlen else None
+        muss, nicht = LOKAL_SUCHE[name]
+        kandidaten = []
+        for k, v in zahlen.items():
+            n = k.lower().split(".")[-1]
+            if all(m in n for m in muss) and not any(x in n for x in nicht):
+                if name != "soc" and not any(x in n for x in ("p", "power", "pw")):
+                    continue
+                kandidaten.append((k, v))
+        return kandidaten[0] if kandidaten else None
+
+    out: dict[str, Any] = {"felder_gefunden": {}}
+    for name in ("soc", "akku", "netz", "pv"):
+        r = finden(name)
+        if r is None:
+            continue
+        pfad, v = r
+        out["felder_gefunden"][name] = pfad
+        faktor = _f(felder.get(f"{name}_faktor"), 0) or None
+        if name == "soc":
+            v = v * faktor if faktor else (v / 100 if 100 < v <= 10000 else v)
+            out["soc"] = max(0.0, min(100.0, v))
+        else:
+            v = v * (faktor or 1.0)
+            if name == "akku":
+                out["akku_w"] = -v if felder.get("akku_laden_negativ", True) else v
+            elif name == "netz":
+                out["netz_w"] = v
+            else:
+                out["pv_w"] = max(0.0, v)
+    return out
+
+
+class HoymilesLokal:
+    """Liest den Hybrid-Wechselrichter lokal über den DTU-Stick (wie die Hoymiles-Toolkit-App) – Steuern bleibt in der Cloud.
+
+    Hersteller-Grenze: schneller als etwa alle 32 s abfragen kann die Cloud-Verbindung des Sticks stören (bei neuer
+    Firmware eher 120 s) – deshalb mindestens 35 s."""
+
+    def __init__(self, host: str) -> None:
+        self.host = host
+        self._dtu: Any = None
+        self._kw: dict[str, Any] | None = None
+        self.roh: dict[str, Any] = {}
+
+    @staticmethod
+    def _kwargs(fn: Any, werte: dict[str, Any]) -> dict[str, Any]:
+        import inspect
+
+        try:
+            sig = inspect.signature(fn)
+        except (TypeError, ValueError):
+            return {}
+        out = {}
+        for name in sig.parameters:
+            n = name.lower()
+            if "dtu" in n and "serial" in n and werte.get("dtu"):
+                out[name] = werte["dtu"]
+            elif "inverter" in n and "serial" in n and werte.get("wr"):
+                out[name] = werte["wr"]
+        return out
+
+    async def lesen(self) -> dict[str, Any]:
+        try:
+            from hoymiles_wifi.dtu import DTU  # Bibliothek wird von Home Assistant aus manifest.json installiert
+        except ImportError as err:
+            raise GeraetFehler("Bibliothek „hoymiles-wifi“ fehlt – Home Assistant neu starten, sie wird dann installiert") from err
+        if self._dtu is None:
+            self._dtu = DTU(self.host)
+        if self._kw is None:
+            werte: dict[str, Any] = {}
+            gi = _flach(_als_dict(await self._dtu.async_get_gateway_info()))
+            werte["dtu"] = next((v for k, v in gi.items() if "serial" in k.lower() or k.lower().endswith("sn")), None)
+            fn_reg = getattr(self._dtu, "async_get_energy_storage_registry", None)
+            if fn_reg is not None:
+                reg = _flach(_als_dict(await fn_reg(**self._kwargs(fn_reg, werte))))
+                werte["wr"] = next((v for k, v in reg.items() if ("serial" in k.lower() or k.lower().endswith("sn")) and v != werte["dtu"]), None)
+            self._kw = werte
+        fn = self._dtu.async_get_energy_storage_data
+        antwort = await fn(**self._kwargs(fn, self._kw))
+        if antwort is None:
+            self._kw = None
+            raise GeraetFehler("Der DTU-Stick hat lokal nicht geantwortet (IP richtig? Stick unterstützt lokale Daten?)")
+        self.roh = _flach(_als_dict(antwort))
+        return self.roh
+
+
 class HoymilesCloud(Speicher):
     """Hoymiles Hybrid-Wechselrichter HYS-LV, HAS-LV, HYT-HV (und HiBattery) über die S-Miles Cloud.
 
@@ -536,6 +670,13 @@ class HoymilesCloud(Speicher):
         self._modi_at = -1e9
         self.schreibrecht: bool | None = None
         self.rechte_meldung = ""
+        lh = str(cfg.get("lokal_host") or "").strip()
+        self.lokal = HoymilesLokal(lh) if lh else None
+        self.lokal_fehler = ""
+        self._cloud_at = -1e9
+        self._cloud_werte: dict[str, Any] = {}
+        if self.lokal is not None:
+            self.lese_intervall = max(35.0, _f(cfg.get("lokal_intervall"), 35))
 
     # -------------------------------------------------------- Verbindung
     # Die S-Miles Cloud kennt mehrere Anmelde-Wege (Web, S-Miles Installer, S-Miles Home, alt). Welcher für ein Konto
@@ -692,6 +833,40 @@ class HoymilesCloud(Speicher):
 
     # -------------------------------------------------------- Lesen
     async def lesen(self) -> dict[str, Any]:
+        if self.lokal is None:
+            return await self._cloud_lesen()
+        # lokal vom DTU-Stick (alle 35 s), die Cloud nur noch alle 5 min für Betriebsart/Rechte und als Ersatz
+        out: dict[str, Any] = {}
+        try:
+            roh = await self.lokal.lesen()
+            felder = self.cfg.get("lokal_felder") if isinstance(self.cfg.get("lokal_felder"), dict) else {}
+            lw = lokal_werte(roh, felder)
+            out.update({k: v for k, v in lw.items() if k != "felder_gefunden"})
+            if "akku_w" in out:
+                out["akku_w"] *= self.vorzeichen
+            out["quelle"] = "lokal"
+            out["lokal_felder"] = lw["felder_gefunden"]
+            out["lokal_roh"] = dict(list(roh.items())[:120])
+            self.lokal_fehler = ""
+        except GeraetFehler as err:
+            self.lokal_fehler = str(err)
+        except Exception as err:  # noqa: BLE001
+            self.lokal_fehler = f"lokal: {type(err).__name__}: {err}"
+        if time.monotonic() - self._cloud_at > 300 or "soc" not in out:
+            try:
+                self._cloud_werte = await self._cloud_lesen()
+                self._cloud_at = time.monotonic()
+            except GeraetFehler:
+                if "soc" not in out:
+                    raise
+        for k, v in self._cloud_werte.items():
+            out.setdefault(k, v)
+        if self.lokal_fehler:
+            out["hinweis"] = f"Lokal nicht lesbar ({self.lokal_fehler}) – Werte aus der Cloud"
+            out["quelle"] = "cloud"
+        return out
+
+    async def _cloud_lesen(self) -> dict[str, Any]:
         sid = await self._anlage()
         r = await self._post(HM_API + "/pvm-data/api/0/station/data/count_station_real_data", {"sid": int(sid)})
         if not self._ok(r):

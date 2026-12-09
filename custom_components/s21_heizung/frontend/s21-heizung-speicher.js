@@ -106,7 +106,7 @@ export function installSpeicher(cls, h) {
       const m = String(eSoc || eW || "").match(/^sensor\.hauszentrale_(.+)_(soc|leistung)$/);
       const g = m ? geraete.find((x) => x.id === m[1]) : null;
       out.push({
-        i, soc: stS ? Number(stS.state) : NaN, w, kwh: Number(s[kwhK]) || null,
+        i, soc: stS ? Number(stS.state) : NaN, w, kwh: (g && Number(g.kap_kwh)) || Number(s[kwhK]) || null,
         name: g ? g.name : (stS && stS.attributes.friendly_name ? String(stS.attributes.friendly_name).replace(/\s*(Ladestand|State of charge|SOC|Batterie)\s*/gi, " ").trim() : `Speicher ${i + 1}`) || `Speicher ${i + 1}`,
         direkt: !!g, gid: g ? g.id : null, fehlt: !stS || stS.state === "unavailable",
       });
@@ -301,6 +301,7 @@ export function installSpeicher(cls, h) {
       <span>Speicher <b>${akkuSum > 15 ? "lädt " + W(akkuSum) : akkuSum < -15 ? "gibt ab " + W(-akkuSum) : "ruht"}</b></span>
       ${Number.isFinite(reicht) ? `<span>reicht noch ca. <b>${reicht >= 1 ? fmt(reicht, 1) + " h" : fmt(reicht * 60) + " min"}</b></span>` : ""}
       ${modus ? `<span>Betriebsart <b>${ICON[modus] || ""} ${esc(NAME[modus] || modus)}</b></span>` : ""}
+      ${f.pv_negativ ? `<span class="bad-line small">☀️ Der PV-Sensor (${esc(String(f.pv_negativ[2] || f.pv_negativ[0]))}) meldet ${W(f.pv_negativ[1])} – PV kann nicht negativ sein. Das ist vermutlich die Wechselrichter-Leistung (beim Laden aus dem Netz negativ). Wird als 0 gerechnet; unter ⚙ besser den reinen PV-Sensor zuordnen.</span>` : ""}
       ${(() => {
         const st = (((this._spGd || {}).geraete) || []).map((g) => (g.werte || {}).stand).filter(Boolean);
         if (!st.length) return "";
@@ -449,6 +450,9 @@ export function installSpeicher(cls, h) {
         ${f.includes("host") ? `<label>IP-Adresse<input data-spf="host" value="${esc(e.host || "")}" placeholder="192.168.…"></label>` : ""}
         ${f.includes("port") ? `<label>Port<input type="number" data-spf="port" value="${esc(String(e.port || k.port || 502))}"></label>` : ""}
         ${f.includes("unit") ? `<label>Modbus-ID<input type="number" data-spf="unit" value="${esc(String(e.unit || k.unit || 1))}"></label>` : ""}
+        ${f.includes("lokal_host") ? `<label>DTU-Stick lokal – IP (optional, Werte alle 35 s statt 5 min)<input data-spf="lokal_host" placeholder="z. B. 192.168.1.80" value="${esc(e.lokal_host || "")}"></label>
+          <label>Lokal abfragen alle (s, mind. 35)<input type="number" min="35" max="600" data-spf="lokal_intervall" value="${esc(String(e.lokal_intervall || 35))}"></label>
+          ${e.lokal_host ? `<label style="grid-column:1/-1">Felder lokal (nur falls „Testen“ falsche Werte zeigt – leer = automatisch)<textarea data-spfjson="lokal_felder" rows="3" placeholder='{"soc": "…", "akku": "…", "akku_faktor": 0.1, "akku_laden_negativ": true, "netz": "…", "pv": "…"}'>${esc(e.lokal_felder && Object.keys(e.lokal_felder).length ? JSON.stringify(e.lokal_felder) : "")}</textarea></label>` : ""}` : ""}
         ${f.includes("sn") ? `<label>${k.treiber === "hoymiles_msa2" ? "Geräte-ID (MSA-…)" : k.treiber === "hoymiles_cloud" ? "Anlagen-Nr. (leer = automatisch)" : "Seriennummer"}<input data-spf="sn" value="${esc(e.sn || "")}"></label>` : ""}
         ${k.verbindung === "modbus" ? `<label class="ck"><input type="checkbox" data-spf="rtu" ${e.rtu ? "checked" : ""}> RS485-Wandler („RTU über TCP“)</label>` : ""}
         <label>Kapazität (kWh)<input type="number" step="0.1" data-spf="kap_kwh" value="${esc(String(e.kap_kwh || ""))}"></label>
@@ -496,6 +500,13 @@ export function installSpeicher(cls, h) {
   P._spLesen = function () {
     const e = this._spE;
     this.$("spk-form").querySelectorAll("[data-spf]").forEach((i) => (e[i.dataset.spf] = i.type === "checkbox" ? i.checked : i.type === "number" ? Number(i.value) : i.value.trim()));
+    this.$("spk-form").querySelectorAll("[data-spfjson]").forEach((i) => {
+      try {
+        e[i.dataset.spfjson] = i.value.trim() ? JSON.parse(i.value) : {};
+      } catch (x) {
+        e[i.dataset.spfjson] = {};
+      }
+    });
     const k = (((this._spKat || {}).speicher) || []).find((x) => x.id === e.katalog) || {};
     Object.assign(e, { art: "speicher", treiber: k.treiber, katalog: k.id, modell_variante: k.variante || e.modell_variante || "", name: e.name || `${k.hersteller} ${k.name}`.split("/")[0].trim().slice(0, 40) });
     if (!e.port) e.port = k.port || 502;
@@ -682,7 +693,7 @@ export function installSpeicher(cls, h) {
         try {
           const r = await this._hass.callWS({ type: "s21_heizung/geraete", aktion: "testen", geraet: g });
           const w = r.werte || {};
-          msg(te.dataset.sptest, r.ok ? `✅ Ladestand ${w.soc != null ? fmt(w.soc) + " %" : "–"}, ${w.akku_w > 15 ? "lädt" : w.akku_w < -15 ? "gibt ab" : "ruht"} ${w.akku_w != null ? W(Math.abs(w.akku_w)) : "–"}${w.pv_w != null ? `, PV ${W(w.pv_w)}` : ""}${w.netz_w != null ? `, Netz ${W(w.netz_w)}` : ""}${w.stand ? ` · Stand ${esc(String(w.stand).slice(11, 16))}` : ""}${w.roh ? `<details class="small"><summary>Rohdaten der Cloud</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(JSON.stringify(w.roh, null, 1))}</pre></details>` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`);
+          msg(te.dataset.sptest, r.ok ? `✅ Ladestand ${w.soc != null ? fmt(w.soc) + " %" : "–"}, ${w.akku_w > 15 ? "lädt" : w.akku_w < -15 ? "gibt ab" : "ruht"} ${w.akku_w != null ? W(Math.abs(w.akku_w)) : "–"}${w.pv_w != null ? `, PV ${W(w.pv_w)}` : ""}${w.netz_w != null ? `, Netz ${W(w.netz_w)}` : ""}${w.stand ? ` · Stand ${esc(String(w.stand).slice(11, 16))}` : ""}${w.quelle ? ` · Quelle <b>${w.quelle === "lokal" ? "DTU-Stick lokal ⚡" : "Cloud"}</b>` : ""}${w.hinweis ? `<br><span class="bad-line small">${esc(w.hinweis)}</span>` : ""}${w.lokal_roh ? `<details class="small"><summary>Lokale Rohdaten (erkannt: ${esc(Object.entries(w.lokal_felder || {}).map(([a, b]) => a + " = " + b).join(", ") || "nichts")})</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(Object.entries(w.lokal_roh).map(([a, b]) => a + ": " + b).join("\n"))}</pre></details>` : ""}${w.roh ? `<details class="small"><summary>Rohdaten der Cloud</summary><pre style="white-space:pre-wrap;font-size:11px">${esc(JSON.stringify(w.roh, null, 1))}</pre></details>` : ""}` : `<span class="bad-line">✗ ${esc(r.fehler)}</span>`);
         } catch (x) {
           msg(te.dataset.sptest, `<span class="bad-line">✗ ${esc(x.message || String(x))}</span>`);
         }

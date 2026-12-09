@@ -126,6 +126,8 @@ def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
             "benutzer": str(g.get("benutzer") or "")[:40], "passwort": str(g.get("passwort") or "")[:80],
             "sensoren": str(g.get("sensoren") or "")[:300], "schalter": str(g.get("schalter") or "")[:300],
             "register": g.get("register") if isinstance(g.get("register"), dict) else {},
+            "lokal_host": str(g.get("lokal_host") or "").strip()[:80], "lokal_intervall": max(35.0, min(600.0, _f(g.get("lokal_intervall"), 35))),
+            "lokal_felder": g.get("lokal_felder") if isinstance(g.get("lokal_felder"), dict) else {},
             "aktiv": bool(g.get("aktiv", True)),
             # Speicher mit mehreren: Rangfolge (1 = zuerst), Zwangsladen-Leistung (Hoymiles, %)
             "prio": int(max(1, min(9, _f(g.get("prio"), 1)))), "lade_prozent": max(10.0, min(100.0, _f(g.get("lade_prozent"), 100))),
@@ -165,6 +167,21 @@ def anteil_info(g: Any) -> dict[str, Any]:
     c = g.cfg
     return {"id": c["id"], "soc": _f(g.werte.get("soc"), 50), "kap": max(0.5, _f(c.get("kap_kwh"), 0) or 2.0), "min": _f(c.get("min_soc"), 10),
             "max_lade": g.t.max_lade, "max_entlade": g.t.max_entlade, "prio": int(_f(c.get("prio"), 1))}
+
+
+def kreuz_schutz(gesamt: float, andere_w: list[float]) -> float:
+    """Kein Umladen zwischen Speichern: Was andere (nicht von uns geregelte) Speicher gerade laden, wird nicht aus den
+    eigenen Speichern gedeckt – und was sie abgeben, wird nicht in die eigenen geladen.
+
+    gesamt: + = die geregelten Speicher sollen zusammen so viel abgeben, − = so viel laden. andere_w: + laden / − entladen.
+    """
+    andere_laden = sum(max(0.0, w) for w in andere_w)
+    andere_entladen = sum(max(0.0, -w) for w in andere_w)
+    if gesamt > 0:
+        return max(0.0, gesamt - andere_laden)
+    if gesamt < 0:
+        return min(0.0, gesamt + andere_entladen)
+    return 0.0
 
 
 def aufteilen(gesamt: float, liste: list[dict[str, Any]]) -> dict[str, float]:
@@ -470,6 +487,7 @@ class GeraeteManager:
             aktion = "normal"
         try:
             if getattr(g.t, "steuerung", "modi") == "modi":
+                await self._kreuz_modi(g)
                 wdh = getattr(g.t, "wiederholen_s", 0)
                 if g.aktion != aktion or g.ziel != ziel or (wdh and aktion != "normal" and time.monotonic() - g.gesendet_at > wdh) or (time.monotonic() - g.gesendet_at > 3600 and not getattr(g.t, "nur_bei_aenderung", False)):
                     await mit_zeitlimit(g.t.modus(aktion, ziel), float(getattr(g.t, "zeitlimit", 12.0)))
@@ -506,6 +524,11 @@ class GeraeteManager:
                     gruppe.append(g)
                 abgabe = sum(-_f(x.werte.get("akku_w"), -x.sollwert) for x in gruppe)
                 gesamt = abgabe + netz - _f(g.cfg.get("ziel_netz_w"), 20)
+                vorher = gesamt
+                gesamt = kreuz_schutz(gesamt, self._andere_speicher(gruppe))
+                if abs(vorher) - abs(gesamt) > 100 and time.monotonic() - getattr(g, "_kreuz_log", -1e9) > 900:
+                    g._kreuz_log = time.monotonic()
+                    self._log(g, f"kein Umladen: {abs(vorher) - abs(gesamt):.0f} W nicht {'abgegeben' if vorher > 0 else 'geladen'} – ein anderer Speicher {'lädt' if vorher > 0 else 'gibt ab'}")
                 soll = aufteilen(gesamt, [anteil_info(x) for x in gruppe]).get(g.cfg["id"], 0.0) if len(gruppe) > 1 else gesamt
             soll = max(-mc, min(md, soll))
             if aktion == "halten":
@@ -521,6 +544,23 @@ class GeraeteManager:
             if g.aktion != aktion:
                 self._log(g, f"{aktion} ({soll:+.0f} W)")
             g.sollwert, g.gesendet_at, g.aktion = soll, time.monotonic(), aktion
+
+    def _andere_speicher(self, gruppe: list[Geraet]) -> list[float]:
+        """Leistung (W, + laden) der Speicher, die NICHT in der eigenen Regelgruppe sind (eigene Automatik, Cloud …)."""
+        return [_f(x.werte.get("akku_w")) for x in self.speicher() if x not in gruppe and not x.fehler and x.werte.get("akku_w") is not None]
+
+    async def _kreuz_modi(self, g: Geraet) -> None:
+        """Speicher mit Betriebsarten (z. B. Hoymiles): lädt er trotz „Normal/Halten“ aus dem Netz, während ein anderer
+        Speicher entlädt, ist die Umschaltung nicht angekommen → Betriebsart erneut senden (höchstens alle 10 min)."""
+        if self.speicher_aktion == "laden":
+            return
+        w = _f(g.werte.get("akku_w"))
+        netz = self.u.netz_w()
+        andere_entladen = sum(max(0.0, -_f(x.werte.get("akku_w"))) for x in self.speicher() if x is not g and not x.fehler)
+        if w > 300 and ((netz is not None and netz > 200) or andere_entladen > 300) and time.monotonic() - getattr(g, "_kreuz_at", -1e9) > 600:
+            g._kreuz_at = time.monotonic()
+            g.aktion = None  # beim nächsten Durchlauf wird die Betriebsart erneut gesendet
+            self._log(g, "lädt trotz „Normal“ aus dem Netz/anderem Speicher – Betriebsart erneut gesendet")
 
     def _regelgruppe(self, aktion: str) -> list[Geraet]:
         """Alle Speicher, die gerade per Leistungsvorgabe auf das Netz regeln (nicht: eigene Automatik, Laden)."""
