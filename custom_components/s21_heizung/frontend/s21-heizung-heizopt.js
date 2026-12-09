@@ -1,4 +1,4 @@
-import { MONTEUR_HTML } from "./s21-heizung-berichte.js?v=7.1.0";
+import { MONTEUR_HTML } from "./s21-heizung-berichte.js?v=7.2.0";
 /* Heizungs-Optimierer – auch ohne Miner: Vorlauf, Abgleich, Takt & JAZ, Wärmespeicher, Anwesenheit, Fenster, Experiment, Steckbrief, Raumbericht */
 
 export const HO_NAV = `<button data-view="heizopt">🔧 Heizung optimieren</button>`;
@@ -360,7 +360,7 @@ export function installHeizopt(cls, h) {
 
     // 8 Geräte
     const ge = sp.geraete || [];
-    this.$("sp-geraete").innerHTML = `<p class="dim small">Die Hauszentrale rechnet mit PV-Prognose, gelerntem Hausverbrauch und Strompreis aus, wann ein Gerät am günstigsten läuft. Mit Steckdose auch automatisch: „Bereit“ tippen → Steckdose aus → Gerät auf Start stellen → zur besten Zeit kommt der Strom. (Nur für Geräte, die nach Stromausfall selbst weiterlaufen.)</p>
+    this.$("sp-geraete").innerHTML = `<p class="dim small">Die Hauszentrale rechnet mit PV-Prognose, gelerntem Hausverbrauch und Strompreis aus, wann ein Gerät am günstigsten läuft. Mit Steckdose auch automatisch: „Bereit“ tippen → Steckdose aus → Gerät auf Start stellen → zur besten Zeit kommt der Strom. (Nur für Geräte, die nach Stromausfall selbst weiterlaufen.) Mit Steckdose <b>und</b> Leistungsmessung geht es noch einfacher: „Start abfangen“ an – Gerät ganz normal starten, die Hauszentrale merkt es, schaltet die Steckdose ab und zur besten Zeit wieder ein. „Fertig“ kommt als Push, sobald das Gerät 10 min ruht – auch ohne Planung.</p>
       ${this._spInfo ? `<div class="ho-hinw">${esc(this._spInfo)}</div>` : ""}
       ${ge.map((g, i) => {
         const b = g.beste || {};
@@ -374,6 +374,9 @@ export function installHeizopt(cls, h) {
             <label>Leistung (für „fertig“)<select data-f="leistung"><option value="">– keine –</option>${optEnt(this, /^sensor\./, g.leistung)}</select></label>
             <label>kWh je Lauf<input type="number" step="0.1" data-f="kwh" value="${g.kwh}"></label><label>Dauer h<input type="number" step="0.25" data-f="dauer_h" value="${g.dauer_h}"></label>
             <label>fertig spätestens<input type="time" data-f="bis" value="${esc(g.bis)}"></label><label>Strom automatisch freigeben<input type="checkbox" data-f="auto" ${g.auto ? "checked" : ""}></label>
+            <label>Start abfangen (Gerät einschalten → wartet auf Sonne)<input type="checkbox" data-f="abfangen" ${g.abfangen ? "checked" : ""}></label>
+            <label>„Fertig“ melden<input type="checkbox" data-f="fertig_push" ${g.fertig_push !== false ? "checked" : ""}></label>
+            <label>läuft ab<input type="number" step="1" data-f="an_w" value="${g.an_w ?? 20}" style="width:70px"> W</label>
           </div>${knopf("geraete")}</details></div>`;
       }).join("")}
       <div class="ed-actions static"><button class="ghost" data-spgneu>＋ Gerät</button>${sp.ersparnis_geraete ? `<span class="dim small">bisher gespart: ${fmt(sp.ersparnis_geraete, 2)} €</span>` : ""}</div>`;

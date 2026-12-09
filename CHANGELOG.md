@@ -2,6 +2,20 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.2.0
+
+- **Neue Seite „☀️ Heute“** mit vier Karten:
+  - **Plan & Wirklichkeit:** je Stunde PV-Prognose gegen gemessene PV, Netzbezug, Speicher-Plan (Energieplan), Miner-Plan (Fahrplan) und Strompreis; die besten Stunden für große Geräte, Puffer voll um / nachheizen ab, geplante Haushaltsgeräte, Mittagsspitze. Neue Schnittstelle `s21_heizung/heute`
+  - **Autarkie-Uhr:** 24 Stunden als Ring (grün ohne Netz, gelb teilweise, rot Netz), Tage blätterbar, aktuelle und längste Strecke ohne Netz
+  - **Puffer:** Thermometer je Puffer (Farbverlauf oben/unten), nutzbare kWh über der Mindesttemperatur, „reicht ohne Nachheizen bis“ (gelernte Abkühlung), voll um / Miner-Kamin muss ran ab
+  - **Wochenvergleich:** Montag bis heute gegen die gleichen Tage der Vorwoche – PV, Netz, Einspeisung, Autarkie, Ersparnis – mit einem Satz zum Warum
+- **Familienansicht „👪 Familie“:** große Kacheln ohne Knöpfe – Ampel (Sonnenstrom übrig / Sonne+Speicher / Netz), warmes Wasser, Hausspeicher, Sonne heute, beste Zeit für große Geräte, heute gespart, Außentemperatur. Benutzer ohne Admin-Rechte landen beim ersten Öffnen dort
+- **Dashboard-Karte „Hauszentrale – Energie auf einen Blick“** (`custom:energiezentrale-energie-card`): PV, Haus, Netz, Speicher, Wärmepumpe, Auto, Miner, Puffer, heute gespart, Ampel. In der eigenen App: Knopf „Kompakt“ zeigt diese Karte und die Kompakt-Karte (merkt sich die Wahl, auch `app.html?ansicht=kompakt`)
+- **Haushaltsgeräte (🔧 Heizung optimieren › Geräte):** mit Leistungsmessung kommt „✅ … ist fertig“ (Laufzeit, kWh), sobald das Gerät 10 min ruht – auch ohne Planung. Neu **„Start abfangen“**: Gerät ganz normal einschalten; lohnt Warten (≥ 5 ct, ≥ 15 min), schaltet die Hauszentrale die Steckdose ab und zur besten Zeit wieder ein (Push „⏸ wartet bis …“). Schwelle „läuft ab … W“ einstellbar
+- **Mining-Abwärme-Bilanz** (📈 Effizienz): je Monat Sats, Ertrag, Strom (davon Sonne), Stromkosten, Wärme, ersetztes Öl (€ und Liter) und das Ergebnis gegen reines Ölheizen – nur seit dem Neustart bei null
+- **Jahresübersicht zum Drucken / als PDF** (Knopf in „Ersparnis seit dem Neustart“): PV, Eigenverbrauch, Einspeisung, Bezug, Akku je Monat, Vergütung und Ersparnis
+- **Notfall Rauch/Gas:** sperrt zusätzlich Wärmepumpe (SG-Ready 1), Wallbox und Auto-Laden, bis der Melder frei ist (auch nach Neustart); Alarm zusätzlich an alle Handys mit der Home-Assistant-App (beides abschaltbar)
+
 ## 7.1.0
 
 - **Eigene App (PWA):** die Hauszentrale ohne die Oberfläche von Home Assistant unter `http(s)://<home-assistant>/hauszentrale`. Einmal mit dem normalen Home-Assistant-Login anmelden (OAuth, Zugang bleibt auf dem Gerät), dann „Zum Startbildschirm hinzufügen“. Familienmitglieder mit eigenem Home-Assistant-Benutzer ohne Admin-Rechte sehen alles, können aber nichts ändern („nur ansehen“). Live-Werte über die Home-Assistant-Verbindung, automatisches Neuverbinden nach dem Aufwachen. Anleitung für **Tailscale** (Zugriff von unterwegs mit HTTPS, ohne Portfreigabe) unter ⚙ › Check & Hilfe

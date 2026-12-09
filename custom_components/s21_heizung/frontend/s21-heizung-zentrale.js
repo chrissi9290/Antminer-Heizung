@@ -1,5 +1,5 @@
 /* Hauszentrale: Zuhause (Räume, Licht & Geräte, Szenen, Anwesenheit) und Überwachung (Kameras, Scharf, Ereignisse) */
-import { KAL_HTML } from "./s21-heizung-mehr.js?v=7.1.0";
+import { KAL_HTML } from "./s21-heizung-mehr.js?v=7.2.0";
 
 export const ZENTRALE_NAV = `<button data-view="haus">🛋️ Zuhause</button><button data-view="sicherheit">📹 Überwachung</button>`;
 
@@ -644,12 +644,14 @@ export function installZentrale(cls, h) {
           ${chk("rauch_licht", c.rauch_licht, "Alle Lichter an")}
           ${chk("rauch_rollaeden", c.rauch_rollaeden, "Alle Rollläden hoch (Fluchtweg)")}
           ${chk("rauch_miner_aus", c.rauch_miner_aus, "Miner aus")}
+          ${chk("rauch_geraete_aus", c.rauch_geraete_aus ?? true, "Wärmepumpe, Wallbox und Auto-Laden sperren, bis der Melder wieder frei ist")}
           <details data-d="rauch" ${offen.has("rauch") ? "open" : ""}><summary>Rauch-/Gasmelder (${(c.rauch || []).length || "automatisch: " + (n.rauch || []).length})</summary>${pick(this, "nf_rauch", ["binary_sensor"], c.rauch, (x) => ["smoke", "gas", "carbon_monoxide"].includes(x.attributes.device_class) || (c.rauch || []).includes(x.entity_id))}</details>
           <b>❄️ Frost</b>
           <div class="zeile"><span>Warnung unter</span><span><input type="number" step="0.5" data-nfn="frost_grad" value="${c.frost_grad}"> °C</span></div>
           <details data-d="frost" ${offen.has("frost") ? "open" : ""}><summary>Fühler (Keller, Garage …) (${(c.frost || []).length})</summary>${pick(this, "nf_frost", ["sensor"], c.frost, (x) => x.attributes.device_class === "temperature")}</details>
           <b>🔋 Melder</b>
           <div class="zeile"><span>Batterie-Hinweis unter</span><span><input type="number" min="5" max="60" data-nfn="batterie_min" value="${c.batterie_min}"> %</span></div>
+          ${chk("alle_handys", c.alle_handys ?? true, "Bei Wasser/Rauch zusätzlich an alle Handys mit der Home-Assistant-App")}
           ${chk("melder_push", c.melder_push, "Einmal am Tag (ab 18 Uhr) Push, wenn ein Melder Probleme hat")}
           <div class="ed-actions static"><button class="primary" data-k="nf-speichern">Speichern</button><span class="ed-msg" data-k="nf-msg"></span></div>
           <p class="dim small">Wasser und Rauch kommen als kritische Mitteilung (wenn oben eingeschaltet). Die Abläufe laufen immer – auch wenn die Überwachung aus ist.</p>
@@ -662,7 +664,7 @@ export function installZentrale(cls, h) {
     const alt = (this._nf && this._nf.cfg) || {};
     const ch = (k) => !!(box.querySelector(`[data-nfc="${k}"]`) || {}).checked;
     const neu = {
-      ...alt, aktiv: ch("aktiv"), wasser_miner_aus: ch("wasser_miner_aus"), rauch_licht: ch("rauch_licht"), rauch_rollaeden: ch("rauch_rollaeden"), rauch_miner_aus: ch("rauch_miner_aus"), melder_push: ch("melder_push"),
+      ...alt, aktiv: ch("aktiv"), wasser_miner_aus: ch("wasser_miner_aus"), rauch_licht: ch("rauch_licht"), rauch_rollaeden: ch("rauch_rollaeden"), rauch_miner_aus: ch("rauch_miner_aus"), rauch_geraete_aus: ch("rauch_geraete_aus"), alle_handys: ch("alle_handys"), melder_push: ch("melder_push"),
       frost_grad: Number(box.querySelector('[data-nfn="frost_grad"]').value), batterie_min: Number(box.querySelector('[data-nfn="batterie_min"]').value) || 20,
       ventil: pickWert(box, "nf_ventil"), wasser: pickWert(box, "nf_wasser"), rauch: pickWert(box, "nf_rauch"), frost: pickWert(box, "nf_frost"),
     };

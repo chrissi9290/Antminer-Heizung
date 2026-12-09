@@ -363,6 +363,7 @@ class GeraeteManager:
         self.spitze_grenze: float | None = None  # Mittagsspitze: Speicher laden erst über dieser Einspeisung (W)
         self._konflikt_seit: float | None = None
         self.ausfall_wp_sperren = True
+        self.notfall = False  # Rauch-/Gasmelder: Wärmepumpe, Wallbox, Autos laden gesperrt
 
     # ------------------------------------------------------------ §14a
     def p14a_wp_w(self) -> float:
@@ -370,7 +371,7 @@ class GeraeteManager:
 
     def p14a_auto_budget(self) -> float | None:
         """Was Wallboxen/Autos zusammen ziehen dürfen: Grenze minus Wärmepumpe (Heizen geht vor). Stromausfall: 0."""
-        if self.ausfall:
+        if self.ausfall or self.notfall:
             return 0.0
         return None if self.p14a is None else max(0.0, self.p14a - self.p14a_wp_w())
 
@@ -664,7 +665,7 @@ class GeraeteManager:
             andere = sum(max(0.0, _f(x.werte.get("w"))) for x in self.geraete.values() if x is not g and x.art in ("wallbox", "bidi"))
             max_a = int(max(0.0, budget - andere) / (230 * max(1, ph or 1)))
             if max_a < _f(cfg.get("min_a"), 6):
-                a, g.wb.grund = 0.0, "Stromausfall – lädt nicht" if self.ausfall else "§14a gedimmt"
+                a, g.wb.grund = 0.0, "Stromausfall – lädt nicht" if self.ausfall else "Rauch-/Gasmelder – gesperrt" if self.notfall else "§14a gedimmt"
             elif a > max_a:
                 a, g.wb.grund = float(max_a), f"§14a gedimmt ({budget:.0f} W)"
         try:
@@ -786,7 +787,7 @@ class GeraeteManager:
             if getattr(t, "art", "") == "ueberschuss":
                 ueb = self._ueberschuss(_f(g.werte.get("w")), _f(cfg.get("vorrang_ab_soc"), 101))
                 ueb = max(0.0, (ueb or 0.0) - _f(cfg.get("reserve_w")))
-                if g.wp_stufe == 1 or self.p14a is not None or self.ausfall:
+                if g.wp_stufe == 1 or self.p14a is not None or self.ausfall or self.notfall:
                     ueb = 0.0  # Sperre (§14a / Energieplan): kein Überschuss melden
                 ueb = round(ueb / 50) * 50
                 if g.wp_ueber is None or abs(ueb - g.wp_ueber) >= 100 or jetzt - g.gesendet_at > wdh:
@@ -802,6 +803,8 @@ class GeraeteManager:
                 stufe = 2  # gedimmt: nicht anheben
             if self.ausfall:
                 stufe = 1 if self.ausfall_wp_sperren else min(stufe, 2)
+            if self.notfall:
+                stufe = 1
             if g.gesendet != stufe or jetzt - g.gesendet_at > max(wdh, 300):
                 await mit_zeitlimit(t.sg(stufe))
                 if g.gesendet != stufe:

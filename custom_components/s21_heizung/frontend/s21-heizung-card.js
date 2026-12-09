@@ -1,5 +1,5 @@
 /* Hauszentrale – Dashboard-Karte (type: custom:antminer-heizung-card) */
-const CARD_VERSION = "7.1.0";
+const CARD_VERSION = "7.2.0";
 
 const T = {
   de: { mint: "mint mit PV", title: "Hauszentrale", oben: "oben", unten: "unten", miner: "Miner", pv: "PV-Überschuss", hash: "Hashrate", ertrag: "Ertrag", auto: "Automatik", hand: "Hand", plan: "Fahrplan 24 h", open: "Öffnen", kein: "Kein Fahrplan", strat: { regelung: "Regelung", pv: "PV", boerse: "Strombörse", waerme: "Wärmebedarf", manuell: "Manuell" }, phase: { aus: "aus", vorlauf: "startet", laeuft: "heizt", nachlauf: "Nachlauf", notaus: "NOTAUS" } },
@@ -505,3 +505,91 @@ try {
   import(new URL(`./s21-heizung-fluss.js?v=${CARD_VERSION}`, import.meta.url).href).catch(() => {});
   import(new URL(`./s21-heizung-heizkarte.js?v=${CARD_VERSION}`, import.meta.url).href).catch(() => {});
 } catch (e) {}
+
+/* ---------- 7.2: Energie auf einen Blick (Dashboard-Karte, auch in der eigenen App) ---------- */
+const EN_CSS = `ha-card{padding:14px 14px 12px}
+.kopf{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}.kopf b{font-size:16px}.kopf small{color:var(--secondary-text-color);font-size:12px}
+.fl{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:center}
+.k{border-radius:14px;padding:8px 10px;background:var(--secondary-background-color,rgba(127,127,127,.08));text-align:center;position:relative}
+.k .i{font-size:20px;line-height:1}.k .v{font-size:17px;font-weight:700;margin-top:2px}.k .s{font-size:11.5px;color:var(--secondary-text-color)}
+.k.an{box-shadow:inset 0 0 0 2px var(--c,#14b8a6)}
+.haus{grid-row:span 2;align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+.bar{height:8px;border-radius:4px;background:rgba(127,127,127,.18);overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;border-radius:4px;background:var(--c,#2e9d57)}
+.unten{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin-top:10px}
+.unten div{border-radius:12px;padding:6px 8px;background:var(--secondary-background-color,rgba(127,127,127,.08))}.unten span{display:block;font-size:11.5px;color:var(--secondary-text-color)}.unten b{font-size:16px}
+.ampel{margin-top:10px;border-radius:12px;padding:8px 10px;font-size:13.5px;font-weight:600}
+.ampel.gruen{background:rgba(46,157,87,.15)}.ampel.gelb{background:rgba(240,160,32,.16)}.ampel.rot{background:rgba(208,69,60,.13)}`;
+
+export function energieAmpel(fl) {
+  const netz = Number(fl.netz) || 0, akku = Number(fl.akku) || 0;
+  if (-netz > 400 || akku > 400) return ["gruen", "☀️ Jetzt Sonnenstrom übrig – gute Zeit für Waschmaschine & Co."];
+  if (netz <= 100) return ["gelb", "🔋 Das Haus läuft gerade mit Sonne und Speicher."];
+  return ["rot", "🔌 Gerade Strom aus dem Netz – große Geräte lieber später."];
+}
+
+class EzEnergieCard extends HTMLElement {
+  static getStubConfig() {
+    return {};
+  }
+  setConfig(config) {
+    this._config = { ...(config || {}) };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+  getCardSize() {
+    return 5;
+  }
+  set hass(h) {
+    this._hass = h;
+    if (Date.now() - (this._spAt || 0) > 300000) {
+      this._spAt = Date.now();
+      h.callWS({ type: "s21_heizung/ersparnis" }).then((r) => { this._sp = r; this._zeigen(); }).catch(() => {});
+    }
+    this._zeigen();
+  }
+  _zeigen() {
+    const h = this._hass;
+    if (!h) return;
+    const st = h.states["sensor.s21_heizung_status"];
+    if (!st) {
+      this.shadowRoot.innerHTML = `<ha-card><div style="padding:8px">Hauszentrale ist nicht eingerichtet</div></ha-card>`;
+      return;
+    }
+    const a = st.attributes || {};
+    const fl = a.fluss || {};
+    const hat = fl.hat || {};
+    const kw = (w) => (Number.isFinite(Number(w)) && w !== null ? (Math.abs(w) >= 1000 ? (w / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " kW" : Math.round(w) + " W") : "–");
+    const netz = Number(fl.netz) || 0, akku = Number(fl.akku) || 0;
+    const k = (ic, name, wert, sub, an, farbe) => `<div class="k ${an ? "an" : ""}" style="--c:${farbe}"><div class="i">${ic}</div><div class="v">${wert}</div><div class="s">${sub}</div></div>`;
+    const soc = Number(fl.akku_soc);
+    const [amp, ampText] = energieAmpel(fl);
+    const heute = ((this._sp || {}).heute || {}).gesamt;
+    const eur = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €" : "–");
+    const rechts = [];
+    if (hat.akku) rechts.push(k("🔋", "Speicher", Number.isFinite(soc) ? Math.round(soc) + " %" : "–", akku > 30 ? "lädt " + kw(akku) : akku < -30 ? "gibt " + kw(-akku) : "ruht", Math.abs(akku) > 30, "#2e9d57") + (Number.isFinite(soc) ? "" : ""));
+    if (hat.wp) rechts.push(k("♨️", "WP", kw(fl.wp), "Wärmepumpe", Number(fl.wp) > 50, "#1f88e5"));
+    if (hat.auto) rechts.push(k("🚗", "Auto", kw(fl.auto), Number(fl.v2h) > 30 ? "gibt " + kw(fl.v2h) + " ans Haus" : "E-Auto", Number(fl.auto) > 50 || Number(fl.v2h) > 30, "#9b59b6"));
+    rechts.push(k("⛏️", "Miner", kw(fl.miner), "Miner", Number(fl.miner) > 50, "#f08a24"));
+    this.shadowRoot.innerHTML = `<style>${EN_CSS}</style><ha-card>
+      <div class="kopf"><b>${(this._config.title || "Energie").replace(/[<>&]/g, "")}</b><small>${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</small></div>
+      <div class="fl">
+        ${k("☀️", "PV", kw(fl.pv), "Sonne", Number(fl.pv) > 50, "#f5b400")}
+        <div class="k haus an" style="--c:#5b7cfa"><div class="i">🏠</div><div class="v">${kw(fl.haus)}</div><div class="s">Haus</div></div>
+        ${rechts[0] || ""}
+        ${k("🔌", "Netz", kw(Math.abs(netz)), netz > 30 ? "Bezug" : netz < -30 ? "Einspeisung" : "ausgeglichen", Math.abs(netz) > 30, netz > 30 ? "#8a8f98" : "#b8bcc3")}
+        ${rechts[1] || ""}
+      </div>
+      ${rechts.length > 2 ? `<div class="fl" style="margin-top:8px">${rechts.slice(2).join("")}</div>` : ""}
+      <div class="unten">
+        ${hat.akku && Number.isFinite(soc) ? `<div><span>Speicher</span><b>${Math.round(soc)} %</b><div class="bar" style="--c:#2e9d57"><i style="width:${Math.max(0, Math.min(100, soc))}%"></i></div></div>` : ""}
+        ${hat.puffer ? `<div><span>Puffer</span><b>${Number.isFinite(Number(fl.puffer_oben)) && fl.puffer_oben !== null ? Number(fl.puffer_oben).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " °C" : "–"}</b><div class="bar" style="--c:#d0453c"><i style="width:${Math.max(0, Math.min(100, Number(fl.puffer_pct) || 0))}%"></i></div></div>` : ""}
+        <div><span>heute gespart</span><b>${eur(heute)}</b></div>
+      </div>
+      <div class="ampel ${amp}">${ampText}</div>
+    </ha-card>`;
+  }
+}
+if (!customElements.get("energiezentrale-energie-card")) {
+  customElements.define("energiezentrale-energie-card", EzEnergieCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "energiezentrale-energie-card", name: "Hauszentrale – Energie auf einen Blick", description: "PV, Haus, Netz, Speicher, Wärmepumpe, Auto, Miner, Puffer und „heute gespart“ mit Ampel", preview: true });
+}

@@ -30,7 +30,7 @@ const ORTE_VORSCHLAG = ["Hauptwasserhahn", "Gas-Absperrhahn", "Heizöl: Absperru
 const KONTAKTE_VORSCHLAG = ["Heizungs-Notdienst", "Elektriker", "Installateur (Wasser)", "Schornsteinfeger", "Störung Strom (Netzbetreiber)", "Störung Gas", "Nachbarn", "Hausarzt", "Giftnotruf"];
 
 /* Druckseite: eigenes Fenster mit schlichtem Layout */
-function drucken(titel, inhalt) {
+export function drucken(titel, inhalt) {
   const w = window.open("", "_blank");
   if (!w) {
     alert("Das Druckfenster wurde blockiert – bitte Pop-ups für Home Assistant erlauben.");

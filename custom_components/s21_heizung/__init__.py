@@ -491,6 +491,20 @@ class Notifier:
         )
         return True
 
+    def an_alle(self, title: str, message: str) -> int:
+        """Notfall: an alle Handys mit der Home-Assistant-App (notify.mobile_app_*), außer dem schon benachrichtigten."""
+        haupt = str(_settings(self.entry).get("notify_dienst") or "").strip().split(".", 1)[-1]
+        n = 0
+        for dienst in (self.hass.services.async_services().get("notify") or {}):
+            if not dienst.startswith("mobile_app_") or dienst == haupt:
+                continue
+            self.hass.async_create_task(self.hass.services.async_call("notify", dienst, {
+                "title": title, "message": message,
+                "data": {"push": {"interruption-level": "critical"}, "channel": "Hauszentrale Alarm", "priority": "high", "ttl": 0, "tag": f"s21_notfall_{int(time.monotonic())}"},
+            }, blocking=False))
+            n += 1
+        return n
+
     @callback
     def _on_action(self, event: Event) -> None:
         action = event.data.get("action")
@@ -1417,6 +1431,23 @@ def ws_eigene_energie(hass: HomeAssistant, connection: websocket_api.ActiveConne
     connection.send_result(msg["id"], ctrl.flussbilanz.energie())
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/heute"})
+@callback
+def ws_heute(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Plan und Wirklichkeit für heute (Tageskarte, Familienansicht)."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    from .heute import heute
+
+    try:
+        connection.send_result(msg["id"], heute(ctrl))
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Heute-Karte: Fehler", exc_info=True)
+        connection.send_error(msg["id"], "fehler", str(err))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ersparnis"})
 @callback
 def ws_ersparnis(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -1427,9 +1458,22 @@ def ws_ersparnis(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         return
     from homeassistant.util import dt as dt_util
 
-    from .ersparnis import berechnen
+    from .ersparnis import berechnen, miner_monate
 
-    connection.send_result(msg["id"], berechnen(ctrl.flussbilanz.tage, ctrl._settings(), dt_util.now().date().isoformat()))
+    out = berechnen(ctrl.flussbilanz.tage, ctrl._settings(), dt_util.now().date().isoformat())
+    try:
+        out["miner_monate"] = miner_monate(ctrl.flussbilanz.tage, ctrl.labor.tage_log() if getattr(ctrl, "labor", None) else [], ctrl._settings())
+    except Exception:  # noqa: BLE001
+        out["miner_monate"] = []
+    # Monatswerte der Solar-Bilanz für den Jahresbericht (PV, Bezug, Einspeisung, Akku)
+    monate: dict[str, list[float]] = {}
+    for d, tag in ctrl.flussbilanz.energie()["tage"].items():
+        werte = tag.get("t") or [sum(h[i] for h in (tag.get("h") or {}).values()) for i in range(5)]
+        m = monate.setdefault(d[:7], [0.0] * 5)
+        for i in range(5):
+            m[i] += float(werte[i])
+    out["energie_monate"] = {k: [round(x, 1) for x in v] for k, v in sorted(monate.items())}
+    connection.send_result(msg["id"], out)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/fluss_rueckblick", vol.Optional("zeitraum", default="tag"): vol.In(["tag", "woche", "monat", "jahr"]), vol.Optional("bis"): str})
@@ -2256,7 +2300,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

@@ -66,6 +66,10 @@ def sparen_pruefen(val: Any) -> dict[str, Any]:
             "kwh": max(0.05, min(20.0, _f(g.get("kwh"), 1.0))), "dauer_h": max(0.25, min(12.0, _f(g.get("dauer_h"), 2.0))),
             "bis": str(g.get("bis")) if UHR.match(str(g.get("bis") or "")) else "18:00",
             "auto": bool(g.get("auto", False)),
+            # 7.2: Start abfangen (Gerät wird eingeschaltet → Steckdose aus → zur besten Zeit wieder an) und „fertig“ immer melden
+            "abfangen": bool(g.get("abfangen", False)),
+            "fertig_push": bool(g.get("fertig_push", True)),
+            "an_w": max(3.0, min(500.0, _f(g.get("an_w"), 20.0))),
         })
     nutzung = {}
     for rid, ids in (val.get("nutzung") or {}).items() if isinstance(val.get("nutzung"), dict) else []:
@@ -108,6 +112,8 @@ class Sparen:
         self._ww_hist: list[tuple[float, float]] = []
         self._ww_getriggert: dict[str, str] = {}
         self.jobs: dict[str, dict[str, Any]] = {}
+        self.laeufe: dict[str, dict[str, Any]] = {}  # Geräte, die ohne Planung laufen (für „fertig“)
+        self._abbruch: dict[str, float] = {}
         self.ersparnis: list[dict[str, Any]] = []
         self._kosten_monat = ""
         self._at = -1e9
@@ -564,11 +570,62 @@ class Sparen:
         return {**b, "auto": job["auto"]}
 
     async def abbrechen(self, gid: str) -> None:
+        self._abbruch[gid] = time.time()  # nach Abbruch 30 min nicht erneut abfangen
         job = self.jobs.pop(gid, None)
         g = next((x for x in self.cfg()["geraete"] if x["id"] == gid), None)
         if job and g and job.get("auto") and job.get("status") == "wartet":
             await self.c.dienst(g["steckdose"].split(".")[0], "turn_on", {"entity_id": g["steckdose"]}, blocking=False)
         self.c.save()
+
+    async def _beobachten(self) -> None:
+        """Geräte mit Leistungsmessung: Start erkennen (ggf. abfangen) und „fertig“ melden – auch ohne Planung."""
+        jetzt = time.time()
+        for g in self.cfg()["geraete"]:
+            gid = g["id"]
+            if not g["leistung"] or gid in self.jobs:
+                self.laeufe.pop(gid, None)
+                continue
+            st = self._st(g["leistung"])
+            w = _f(st.state, None) if st else None
+            if w is None:
+                continue
+            lauf = self.laeufe.get(gid)
+            if w > g["an_w"]:
+                if lauf is None:
+                    if g["abfangen"] and g["steckdose"] and jetzt - self._abbruch.get(gid, 0) > 1800 and await self._abfangen(g):
+                        continue
+                    lauf = self.laeufe[gid] = {"seit": jetzt, "t": jetzt, "kwh": 0.0, "still": None}
+                lauf["still"] = None
+            elif lauf is not None:
+                lauf["still"] = lauf.get("still") or jetzt
+            if lauf is None:
+                continue
+            lauf["kwh"] += max(0.0, w) * min(300.0, jetzt - lauf["t"]) / 3.6e6
+            lauf["t"] = jetzt
+            if lauf.get("still") and jetzt - lauf["still"] > 600:
+                self.laeufe.pop(gid, None)
+                dauer = (lauf["still"] - lauf["seit"]) / 3600
+                if g["fertig_push"] and dauer >= 0.1 and self.c.notifier:
+                    self.c.notifier._send(f"geraet_{gid}", f"✅ {g['name']} ist fertig", f"Lief {int(dauer)}:{int(dauer * 60 % 60):02d} h, ca. {_de(lauf['kwh'], 1)} kWh.", [], force=True)
+        for gid in [k for k in self.laeufe if k not in {x["id"] for x in self.cfg()["geraete"]}]:
+            self.laeufe.pop(gid, None)
+
+    async def _abfangen(self, g: dict[str, Any]) -> bool:
+        """Gerät wurde gerade gestartet: lohnt Warten (≥ 5 ct, ≥ 15 min später), Steckdose aus und zur besten Zeit an."""
+        try:
+            b = self.beste_zeit(g)
+        except Exception:  # noqa: BLE001
+            return False
+        start = datetime.fromisoformat(b["start"])
+        if b["spart"] < 0.05 or (start - self._jetzt()).total_seconds() < 900:
+            return False
+        await self.c.dienst(g["steckdose"].split(".")[0], "turn_off", {"entity_id": g["steckdose"]}, blocking=False)
+        self.jobs[g["id"]] = {"t": time.time(), "start": b["start"], "spart": b["spart"], "status": "wartet", "auto": True, "abgefangen": True}
+        if self.c.notifier:
+            self.c.notifier._send(f"geraet_{g['id']}", f"⏸ {g['name']} wartet bis {b['start_txt']}",
+                                  f"{b['warum'] or 'Günstiger'} – spart rund {_de(b['spart'], 2)} €, fertig ca. {b['fertig']}. Sofort starten: in der Hauszentrale „Abbrechen“.", [], force=True)
+        self.c.save()
+        return True
 
     async def _jobs(self) -> None:
         jetzt = self._jetzt()
@@ -752,6 +809,10 @@ class Sparen:
             self._nutzung_lernen(n, dt_min)
             self._ww_lernen(n)
             await self._jobs()
+            try:
+                await self._beobachten()
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Geräte beobachten: Fehler", exc_info=True)
             try:
                 await self._ww_steuern(n)
             except Exception:  # noqa: BLE001

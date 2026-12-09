@@ -167,12 +167,50 @@ function hassBauen() {
   };
 }
 
+let karten = [];
 function weitergeben() {
   if (takt) return;
   takt = setTimeout(() => {
     takt = null;
-    if (panel) panel.hass = hassBauen();
+    const h = hassBauen();
+    if (panel && panel.isConnected) panel.hass = h;
+    karten.forEach((k) => { if (k.isConnected) k.hass = h; });
   }, 700);
+}
+
+/* Außerhalb von Home Assistant gibt es <ha-card> nicht – ein schlichter Ersatz für die Dashboard-Karten */
+if (!customElements.get("ha-card")) {
+  customElements.define("ha-card", class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>:host{display:block;background:var(--ha-card-background,var(--card-background-color));border-radius:18px;box-shadow:0 2px 12px rgba(0,0,0,.08);color:var(--primary-text-color);overflow:hidden}</style><slot></slot>`;
+    }
+  });
+}
+
+/* Kompakt-Ansicht: nur die Karten „Energie auf einen Blick“ und „Kompakt“ – ideal als Startbildschirm-App */
+async function ansicht(art) {
+  try { localStorage.setItem("hz_app_ansicht", art); } catch (e) {}
+  const knopf = $("hz-ansicht");
+  if (knopf) knopf.textContent = art === "kompakt" ? "Alles" : "Kompakt";
+  if (art !== "kompakt") {
+    $("app").replaceChildren(panel);
+    panel.hass = hassBauen();
+    return;
+  }
+  try { await import("./s21-heizung-card.js"); } catch (e) {}
+  const box = document.createElement("div");
+  box.style.cssText = "max-width:520px;margin:0 auto;padding:12px 12px 70px;display:flex;flex-direction:column;gap:12px";
+  karten = [];
+  for (const typ of ["energiezentrale-energie-card", "energiezentrale-kompakt-card"]) {
+    if (!customElements.get(typ)) continue;
+    const k = document.createElement(typ);
+    k.setConfig({});
+    k.hass = hassBauen();
+    karten.push(k);
+    box.appendChild(k);
+  }
+  $("app").replaceChildren(box);
 }
 
 async function verbinden() {
@@ -276,8 +314,10 @@ async function start() {
   addEventListener("resize", () => { if (panel) panel.narrow = innerWidth < 870; });
   const leiste = document.createElement("div");
   leiste.id = "hz-leiste";
-  leiste.innerHTML = `<button id="hz-ab" title="Auf diesem Gerät abmelden">Abmelden</button>`;
+  leiste.innerHTML = `<button id="hz-ansicht" title="Zwischen kompakter Ansicht und der ganzen Hauszentrale wechseln">Kompakt</button><button id="hz-ab" title="Auf diesem Gerät abmelden">Abmelden</button>`;
   document.body.appendChild(leiste);
+  $("hz-ansicht").onclick = () => ansicht(localStorage.getItem("hz_app_ansicht") === "kompakt" ? "alles" : "kompakt");
+  try { if (localStorage.getItem("hz_app_ansicht") === "kompakt" || new URLSearchParams(location.search).get("ansicht") === "kompakt") ansicht("kompakt"); } catch (e) {}
   $("hz-ab").onclick = () => { if (confirm("Auf diesem Gerät abmelden?")) abmelden(); };
   // nach dem Aufwachen (Handy) sofort frische Werte
   document.addEventListener("visibilitychange", () => {

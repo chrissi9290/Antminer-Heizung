@@ -1,3 +1,4 @@
+import { drucken } from "./s21-heizung-berichte.js?v=7.2.0";
 /* Seite „📈 Effizienz“: Autarkie-Ziel, Dauerverbraucher, PV-Gesundheit, Wärmepumpe (Takten, Abtauen, COP, Heizkurve),
    Warmwasser mit Sonnenstrom und „Was wäre wenn?“. Präfix efz-. */
 
@@ -6,6 +7,7 @@ export const EFZ_NAV = `<button data-view="effizienz">📈 Effizienz</button>`;
 export const EFZ_HTML = `
   <div class="view" data-view="effizienz">
     <section class="card"><div class="card-head"><h3>💶 Ersparnis seit dem Neustart</h3><span class="badge" data-k="efz-sp-badge">–</span></div><div data-k="efz-sp"><p class="dim small">lädt …</p></div></section>
+    <section class="card"><div class="card-head"><h3>⛏️ Mining-Abwärme-Bilanz</h3><span class="badge" data-k="efz-mb-badge">–</span></div><div data-k="efz-mb"></div></section>
     <div class="grid two">
       <section class="card"><div class="card-head"><h3>🎯 Autarkie-Ziel</h3><span class="badge" data-k="efz-a-badge">–</span></div><div data-k="efz-a"><p class="dim small">lädt …</p></div></section>
       <section class="card"><div class="card-head"><h3>🔌 Dauerverbraucher (Grundlast)</h3><span class="badge" data-k="efz-g-badge">–</span></div><div data-k="efz-g"></div></section>
@@ -139,7 +141,65 @@ export function installEffizienz(cls, h) {
           <td style="width:35%"><div style="height:8px;border-radius:4px;background:${(s[k] || 0) < 0 ? "#d0453c" : "var(--hz-akzent,#14b8a6)"};width:${Math.round((Math.abs(s[k] || 0) / max) * 100)}%"></div></td></tr>`).join("")}
       </table>
       ${tage.length > 1 ? `<div style="display:flex;align-items:flex-end;gap:2px;height:60px;margin-top:12px" title="letzte ${tage.length} Tage">${tage.map(([d, t]) => `<div title="${esc(d)}: ${e2(t.gesamt)}" style="flex:1;height:${Math.max(2, Math.round((Math.abs(t.gesamt) / tmax) * 100))}%;background:${t.gesamt < 0 ? "#d0453c" : "var(--hz-akzent,#14b8a6)"};border-radius:3px 3px 0 0"></div>`).join("")}</div>` : ""}
+      <div class="ed-actions static" style="margin-top:8px"><button class="ghost small" data-efzjb>🧾 Jahresübersicht drucken / als PDF</button></div>
       <p class="dim small">Vergleich: ohne Anlage käme aller Hausstrom aus dem Netz (${fmt(p.strom, 2)} €/kWh) und die Wärme aus der Ölheizung (${fmt(p.oel_kwh, 3)} €/kWh Wärme); Einspeisung mit ${fmt(p.einspeisung, 3)} €/kWh. Preise unter ⚙ Einstellungen. Mining-Erträge sind nicht eingerechnet. Fahre mit der Maus über einen Baustein für die Rechnung.</p>`;
+    this._efzSp = r;
+    const jb = box.querySelector("[data-efzjb]");
+    if (jb) jb.addEventListener("click", () => this._efzJahresbericht());
+    this._efzMiner(r);
+  };
+
+  /* Mining-Abwärme-Bilanz je Monat: Ertrag + eingesparte Öl-Wärme − Stromkosten */
+  P._efzMiner = function (r) {
+    const box = this.$("efz-mb");
+    if (!box) return;
+    const mon = (r || {}).miner_monate || [];
+    const b = this.$("efz-mb-badge");
+    const relevant = mon.filter((m) => m.strom_kwh > 0.1 || m.sats > 0);
+    if (!relevant.length) {
+      b.textContent = "–";
+      box.innerHTML = `<p class="dim">Noch keine Miner-Daten seit dem Neustart.</p>`;
+      return;
+    }
+    const sum = relevant.reduce((a, m) => ({ e: a.e + m.ergebnis_eur, s: a.s + m.sats }), { e: 0, s: 0 });
+    const e2 = (v) => `${v < 0 ? "−" : ""}${fmt(Math.abs(v || 0), 2)} €`;
+    b.textContent = `${sum.e >= 0 ? "+" : ""}${e2(sum.e)} gegen Öl`;
+    b.className = `badge ${sum.e >= 0 ? "ok" : "warn"}`;
+    const mn = (x) => new Date(x + "-15").toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+    const letzter = relevant[relevant.length - 1];
+    box.innerHTML = `
+      <div class="efz-hin ${letzter.ergebnis_eur < 0 ? "warn" : ""}">${letzter.ergebnis_eur >= 0 ? "👍" : "⚠️"} Heizen mit dem Miner hat im ${mn(letzter.monat)} <b>${e2(Math.abs(letzter.ergebnis_eur))} ${letzter.ergebnis_eur >= 0 ? "besser" : "schlechter"}</b> abgeschnitten als nur mit Öl zu heizen.</div>
+      <table class="efz-tab" style="width:100%;margin-top:8px"><tr><th style="text-align:left">Monat</th><th>Sats</th><th>Ertrag</th><th>Strom</th><th>Stromkosten</th><th>Wärme</th><th>statt Öl</th><th>Ergebnis</th></tr>
+      ${relevant.map((m) => `<tr><td style="text-align:left">${mn(m.monat)}${m.tage < 28 ? ` <span class="dim small">(${m.tage} T.)</span>` : ""}</td><td>${fmt(m.sats, 0)}</td><td>${e2(m.ertrag_eur)}</td><td>${fmt(m.strom_kwh, 0)} kWh<br><span class="dim small">${fmt(m.pv_kwh, 0)} Sonne</span></td><td>${e2(m.strom_eur)}</td><td>${fmt(m.waerme_kwh, 0)} kWh</td><td>${e2(m.oel_eur)}<br><span class="dim small">${fmt(m.oel_liter, 0)} l</span></td><td><b style="color:${m.ergebnis_eur >= 0 ? "#2e9d57" : "#c2554d"}">${e2(m.ergebnis_eur)}</b></td></tr>`).join("")}
+      </table>
+      <p class="dim small">Ergebnis = Mining-Ertrag + Öl, das die Miner-Wärme ersetzt hat − Stromkosten (Netzstrom × Strompreis, Sonnen- und Speicherstrom × entgangene Einspeisevergütung). Nur seit dem Neustart bei null.</p>`;
+  };
+
+  /* Jahresübersicht zum Drucken (Einspeisung, Eigenverbrauch, Ersparnis je Monat) – z. B. für Steuer oder Unterlagen */
+  P._efzJahresbericht = function () {
+    const r = this._efzSp || {};
+    const em = r.energie_monate || {};
+    const sm = r.monate || {};
+    const jahre = [...new Set(Object.keys(em).map((m) => m.slice(0, 4)))].sort();
+    const jahr = jahre[jahre.length - 1] || String(new Date().getFullYear());
+    const monate = Object.keys(em).filter((m) => m.startsWith(jahr)).sort();
+    const f1 = (v) => fmt(v || 0, 1), e2 = (v) => fmt(v || 0, 2) + " €";
+    const summe = monate.reduce((a, m) => { const x = em[m]; return a.map((v, i) => v + (x[i] || 0)); }, [0, 0, 0, 0, 0]);
+    const eigen = (x) => Math.max(0, x[0] - x[2]);
+    const zeilen = monate.map((m) => {
+      const x = em[m], s = sm[m] || {};
+      return `<tr><td>${new Date(m + "-15").toLocaleDateString("de-DE", { month: "long" })}</td><td class="z">${f1(x[0])}</td><td class="z">${f1(eigen(x))}</td><td class="z">${f1(x[2])}</td><td class="z">${f1(x[1])}</td><td class="z">${f1(x[3])}</td><td class="z">${f1(x[4])}</td><td class="z">${e2(s.einspeisung)}</td><td class="z">${e2(s.gesamt)}</td></tr>`;
+    }).join("");
+    const sEur = monate.reduce((a, m) => ({ e: a.e + ((sm[m] || {}).einspeisung || 0), g: a.g + ((sm[m] || {}).gesamt || 0) }), { e: 0, g: 0 });
+    const p = r.preise || {};
+    drucken(`Hauszentrale – Jahresübersicht ${jahr}`, `
+      <h1>Jahresübersicht ${jahr}</h1><div class="sub">PV-Anlage, Speicher und Netz – aus der eigenen Aufzeichnung der Hauszentrale${r.seit ? ` (seit ${new Date(r.seit).toLocaleDateString("de-DE")})` : ""}. Erstellt am ${new Date().toLocaleDateString("de-DE")}.</div>
+      <div class="zwei"><div><span class="dim">PV-Erzeugung</span><div class="gross">${f1(summe[0])} kWh</div></div><div><span class="dim">Einspeisung</span><div class="gross">${f1(summe[2])} kWh</div></div>
+      <div><span class="dim">Eigenverbrauch (PV − Einspeisung)</span><div class="gross">${f1(Math.max(0, summe[0] - summe[2]))} kWh${summe[0] > 0 ? ` (${fmt((Math.max(0, summe[0] - summe[2]) / summe[0]) * 100, 0)} %)` : ""}</div></div><div><span class="dim">Netzbezug</span><div class="gross">${f1(summe[1])} kWh</div></div></div>
+      <h2>Je Monat</h2>
+      <table><tr><th>Monat</th><th class="z">PV kWh</th><th class="z">Eigenverbr. kWh</th><th class="z">Einspeisung kWh</th><th class="z">Bezug kWh</th><th class="z">Akku geladen</th><th class="z">Akku entladen</th><th class="z">Vergütung</th><th class="z">gespart gesamt</th></tr>
+      ${zeilen}<tr><th>Summe</th><th class="z">${f1(summe[0])}</th><th class="z">${f1(Math.max(0, summe[0] - summe[2]))}</th><th class="z">${f1(summe[2])}</th><th class="z">${f1(summe[1])}</th><th class="z">${f1(summe[3])}</th><th class="z">${f1(summe[4])}</th><th class="z">${e2(sEur.e)}</th><th class="z">${e2(sEur.g)}</th></tr></table>
+      <p class="dim">Vergütung gerechnet mit ${fmt(p.einspeisung || 0, 3)} €/kWh, Strompreis ${fmt(p.strom || 0, 2)} €/kWh. Gemessen mit den zugeordneten Sensoren der Hauszentrale (Minutenwerte, aufsummiert). Für die Abrechnung mit dem Netzbetreiber gelten die Werte des geeichten Stromzählers.</p>`);
   };
 
   P._efzWt = function () {

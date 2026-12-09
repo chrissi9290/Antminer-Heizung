@@ -51,6 +51,8 @@ def notfall_pruefen(val: Any) -> dict[str, Any]:
         "rauch_licht": bool(val.get("rauch_licht", True)),
         "rauch_rollaeden": bool(val.get("rauch_rollaeden", True)),
         "rauch_miner_aus": bool(val.get("rauch_miner_aus", True)),
+        "rauch_geraete_aus": bool(val.get("rauch_geraete_aus", True)),
+        "alle_handys": bool(val.get("alle_handys", True)),
         "frost": _eids(val.get("frost"), 10),
         "frost_grad": max(-20.0, min(15.0, _f(val.get("frost_grad"), 5.0))),
         "batterie_min": max(5, min(60, int(_f(val.get("batterie_min"), 20)))),
@@ -133,11 +135,16 @@ class Notfall:
         self._at = time.monotonic()
         self._frost(cfg)
         self._melder_bericht(cfg)
+        # nach einem Neustart: Sperre wiederherstellen, solange ein Rauch-/Gasmelder auslöst
+        if cfg.get("rauch_geraete_aus", True):
+            self._geraete_sperren(any(v.get("art") == "rauch" for v in self.aktiv.values()))
         # Laufende Notfälle beenden, wenn der Melder wieder „aus“ ist
         for gid in list(self.aktiv):
             z = self.g.zustand(gid)
             if z is not None and z.wert == "off":
                 self.aktiv.pop(gid, None)
+                if not any(v.get("art") == "rauch" for v in self.aktiv.values()):
+                    self._geraete_sperren(False)
                 self._log("info", f"Entwarnung: {z.name} wieder trocken/frei")
                 self.c.save()
 
@@ -186,14 +193,27 @@ class Notfall:
             if cfg["rauch_miner_aus"]:
                 await self._miner_aus("Rauchmelder: " + name, pumpen_aus=False)
                 getan.append("Miner aus")
+            if cfg.get("rauch_geraete_aus", True) and self._geraete_sperren(True):
+                getan.append("Wärmepumpe, Wallbox und Auto-Laden gesperrt")
         else:
             return []
         self.aktiv[gid] = {"t": time.time(), "art": art, "text": titel}
         self._log("notfall", titel + (f" – {', '.join(getan)}" if getan else ""), e=gid)
         if self.c.notifier:
-            self.c.notifier._send("wache", titel, (", ".join(getan) or "Bitte sofort nachsehen") + ".", [], force=True)
+            text = (", ".join(getan) or "Bitte sofort nachsehen") + "."
+            self.c.notifier._send("wache", titel, text, [], force=True)
+            if cfg.get("alle_handys", True) and hasattr(self.c.notifier, "an_alle"):
+                self.c.notifier.an_alle(titel, text)
         self.c.save()
         return getan
+
+    def _geraete_sperren(self, an: bool) -> bool:
+        """Rauch/Gas: große Verbraucher (Wärmepumpe, Wallbox, Autos laden) sperren – wie beim Stromausfall."""
+        g = getattr(self.c, "geraete", None)
+        if g is None:
+            return False
+        g.notfall = an
+        return an
 
     async def _miner_aus(self, grund: str, pumpen_aus: bool) -> None:
         c = self.c
