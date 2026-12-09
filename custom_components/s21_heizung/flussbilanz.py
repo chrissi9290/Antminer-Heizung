@@ -114,8 +114,31 @@ class Flussbilanz:
             tag["w"]["wp_strom"] = tag["w"].get("wp_strom", 0.0) + min(wp_el, wp_th) / 1000 * h
             tag["w"]["wp_umwelt"] = tag["w"].get("wp_umwelt", 0.0) + max(0.0, wp_th - wp_el) / 1000 * h
         tag["min"] = tag.get("min", 0) + dt / 60
+        # je Stunde die Grundgrößen (kWh) – für die Solar-Seite (eigene Aufzeichnung statt Energie-Dashboard)
+        netz = float(f.get("netz") or 0)
+        akku = float(f.get("akku") or 0)
+        std = tag.setdefault("h", {}).setdefault(str(t.hour), [0.0, 0.0, 0.0, 0.0, 0.0])
+        for i, w in enumerate((max(0.0, float(f.get("pv") or 0)), max(0.0, netz), max(0.0, -netz), max(0.0, akku), max(0.0, -akku))):
+            std[i] = round(std[i] + w / 1000 * h, 5)
         if gesch:
             tag["pv_geschaetzt"] = True
+
+    def energie(self) -> dict[str, Any]:
+        """Eigene Aufzeichnung: je Tag und Stunde PV, Bezug, Einspeisung, Akku laden, Akku entladen (kWh)."""
+        out: dict[str, Any] = {}
+        for d, v in sorted(self.tage.items()):
+            h = v.get("h") or {}
+            if h:
+                out[d] = {"h": h}
+            else:  # Tage vor 7.0.6: nur aus den Flüssen
+                s = v.get("s", {})
+                out[d] = {"t": [round(x, 4) for x in (
+                    sum(x for k, x in s.items() if k.startswith("pv>")),
+                    sum(x for k, x in s.items() if k.startswith("netz>")),
+                    sum(x for k, x in s.items() if k.endswith(">einsp")),
+                    sum(x for k, x in s.items() if k.endswith(">akku_laden")),
+                    sum(x for k, x in s.items() if k.startswith("akku>")))]}
+        return {"tage": out, "erster_tag": min(self.tage) if self.tage else None}
 
     def zeitraum(self, art: str, ab: str | None = None) -> dict[str, Any]:
         from homeassistant.util import dt as dt_util

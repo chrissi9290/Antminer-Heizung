@@ -1,0 +1,23 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Python-Syntax
+        run: python -m compileall -q custom_components/s21_heizung
+      - name: Regeln und Rechnungen (ohne Home Assistant)
+        run: python tests/run_all.py
+      - name: JavaScript-Syntax
+        run: for f in custom_components/s21_heizung/frontend/*.js; do node --check "$f" || exit 1; done

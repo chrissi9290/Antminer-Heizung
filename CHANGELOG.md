@@ -2,6 +2,10 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.0.6
+
+- **Solar-Seite: eigene Aufzeichnung statt Energie-Dashboard** – die Energiefluss-Bilanz der Hauszentrale speichert jetzt je Stunde PV, Netzbezug, Einspeisung, Akku laden/entladen (kWh); Tagesverlauf, 7/30 Tage, 12 Monate und „Bilanz & Amortisation“ rechnen nur damit, also ab dem Neustart bei null. Neue Schnittstelle `s21_heizung/eigene_energie`. Bilanz zeigt „Seit …“ und rechnet erst ab einem Monat Aufzeichnung aufs Jahr hoch
+
 ## 7.0.5
 
 - Hoymiles lokal: Seriennummern werden direkt vom Protobuf-Objekt genommen und als Ganzzahl übergeben (vorher Text aus der JSON-Umwandlung → „required argument is not an integer“); Wechselrichter-Seriennummer aus der Geräteliste des Sticks; Fehlermeldung mit Schritt (Stick-Info / Wechselrichter suchen / Daten lesen) und den gefundenen Seriennummern; nach einem Fehler wird beim nächsten Mal neu gesucht

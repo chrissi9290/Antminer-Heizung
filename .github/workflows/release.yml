@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release-Text aus CHANGELOG.md (für die Beschreibung beim Aktualisieren in HACS)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          BODY: ${{ github.event.release.body }}
+        run: |
+          V="${TAG#v}"
+          MM="$(echo "$V" | cut -d. -f1,2)"
+          # erst genau diese Version (## 5.4.1), sonst die Hauptversion (## 5.4 …)
+          for K in "$V" "$MM"; do
+            awk -v k="$K" '/^## /{ if (p) exit; if ($0 == "## " k || index($0, "## " k " ") == 1) p = 1; next } p' CHANGELOG.md > notes.md
+            [ -s notes.md ] && break
+          done
+          if [ -s notes.md ] && [ -z "$BODY" ]; then
+            gh release edit "$TAG" --notes-file notes.md
+          fi
+      - name: ZIP der Integration bauen
+        run: |
+          cd custom_components/s21_heizung
+          zip -r ../../s21_heizung.zip .
+      - name: An das Release anhängen
+        uses: softprops/action-gh-release@v2
+        with:
+          files: s21_heizung.zip

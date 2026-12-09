@@ -156,6 +156,7 @@ export const SOLAR_CSS = `
 
 const FARBEN = { pv: "#f7931a", verb: "#4a90e2", einsp: "#3fb950", bezug: "#e5534b", akku: "#2fb7a5", miner: "#c678dd", prog: "#ffb74d" };
 /* je Speicher: Sensor meldet Laden negativ? (Einstellungen › Hausspeicher) */
+const LOCALE_DE = "de-DE";
 const VZ = (s, i) => Number((s || {})[i ? `speicher${i + 1}_vorzeichen` : "speicher_vorzeichen"]) === 1;
 const SPEICHER = [
   ["speicher_soc", "speicher_leistung", "speicher_kwh"],
@@ -379,8 +380,43 @@ export function installSolar(cls, h) {
     return this._slEq;
   };
 
-  /* Energie je Zeitabschnitt: {t: {pv, bezug, einsp, laden, entladen}} in kWh */
+  /* Energie je Zeitabschnitt: {t: {pv, bezug, einsp, laden, entladen}} in kWh – aus der eigenen Aufzeichnung der
+     Hauszentrale (ab dem Neustart bei null). Das Energie-Dashboard von Home Assistant wird nicht mehr verwendet:
+     falsch eingerichtete Geräte-Zähler (z. B. Wh als kWh) haben dort unsinnige Summen ergeben. */
   P._solarEnergie = async function (start, period) {
+    const out = {};
+    let d;
+    try {
+      d = await this._hass.callWS({ type: "s21_heizung/eigene_energie" });
+    } catch (e) {
+      return { daten: out, quelle: "eigene Aufzeichnung (noch nicht verfügbar)" };
+    }
+    const KEYS = ["pv", "bezug", "einsp", "laden", "entladen"];
+    const add = (t, arr) => {
+      if (t < start.getTime()) return;
+      out[t] = out[t] || { pv: 0, bezug: 0, einsp: 0, laden: 0, entladen: 0 };
+      KEYS.forEach((k, i) => (out[t][k] += Number(arr[i]) || 0));
+    };
+    Object.entries(d.tage || {}).forEach(([tag, v]) => {
+      const [y, m, dd] = tag.split("-").map(Number);
+      const tagT = new Date(y, m - 1, dd).getTime();
+      const monT = new Date(y, m - 1, 1).getTime();
+      const stunden = v.h ? Object.entries(v.h) : null;
+      if (period === "hour" || period === "5minute") {
+        (stunden || []).forEach(([h, arr]) => add(new Date(y, m - 1, dd, Number(h)).getTime(), arr));
+      } else {
+        const summe = stunden ? stunden.reduce((a, [, arr]) => a.map((x, i) => x + (Number(arr[i]) || 0)), [0, 0, 0, 0, 0]) : v.t || [0, 0, 0, 0, 0];
+        if (period === "month") {
+          if (tagT >= start.getTime()) add(monT >= start.getTime() ? monT : start.getTime(), summe);
+        } else add(tagT, summe);
+      }
+    });
+    const ab = d.erster_tag ? new Date(d.erster_tag).toLocaleDateString(LOCALE_DE, { day: "numeric", month: "long", year: "numeric" }) : "heute";
+    return { daten: out, quelle: `eigene Aufzeichnung der Hauszentrale (seit ${ab})`, erster_tag: d.erster_tag };
+  };
+
+  /* alt: Energie-Dashboard / Leistungs-Sensoren – nicht mehr benutzt */
+  P._solarEnergieHa = async function (start, period) {
     const q = await this._energyQuellen();
     const out = {};
     const add = (t, k, v) => {
@@ -697,7 +733,9 @@ export function installSolar(cls, h) {
     const eins = Number(s.einspeiseverguetung) || 0;
     const eur = z.selbst * preis + z.einsp * eins;
     const kosten = Number(s.pv_kosten) || 0;
-    const monate = Math.max(1, (Date.now() - start.getTime()) / (30.44 * 864e5));
+    const erster = this._slBil.erster_tag ? new Date(this._slBil.erster_tag) : null;
+    const ab = erster && erster > start ? erster : start;
+    const monate = Math.max(1 / 30, (Date.now() - ab.getTime()) / (30.44 * 864e5));
     const jeJahr = (eur / monate) * 12;
     const rest = kosten > 0 && jeJahr > 0 ? (kosten - eur) / jeJahr : NaN;
     const co2 = (z.selbst * (Number(s.co2_g_kwh) || 380)) / 1e6;
@@ -705,11 +743,11 @@ export function installSolar(cls, h) {
       ? `<div class="sl-prog"><i style="width:${Math.min(100, (eur / kosten) * 100)}%"></i></div><p>${eur >= kosten ? `🎉 <b>Die Anlage hat sich bezahlt gemacht</b> – ${fmt(eur - kosten, 0)} € Gewinn bisher.` : `<b>${fmt((eur / kosten) * 100)} %</b> der Anschaffung (${fmt(kosten, 0)} €) sind wieder drin${Number.isFinite(rest) ? ` – bei gleichem Tempo in etwa <b>${fmt(rest, 1)} Jahren</b> abbezahlt` : ""}.`}</p>`
       : `<p class="dim small">Trage unter ⚙ Einstellungen › Solar die Anschaffungskosten und das Datum der Inbetriebnahme ein, dann rechnet die Seite die Amortisation.</p>`;
     box.innerHTML = `<div class="gw-stats">
-        <div class="gw-stat"><span>${seit ? "Seit Inbetriebnahme" : "Letzte 12 Monate"}</span><b>${kwh(z.pv)}</b><small>Sonnenstrom erzeugt</small></div>
+        <div class="gw-stat"><span>${erster && erster > start ? `Seit ${erster.toLocaleDateString(loc(), { day: "numeric", month: "short", year: "numeric" })}` : seit ? "Seit Inbetriebnahme" : "Letzte 12 Monate"}</span><b>${kwh(z.pv)}</b><small>Sonnenstrom erzeugt</small></div>
         <div class="gw-stat"><span>Selbst genutzt</span><b>${kwh(z.selbst)}</b><small>${pct(z.ev)} Eigenverbrauch</small></div>
-        <div class="gw-stat"><span>Ersparnis + Vergütung</span><b class="pos">${fmt(eur, 0)} €</b><small>≈ ${fmt(jeJahr, 0)} € je Jahr</small></div>
+        <div class="gw-stat"><span>Ersparnis + Vergütung</span><b class="pos">${fmt(eur, 0)} €</b><small>${monate >= 1 ? `≈ ${fmt(jeJahr, 0)} € je Jahr` : "Hochrechnung aufs Jahr ab 1 Monat Aufzeichnung"}</small></div>
         <div class="gw-stat"><span>CO₂ vermieden</span><b>${fmt(co2, co2 < 10 ? 2 : 1)} t</b><small>${fmt(Number(s.co2_g_kwh) || 380)} g je kWh Netzstrom</small></div>
-      </div>${amort}<p class="dim small">Ersparnis = selbst genutzter Sonnenstrom × Strompreis (${fmt(preis * 100, 1)} ct) + Einspeisung × Vergütung (${fmt(eins * 100, 1)} ct). Sonnenstrom für den Miner zählt als Eigenverbrauch.</p>`;
+      </div>${amort}<p class="dim small">Ersparnis = selbst genutzter Sonnenstrom × Strompreis (${fmt(preis * 100, 1)} ct) + Einspeisung × Vergütung (${fmt(eins * 100, 1)} ct). Sonnenstrom für den Miner zählt als Eigenverbrauch. Quelle: ${escapeHtml(this._slBil.quelle || "")}.</p>`;
   };
 
   P._solarSetup = function () {
