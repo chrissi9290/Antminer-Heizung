@@ -1,0 +1,72 @@
+name: Auto-Release
+
+# Legt bei jedem Push auf main ein GitHub-Release für die Version aus
+# manifest.json an (falls es noch nicht existiert). HACS zeigt dann die
+# Versionsnummer und die "Versionshinweise" aus CHANGELOG.md.
+# Alles in einem Workflow, weil Releases mit GITHUB_TOKEN keine weiteren
+# Workflows (release.yml) auslösen.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "custom_components/**"
+      - "CHANGELOG.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version lesen
+        id: v
+        run: |
+          V=$(python3 -c "import json;print(json.load(open('custom_components/s21_heizung/manifest.json'))['version'])")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+
+      - name: Gibt es das Release schon?
+        id: da
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.v.outputs.tag }}" >/dev/null 2>&1; then
+            echo "vorhanden=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "vorhanden=0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Versionshinweise aus CHANGELOG.md
+        if: steps.da.outputs.vorhanden == '0'
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          MM="$(echo "$V" | cut -d. -f1,2)"
+          for K in "$V" "$MM"; do
+            awk -v k="$K" '/^## /{ if (p) exit; if ($0 == "## " k || index($0, "## " k " ") == 1) p = 1; next } p' CHANGELOG.md > notes.md
+            [ -s notes.md ] && break
+          done
+          [ -s notes.md ] || echo "Hauszentrale $V" > notes.md
+          cat notes.md
+
+      - name: ZIP bauen
+        if: steps.da.outputs.vorhanden == '0'
+        run: |
+          cd custom_components/s21_heizung
+          zip -r ../../s21_heizung.zip . -x '__pycache__/*'
+
+      - name: Release anlegen
+        if: steps.da.outputs.vorhanden == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" s21_heizung.zip \
+            --title "Hauszentrale ${{ steps.v.outputs.version }}" \
+            --notes-file notes.md \
+            --target "${{ github.sha }}"

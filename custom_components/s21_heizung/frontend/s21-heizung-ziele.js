@@ -64,8 +64,8 @@ export const ZIEL_CSS = `
 .nb-bar { background: rgba(194,85,77,.12) !important; }
 `;
 
-const FARBE = { pv: "#f5b400", netz: "#8a8f98", akku: "#2e9d57", haus: "#5b7cfa", miner: "#f08a24", wp: "#1f88e5", auto: "#9b59b6", km: "#e05fa0", akku_laden: "#2e9d57", einsp: "#b8bcc3", umwelt: "#4fb0a5", puffer: "#d0453c", verlust: "#b8bcc3" };
-const NAME = { pv: "☀️ PV", netz: "🔌 Netz", akku: "🔋 Akku", haus: "🏠 Haus", miner: "⛏️ Miner", wp: "♨️ Wärmepumpe", auto: "🚗 E-Auto", km: "🪙 Kleine Miner", akku_laden: "🔋 Akku laden", einsp: "↗ Einspeisung" };
+const FARBE = { pv: "#f5b400", netz: "#8a8f98", akku: "#2e9d57", haus: "#5b7cfa", miner: "#f08a24", wp: "#1f88e5", auto: "#9b59b6", v2h: "#9b59b6", km: "#e05fa0", akku_laden: "#2e9d57", einsp: "#b8bcc3", umwelt: "#4fb0a5", puffer: "#d0453c", verlust: "#b8bcc3" };
+const NAME = { pv: "☀️ PV", netz: "🔌 Netz", akku: "🔋 Akku", haus: "🏠 Haus", miner: "⛏️ Miner", wp: "♨️ Wärmepumpe", auto: "🚗 E-Auto", v2h: "🚗 Auto → Haus", km: "🪙 Kleine Miner", akku_laden: "🔋 Akku laden", einsp: "↗ Einspeisung" };
 
 const de = (v, n = 1) => (v == null || !Number.isFinite(Number(v)) ? "–" : Number(v).toLocaleString("de-DE", { minimumFractionDigits: n, maximumFractionDigits: n }));
 const kwh = (v) => (Math.abs(v) >= 100 ? `${de(v, 0)} kWh` : `${de(v, 1)} kWh`);
@@ -297,7 +297,7 @@ export function installZiele(cls, h) {
       <div><small>Autarkie</small><b>${r.autarkie_pct != null ? r.autarkie_pct + " %" : "–"}</b><small>vom Verbrauch ohne Netz</small></div>
       <div><small>⛏️ Miner</small><b>${kwh(z.miner || 0)}</b></div>
     </div>`;
-    const ord = ["pv", "akku", "netz", "haus", "wp", "auto", "akku_laden", "km", "miner", "einsp"];
+    const ord = ["pv", "akku", "v2h", "netz", "haus", "wp", "auto", "akku_laden", "km", "miner", "einsp"];
     const strom = sankeySvg(links, { ord });
     const w = r.waerme || {};
     const wl = [];

@@ -40,8 +40,8 @@ SPEICHER: list[dict[str, Any]] = [
      "felder": ["sn"],
      "anleitung": ["Firmware MS-A2 ab V01.05, S-Miles-App ab 2.1.", "In der App: Gerät › Einstellungen › MQTT: deinen Broker eintragen (z. B. Mosquitto in Home Assistant, IP, Port 1883, Benutzer).", "Die Geräte-ID steht im MQTT-Thema (homeassistant/sensor/MSA-…/…) – hier eintragen.", "Testen, speichern, Steuern an, Probelauf (prüft das Vorzeichen)."], "hinweis": "Firmware ab V01.05, S-Miles-App ab 2.1: in der App MQTT auf deinen Broker stellen (z. B. Mosquitto in Home Assistant). Geräte-ID = „MSA-…“ (steht im MQTT-Thema). Beim ersten Mal den Probelauf machen – er prüft das Vorzeichen."},
     {"id": "hoymiles_hybrid", "hersteller": "Hoymiles", "name": "HYS-LV / HAS-LV / HYT-HV Hybrid-Wechselrichter (auch HiBattery)", "treiber": "hoymiles_cloud", "verbindung": "cloud",
-     "felder": ["benutzer", "passwort", "sn", "lokal_host"],
-     "hinweis": "Steuern über die S-Miles Cloud – wie in der S-Miles-App. Werte wahlweise lokal vom DTU-Stick (IP eintragen: alle 35 s statt alle 5 min aus der Cloud). Diese Wechselrichter haben keine offene lokale Steuer-Schnittstelle. Wichtig: Dein Konto braucht das Recht, die Batterie-Betriebsart zu ändern.",
+     "felder": ["benutzer", "passwort", "sn", "lokal_host", "lokal_steuern"],
+     "hinweis": "Steuern über die S-Miles Cloud – wie in der S-Miles-App. Werte wahlweise lokal vom DTU-Stick (IP eintragen: alle 35 s statt alle 5 min aus der Cloud). Mit „Lokal umschalten“ wird die Betriebsart direkt am Stick gesetzt (schneller, ohne Internet), die Cloud springt ein, wenn das nicht klappt. Wichtig: Dein Konto braucht das Recht, die Batterie-Betriebsart zu ändern.",
      "anleitung": [
          "Prüfe in der S-Miles-App (bzw. S-Miles Home): Anlage öffnen › Einstellungen › Batterie. Kannst du dort die Betriebsart (Eigenverbrauch, Wirtschaftlich …) selbst umstellen? Nur dann kann es die Hauszentrale auch.",
          "Geht das nicht oder siehst du nur Werte: Die Anlage liegt meist im Konto deines Installateurs. Bitte ihn, sie dir in S-Miles Installer zu übertragen bzw. dich als Eigentümer mit Bedienrechten einzutragen.",

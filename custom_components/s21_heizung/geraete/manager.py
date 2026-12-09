@@ -128,6 +128,7 @@ def geraete_pruefen(value: Any) -> list[dict[str, Any]]:
             "register": g.get("register") if isinstance(g.get("register"), dict) else {},
             "lokal_host": str(g.get("lokal_host") or "").strip()[:80], "lokal_intervall": max(35.0, min(600.0, _f(g.get("lokal_intervall"), 35))),
             "lokal_felder": g.get("lokal_felder") if isinstance(g.get("lokal_felder"), dict) else {},
+            "lokal_steuern": bool(g.get("lokal_steuern")),
             "aktiv": bool(g.get("aktiv", True)),
             # Speicher mit mehreren: Rangfolge (1 = zuerst), Zwangsladen-Leistung (Hoymiles, %)
             "prio": int(max(1, min(9, _f(g.get("prio"), 1)))), "lade_prozent": max(10.0, min(100.0, _f(g.get("lade_prozent"), 100))),
@@ -359,6 +360,7 @@ class GeraeteManager:
         self.ausfall = False  # Stromausfall: nichts laden, Wärmepumpe je nach Einstellung sperren
         self.bidi_zaehler: dict[str, dict[str, Any]] = {}
         self.konflikt: dict[str, Any] | None = None
+        self.spitze_grenze: float | None = None  # Mittagsspitze: Speicher laden erst über dieser Einspeisung (W)
         self._konflikt_seit: float | None = None
         self.ausfall_wp_sperren = True
 
@@ -565,6 +567,10 @@ class GeraeteManager:
                 if abs(vorher) - abs(gesamt) > 100 and time.monotonic() - getattr(g, "_kreuz_log", -1e9) > 900:
                     g._kreuz_log = time.monotonic()
                     self._log(g, f"kein Umladen: {abs(vorher) - abs(gesamt):.0f} W nicht {'abgegeben' if vorher > 0 else 'geladen'} – ein anderer Speicher {'lädt' if vorher > 0 else 'gibt ab'}")
+                if aktion == "normal" and self.spitze_grenze is not None:
+                    from ..spitze import begrenzen
+
+                    gesamt = begrenzen(gesamt, self.spitze_grenze)
                 soll = aufteilen(gesamt, [anteil_info(x) for x in gruppe]).get(g.cfg["id"], 0.0) if len(gruppe) > 1 else gesamt
             soll = max(-mc, min(md, soll))
             if aktion == "halten":
@@ -898,7 +904,7 @@ class GeraeteManager:
                 "wp_art": getattr(g.t, "art", None) if g.art == "wp" else None,
                 "prio": g.cfg.get("prio") if g.art == "speicher" else None,
             })
-        return {"geraete": out, "aktion": self.speicher_aktion, "ziel": self.speicher_ziel, "protokoll": self.protokoll[-15:], "konflikt": getattr(self, "konflikt", None)}
+        return {"geraete": out, "aktion": self.speicher_aktion, "ziel": self.speicher_ziel, "protokoll": self.protokoll[-15:], "konflikt": getattr(self, "konflikt", None), "spitze_grenze": self.spitze_grenze}
 
 
 def ha_umgebung(hass: Any, netz_w: Callable[[], float | None], darf_steuern: Callable[[], bool] | None = None) -> Umgebung:

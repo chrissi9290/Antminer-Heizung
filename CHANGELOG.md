@@ -2,6 +2,15 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.1.0
+
+- **Eigene App (PWA):** die Hauszentrale ohne die Oberfläche von Home Assistant unter `http(s)://<home-assistant>/hauszentrale`. Einmal mit dem normalen Home-Assistant-Login anmelden (OAuth, Zugang bleibt auf dem Gerät), dann „Zum Startbildschirm hinzufügen“. Familienmitglieder mit eigenem Home-Assistant-Benutzer ohne Admin-Rechte sehen alles, können aber nichts ändern („nur ansehen“). Live-Werte über die Home-Assistant-Verbindung, automatisches Neuverbinden nach dem Aufwachen. Anleitung für **Tailscale** (Zugriff von unterwegs mit HTTPS, ohne Portfreigabe) unter ⚙ › Check & Hilfe
+- **Ersparnis seit dem Neustart** (📈 Effizienz): € je Baustein – Solar direkt, Speicher, Einspeisung, Auto → Haus, Miner-Wärme (statt Öl), Wärmepumpe (statt Öl) – heute, gesamt, je Tag und ab 14 Tagen aufs Jahr. Nur aus der eigenen Energiefluss-Aufzeichnung, nichts rückwirkend. Neue Schnittstelle `s21_heizung/ersparnis`
+- **Mittagsspitze abfangen** (⚙ › Solar & Speicher): reicht die PV-Prognose sicher für einen vollen Speicher (Überschuss ≥ 1,4 × freier Platz), laden die per Leistungsvorgabe geregelten Speicher (z. B. Zendure) zwischen „von“ und „bis“ nur mit dem Teil der Einspeisung über der Grenze (automatisch: Einspeisegrenze − 300 W bzw. halbe Anlage). Danach wird wieder alles geladen. Bei Nulleinspeisung aus. Hinweis auf der Speicher-Seite
+- **Hoymiles HYS/HAS/HYT: Betriebsart lokal umschalten** – neues Häkchen beim DTU-Stick. Eigenverbrauch/Halten/Zwangsladen werden über `hoymiles-wifi` direkt am Stick gesetzt; klappt das nicht, schaltet die Cloud wie bisher. „Testen“ zeigt, womit zuletzt geschaltet wurde
+- Energiefluss: Strom aus dem Auto ins Haus (bidirektional) ist eine eigene Quelle „Auto → Haus“ (vorher als Netzbezug gezählt)
+- GitHub: jede neue Version bekommt automatisch ein Release mit diesen Notizen – HACS zeigt dann Versionsnummer und Versionshinweise
+
 ## 7.0.6
 
 - **Solar-Seite: eigene Aufzeichnung statt Energie-Dashboard** – die Energiefluss-Bilanz der Hauszentrale speichert jetzt je Stunde PV, Netzbezug, Einspeisung, Akku laden/entladen (kWh); Tagesverlauf, 7/30 Tage, 12 Monate und „Bilanz & Amortisation“ rechnen nur damit, also ab dem Neustart bei null. Neue Schnittstelle `s21_heizung/eigene_energie`. Bilanz zeigt „Seit …“ und rechnet erst ab einem Monat Aufzeichnung aufs Jahr hoch

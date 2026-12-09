@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "7.0.6"
+VERSION = "7.1.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -216,6 +216,11 @@ SETTINGS: dict[str, Any] = {
     "speicher4_kwh": 10.0,
     "speicher5_kwh": 10.0,
     "speicher_anzahl": 0.0,  # wie viele Hausspeicher (1–5), 0 = alle eingerichteten
+    # 7.1: Mittagsspitze abfangen (Speicher erst mit der PV-Spitze laden)
+    "pv_spitze_aktiv": 0.0,
+    "pv_spitze_grenze_w": 0.0,  # W Einspeisung, ab der geladen wird (0 = automatisch: Einspeisegrenze − 300 W bzw. 50 % der Anlage)
+    "pv_spitze_von": 8.0,
+    "pv_spitze_bis": 13.0,
     # 6.9: Stromausfall-Ablauf
     "ausfall_aktiv": 0.0,
     "ausfall_v": 180.0,  # V – darunter (10 s) gilt das Netz als weg

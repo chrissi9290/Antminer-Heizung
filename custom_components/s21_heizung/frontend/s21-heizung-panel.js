@@ -2,32 +2,39 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.0.6";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.0.6";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.0.6";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.0.6";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.0.6";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.0.6";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.0.6";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.0.6";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.0.6";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.0.6";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.0.6";
-import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.0.6";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.0.6";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.0.6";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.0.6";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.0.6";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.0.6";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.0.6";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.0.6";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.0.6";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.1.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.1.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.1.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.1.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.1.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.1.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.1.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.1.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.1.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.1.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.1.0";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.1.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.1.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.1.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.1.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.1.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.1.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.1.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.1.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.1.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "7.0.6";
+const PANEL_VERSION = "7.1.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["7.1.0", [
+    ["<b>📱 Eigene App:</b> die Hauszentrale ohne Home-Assistant-Oberfläche unter <code>…/hauszentrale</code> – einmal anmelden, zum Startbildschirm hinzufügen. Familie ohne Admin-Rechte sieht alles, kann nichts verstellen. Anleitung für Tailscale (unterwegs, ohne Portfreigabe) unter ⚙ › Check &amp; Hilfe."],
+    ["<b>💶 Ersparnis seit dem Neustart</b> (📈 Effizienz): Euro je Baustein – Solar direkt, Speicher, Einspeisung, Auto → Haus, Miner-Wärme, Wärmepumpe – heute, gesamt und je Tag, nur aus der eigenen Aufzeichnung."],
+    ["<b>🌞 Mittagsspitze abfangen</b> (⚙ › Solar &amp; Speicher): reicht die Prognose sicher für einen vollen Speicher, lädt er vormittags nur mit dem Teil über der Grenze – mittags bleibt Platz für die Spitze."],
+    ["<b>⚡ Hoymiles lokal umschalten:</b> neues Häkchen beim DTU-Stick – die Betriebsart wird direkt am Stick gesetzt, die Cloud springt ein, wenn das nicht klappt."],
+    ["Energiefluss: Strom aus dem Auto ins Haus ist jetzt eine eigene Quelle (vorher als Netzbezug gezählt)."],
+  ]],
   ["7.0.6", [
     ["<b>☀️ Solar-Seite nur noch mit eigenen Daten:</b> Verlauf, Tabelle und Bilanz kommen aus der Aufzeichnung der Hauszentrale (ab dem Neustart bei null) – nicht mehr aus dem Energie-Dashboard von Home Assistant, dessen Geräte-Zähler falsche Summen geliefert hatten."],
   ]],
@@ -448,6 +455,10 @@ const SETTINGS_DEFAULT = {
   speicher5_kwh: 10,
   speicher_anzahl: 0,
   ausfall_aktiv: 0,
+  pv_spitze_aktiv: 0,
+  pv_spitze_grenze_w: 0,
+  pv_spitze_von: 8,
+  pv_spitze_bis: 13,
   ausfall_v: 180,
   ausfall_wp_sperren: 1,
   ausfall_abwerfen: "",
@@ -774,6 +785,10 @@ const SETTINGS_FIELDS = [
   ["Solar & Speicher", "pv_kosten", "Anschaffung PV + Speicher (für die Amortisation)", "€", 100],
   ["Solar & Speicher", "pv_seit", "Inbetriebnahme der PV", "", 0, "date"],
   ["Solar & Speicher", "co2_g_kwh", "CO₂ je kWh Netzstrom (Strommix)", "g", 10],
+  ["Solar & Speicher", "pv_spitze_aktiv", "Mittagsspitze abfangen: an sonnigen Tagen den Speicher erst mit der PV-Spitze laden (nur Speicher mit Leistungsvorgabe, z. B. Zendure)", "", 1, "bool"],
+  ["Solar & Speicher", "pv_spitze_grenze_w", "… laden erst ab dieser Einspeisung (0 = automatisch: Einspeisegrenze − 300 W bzw. halbe Anlage)", "W", 100],
+  ["Solar & Speicher", "pv_spitze_von", "… aktiv ab", "Uhr", 1],
+  ["Solar & Speicher", "pv_spitze_bis", "… aktiv bis (danach lädt der Speicher alles)", "Uhr", 1],
   ["Solar & Speicher", "solar_tipp", "Hinweis „Jetzt Großverbraucher einschalten“", "", 1, "bool"],
   ["Solar & Speicher", "solar_tipp_w", "Hinweis ab Einspeisung von", "W", 100],
   ["Solar & Speicher", "pv_anlagen", "Wie viele Solaranlagen (Wechselrichter)?", "", 0, "sel", [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]],
@@ -1966,6 +1981,19 @@ class S21HeizungPanel extends HTMLElement {
       this.$("rs-modal").hidden = false;
     });
     this.$("rs-cancel").addEventListener("click", () => (this.$("rs-modal").hidden = true));
+    {
+      const url = `${location.origin}/hauszentrale`;
+      if (this.$("app-url")) this.$("app-url").textContent = url;
+      if (this.$("app-oeffnen")) this.$("app-oeffnen").href = url;
+      if (this.$("app-kopie")) this.$("app-kopie").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          this.$("app-kopie").textContent = "kopiert ✓";
+        } catch (e) {
+          this.$("app-kopie").textContent = url;
+        }
+      });
+    }
     this.$("ns-open").addEventListener("click", () => {
       this.$("ns-ok").value = "";
       this.$("ns-modal").hidden = false;
@@ -7889,6 +7917,20 @@ ${ARCHIV_HTML}
     <p class="dim small">Die letzten 50 Warnungen und Fehler der Hauszentrale – ohne in die Home-Assistant-Logs zu müssen. Gleiche Meldungen werden zusammengefasst. Nach einem Neustart von Home Assistant beginnt die Liste neu.</p>
   </section>
 
+  <section data-stab="check" class="card">
+    <h3>📱 Eigene App &amp; Fernzugriff</h3>
+    <p class="dim">Die Hauszentrale gibt es auch als eigene App – ohne die Oberfläche von Home Assistant. Einmal mit dem Home-Assistant-Zugang anmelden, dann „Zum Startbildschirm hinzufügen“. Familienmitglieder bekommen in Home Assistant einen eigenen Benutzer <b>ohne Admin-Rechte</b>: sie sehen alles, können aber nichts verstellen.</p>
+    <div class="ed-actions static"><code data-k="app-url" style="padding:6px 10px;border-radius:8px;background:rgba(127,127,127,.12);user-select:all">…/hauszentrale</code><button class="ghost small" data-k="app-kopie">Adresse kopieren</button><a class="ghost small" data-k="app-oeffnen" target="_blank" rel="noopener" style="text-decoration:none">App öffnen ↗</a></div>
+    <details style="margin-top:10px"><summary><b>Von unterwegs: Tailscale</b> (kostenlos, ohne Portfreigabe)</summary>
+      <ol class="small" style="line-height:1.6">
+        <li>In Home Assistant: Einstellungen › Add-ons › Add-on-Store › <b>Tailscale</b> installieren und starten, im Add-on auf „Web-UI öffnen“ und mit deinem Tailscale-Konto verbinden.</li>
+        <li>Im Add-on unter Konfiguration <b>„share_homeassistant: serve“</b> (heißt je nach Version „Tailscale Serve“) einschalten – dann ist Home Assistant mit gültigem HTTPS-Zertifikat erreichbar. In der Tailscale-Verwaltung dafür einmal „MagicDNS“ und „HTTPS“ aktivieren.</li>
+        <li>Auf dem Handy die Tailscale-App installieren und mit demselben Konto anmelden.</li>
+        <li>Die App öffnen über <code>https://&lt;name-von-home-assistant&gt;.&lt;dein-tailnet&gt;.ts.net/hauszentrale</code> – Name und Tailnet stehen in der Tailscale-App. Mit HTTPS lässt sie sich als App installieren.</li>
+      </ol>
+      <p class="dim small">Ohne HTTPS (z. B. <code>http://192.168.…:8123/hauszentrale</code> zu Hause) läuft die App auch, lässt sich aber auf vielen Handys nur als Lesezeichen ablegen. Der Datenverkehr bleibt bei Tailscale verschlüsselt zwischen deinen Geräten – kein Dienst dazwischen sieht deine Werte.</p>
+    </details>
+  </section>
   <section data-stab="check" class="card">
     <div class="card-head"><h3>👁️ Nur beobachten</h3><button class="ghost sg-schalt" data-k="beob-btn">aus</button></div>
     <p class="dim">Die Hauszentrale rechnet und entscheidet wie immer, <b>schaltet aber nichts</b> – keine Miner, Pumpen, Wärmepumpe, Wallbox. Hier steht, was sie getan hätte. Ideal für die ersten Tage. Sicherheitsabschaltungen (Übertemperatur, Hausanschluss, §14a) gelten trotzdem.</p>

@@ -5,6 +5,7 @@ export const EFZ_NAV = `<button data-view="effizienz">📈 Effizienz</button>`;
 
 export const EFZ_HTML = `
   <div class="view" data-view="effizienz">
+    <section class="card"><div class="card-head"><h3>💶 Ersparnis seit dem Neustart</h3><span class="badge" data-k="efz-sp-badge">–</span></div><div data-k="efz-sp"><p class="dim small">lädt …</p></div></section>
     <div class="grid two">
       <section class="card"><div class="card-head"><h3>🎯 Autarkie-Ziel</h3><span class="badge" data-k="efz-a-badge">–</span></div><div data-k="efz-a"><p class="dim small">lädt …</p></div></section>
       <section class="card"><div class="card-head"><h3>🔌 Dauerverbraucher (Grundlast)</h3><span class="badge" data-k="efz-g-badge">–</span></div><div data-k="efz-g"></div></section>
@@ -88,6 +89,57 @@ export function installEffizienz(cls, h) {
     this._efzAb();
     this._efzTarife();
     this._efzWt();
+    this._efzSpar();
+  };
+
+  const SP_TEIL = [
+    ["solar", "☀️ Solar direkt", "PV-Strom, den das Haus sofort genutzt hat × Strompreis"],
+    ["speicher", "🔋 Speicher", "Strom aus dem Akku × Strompreis, abzüglich Netzstrom zum Laden"],
+    ["einspeisung", "↗ Einspeisung", "eingespeister Strom × Vergütung"],
+    ["auto", "🚗 Auto → Haus", "Strom aus dem Auto ins Haus × Strompreis (z. B. auf der Arbeit kostenlos geladen)"],
+    ["miner", "⛏️ Miner-Wärme", "Wärme vom Miner × Öl-Preis je kWh Wärme, abzüglich Netzstrom des Miners"],
+    ["wp", "♨️ Wärmepumpe", "Wärme der WP × Öl-Preis je kWh Wärme, abzüglich Netzstrom der WP"],
+  ];
+
+  P._efzSpar = async function () {
+    const box = this.$("efz-sp");
+    if (!box) return;
+    let r;
+    try {
+      r = await this._hass.callWS({ type: "s21_heizung/ersparnis" });
+    } catch (e) {
+      box.innerHTML = `<p class="bad-line">${esc(e.message || String(e))}</p>`;
+      return;
+    }
+    const b = this.$("efz-sp-badge");
+    if (!r.tage_anzahl) {
+      b.textContent = "misst noch";
+      box.innerHTML = `<p class="dim">Noch keine Aufzeichnung. Die Ersparnis zählt ab dem Neustart bei null – jede Minute aus dem eigenen Energiefluss, nichts rückwirkend.</p>`;
+      return;
+    }
+    const e2 = (v) => `${v < 0 ? "−" : ""}${fmt(Math.abs(v || 0), 2)} €`;
+    b.textContent = `${e2(r.gesamt)} seit ${new Date(r.seit).toLocaleDateString("de-DE")}`;
+    b.className = `badge ${r.gesamt > 0 ? "ok" : ""}`;
+    const s = r.summe || {}, h = r.heute || {};
+    const teile = SP_TEIL.filter(([k]) => Math.abs(s[k] || 0) >= 0.005 || Math.abs(h[k] || 0) >= 0.005);
+    const max = Math.max(0.01, ...teile.map(([k]) => Math.abs(s[k] || 0)));
+    const tage = Object.entries(r.tage || {}).slice(-30);
+    const tmax = Math.max(0.01, ...tage.map(([, t]) => Math.abs(t.gesamt)));
+    const p = r.preise || {};
+    box.innerHTML = `
+      <div class="efz-kz" style="margin-bottom:10px">
+        <div><small class="dim">gesamt (${r.tage_anzahl} Tag${r.tage_anzahl === 1 ? "" : "e"})</small><br><b style="font-size:22px">${e2(r.gesamt)}</b></div>
+        <div><small class="dim">heute</small><br><b style="font-size:22px">${e2(h.gesamt)}</b></div>
+        <div><small class="dim">im Schnitt je Tag</small><br><b style="font-size:22px">${e2(r.pro_tag)}</b></div>
+        <div><small class="dim">aufs Jahr</small><br><b style="font-size:22px">${r.jahr_hochgerechnet != null ? fmt(r.jahr_hochgerechnet, 0) + " €" : "–"}</b>${r.jahr_hochgerechnet == null ? `<br><small class="dim">ab 14 Tagen</small>` : ""}</div>
+      </div>
+      <table class="tbl" style="width:100%">
+        <tr><th style="text-align:left">Baustein</th><th style="text-align:right">heute</th><th style="text-align:right">seit Start</th><th></th></tr>
+        ${teile.map(([k, n, t]) => `<tr title="${esc(t)}"><td>${n}</td><td style="text-align:right">${e2(h[k])}</td><td style="text-align:right"><b>${e2(s[k])}</b></td>
+          <td style="width:35%"><div style="height:8px;border-radius:4px;background:${(s[k] || 0) < 0 ? "#d0453c" : "var(--hz-akzent,#14b8a6)"};width:${Math.round((Math.abs(s[k] || 0) / max) * 100)}%"></div></td></tr>`).join("")}
+      </table>
+      ${tage.length > 1 ? `<div style="display:flex;align-items:flex-end;gap:2px;height:60px;margin-top:12px" title="letzte ${tage.length} Tage">${tage.map(([d, t]) => `<div title="${esc(d)}: ${e2(t.gesamt)}" style="flex:1;height:${Math.max(2, Math.round((Math.abs(t.gesamt) / tmax) * 100))}%;background:${t.gesamt < 0 ? "#d0453c" : "var(--hz-akzent,#14b8a6)"};border-radius:3px 3px 0 0"></div>`).join("")}</div>` : ""}
+      <p class="dim small">Vergleich: ohne Anlage käme aller Hausstrom aus dem Netz (${fmt(p.strom, 2)} €/kWh) und die Wärme aus der Ölheizung (${fmt(p.oel_kwh, 3)} €/kWh Wärme); Einspeisung mit ${fmt(p.einspeisung, 3)} €/kWh. Preise unter ⚙ Einstellungen. Mining-Erträge sind nicht eingerechnet. Fahre mit der Maus über einen Baustein für die Rechnung.</p>`;
   };
 
   P._efzWt = function () {

@@ -648,7 +648,7 @@ class HoymilesLokal:
                 out[name] = HoymilesLokal._als_zahl(werte["wr"])
         return out
 
-    async def lesen(self) -> dict[str, Any]:
+    async def _verbinden(self) -> None:
         try:
             from hoymiles_wifi.dtu import DTU  # Bibliothek wird von Home Assistant aus manifest.json installiert
         except ImportError as err:
@@ -678,6 +678,9 @@ class HoymilesLokal:
                 werte["wr"] = (self._serien(inv, {}) if inv is not None else None) or self._serien(None, _flach(_als_dict(reg_msg)), werte["dtu"])
             self._kw = werte
             self.roh_info = {"dtu_serial": str(werte.get("dtu")), "wr_serial": str(werte.get("wr"))}
+
+    async def lesen(self) -> dict[str, Any]:
+        await self._verbinden()
         fn = self._dtu.async_get_energy_storage_data
         self.stufe = "Daten lesen"
         antwort = await fn(**self._kwargs(fn, self._kw))
@@ -686,6 +689,54 @@ class HoymilesLokal:
             raise GeraetFehler("Der DTU-Stick hat lokal nicht geantwortet (IP richtig? Stick unterstützt lokale Daten?)")
         self.roh = _flach(_als_dict(antwort))
         return self.roh
+
+    @staticmethod
+    def _modus_objekt(nummer: int) -> Any:
+        """Betriebsart für die Bibliothek: passendes Mitglied von BMSWorkingMode (gleiche Nummern wie in der Cloud),
+        sonst ein kleines Ersatzobjekt mit .value – die Bibliothek liest nur .value."""
+        for modul in ("hoymiles_wifi.hoymiles", "hoymiles_wifi.const", "hoymiles_wifi.dtu", "hoymiles_wifi"):
+            try:
+                m = __import__(modul, fromlist=["BMSWorkingMode"])
+            except ImportError:
+                continue
+            enum = getattr(m, "BMSWorkingMode", None)
+            if enum is None:
+                continue
+            try:
+                for mitglied in enum:
+                    if int(getattr(mitglied, "value", -1)) == int(nummer):
+                        return mitglied
+            except TypeError:
+                pass
+        return type("Modus", (), {"value": int(nummer), "name": f"MODE_{nummer}"})()
+
+    async def modus_setzen(self, nummer: int, reserve_soc: int | None = None, max_power: float | None = None) -> None:
+        """Betriebsart lokal über den DTU-Stick setzen (wie die Hoymiles-Toolkit-App)."""
+        await self._verbinden()
+        fn = getattr(self._dtu, "async_set_energy_storage_working_mode", None)
+        if fn is None:
+            raise GeraetFehler("Diese Version von „hoymiles-wifi“ kann die Betriebsart nicht lokal setzen")
+        kw = self._kwargs(fn, self._kw or {})
+        import inspect
+
+        try:
+            namen = list(inspect.signature(fn).parameters)
+        except (TypeError, ValueError):
+            namen = []
+        for n in namen:
+            nl = n.lower()
+            if "mode" in nl:
+                kw[n] = self._modus_objekt(nummer)
+            elif "soc" in nl and "rev" in nl and reserve_soc is not None:
+                kw[n] = int(reserve_soc)
+            elif nl == "max_power" and max_power is not None:
+                kw[n] = float(max(0.0, min(100.0, max_power)))
+        self.stufe = "Betriebsart setzen"
+        antwort = await fn(**kw)
+        if antwort is None:
+            self._kw = None
+            raise GeraetFehler("Der DTU-Stick hat die Betriebsart nicht bestätigt")
+        self.letzte_antwort = _flach(_als_dict(antwort))
 
 
 class HoymilesCloud(Speicher):
@@ -716,6 +767,9 @@ class HoymilesCloud(Speicher):
         lh = str(cfg.get("lokal_host") or "").strip()
         self.lokal = HoymilesLokal(lh) if lh else None
         self.lokal_fehler = ""
+        self.lokal_steuern = bool(self.lokal is not None and self.cfg.get("lokal_steuern"))
+        self.steuer_weg = ""  # „lokal“ oder „cloud“ – womit zuletzt umgeschaltet wurde
+        self.steuer_fehler = ""
         self._cloud_at = -1e9
         self._cloud_werte: dict[str, Any] = {}
         if self.lokal is not None:
@@ -907,6 +961,10 @@ class HoymilesCloud(Speicher):
                     raise
         for k, v in self._cloud_werte.items():
             out.setdefault(k, v)
+        if self.lokal_steuern:
+            out["steuer_weg"] = self.steuer_weg or "lokal"
+            if self.steuer_fehler:
+                out["steuer_hinweis"] = f"Lokal umschalten ging nicht ({self.steuer_fehler}) – über die Cloud geschaltet"
         if self.lokal_fehler:
             out["hinweis"] = f"Lokal nicht lesbar ({self.lokal_fehler}) – Werte aus der Cloud"
             out["quelle"] = "cloud"
@@ -955,9 +1013,37 @@ class HoymilesCloud(Speicher):
         self.modi[modus] = werte
         self.werte["modus_geraet"] = modus
 
+    async def _lokal_schreiben(self, modus: int, reserve: int, max_power: float | None = None) -> bool:
+        """True, wenn der DTU-Stick die Betriebsart lokal übernommen hat – sonst übernimmt die Cloud."""
+        if not self.lokal_steuern or self.lokal is None:
+            return False
+        try:
+            await asyncio.wait_for(self.lokal.modus_setzen(modus, reserve, max_power), 30)
+        except Exception as err:  # noqa: BLE001 – lokal darf nie das Umschalten verhindern
+            self.steuer_fehler = f"{type(err).__name__}: {err}" if not isinstance(err, GeraetFehler) else str(err)
+            self.lokal._kw = None
+            return False
+        self.steuer_fehler = ""
+        self.steuer_weg = "lokal"
+        self.werte["modus_geraet"] = modus
+        self.modi[modus] = {**(self.modi.get(modus) or {}), "reserve_soc": reserve, **({"max_power": max_power} if max_power is not None else {})}
+        return True
+
     async def modus(self, aktion: str, ziel_soc: float | None) -> None:
         mind = int(max(0.0, min(90.0, _f(self.cfg.get("min_soc"), 10))))
         soc = int(round(_f(self.werte.get("soc"), mind)))
+        if self.lokal_steuern:
+            if aktion == "normal":
+                ok = await self._lokal_schreiben(HM_EIGEN, mind)
+            elif aktion == "halten":
+                ok = await self._lokal_schreiben(HM_EIGEN, max(mind, min(100, soc)))
+            else:
+                ziel = int(max(mind, min(100.0, ziel_soc if ziel_soc is not None else 100)))
+                proz = max(10.0, min(100.0, _f(self.cfg.get("lade_prozent"), 100)))
+                ok = await self._lokal_schreiben(HM_ZWANG_LADEN, ziel, proz) or await self._lokal_schreiben(HM_NOTSTROM, ziel)
+            if ok:
+                return
+        self.steuer_weg = "cloud"
         if aktion == "normal":
             await self._schreiben(HM_EIGEN, {"reserve_soc": mind})
         elif aktion == "halten":

@@ -1417,6 +1417,21 @@ def ws_eigene_energie(hass: HomeAssistant, connection: websocket_api.ActiveConne
     connection.send_result(msg["id"], ctrl.flussbilanz.energie())
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ersparnis"})
+@callback
+def ws_ersparnis(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Ersparnis seit dem Neustart bei null (€ je Baustein) – nur aus der eigenen Aufzeichnung."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    from homeassistant.util import dt as dt_util
+
+    from .ersparnis import berechnen
+
+    connection.send_result(msg["id"], berechnen(ctrl.flussbilanz.tage, ctrl._settings(), dt_util.now().date().isoformat()))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/fluss_rueckblick", vol.Optional("zeitraum", default="tag"): vol.In(["tag", "woche", "monat", "jahr"]), vol.Optional("bis"): str})
 @callback
 def ws_fluss_rueckblick(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -2241,7 +2256,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren
@@ -2249,6 +2264,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             view_registrieren(hass)
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Überwachung: Bild-Adresse nicht registriert", exc_info=True)
+        try:
+            from homeassistant.components.http import HomeAssistantView
+            from aiohttp import web
+
+            class _AppView(HomeAssistantView):
+                """Kurze Adresse für die eigene App: http(s)://<home-assistant>/hauszentrale"""
+
+                url = "/hauszentrale"
+                name = "s21_heizung:app"
+                requires_auth = False
+
+                async def get(self, request: Any) -> Any:
+                    raise web.HTTPFound(f"{STATIC_URL}/app.html")
+
+            hass.http.register_view(_AppView())
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Eigene App: Adresse /hauszentrale nicht registriert", exc_info=True)
         try:
             from .archiv import view_registrieren as archiv_view
 

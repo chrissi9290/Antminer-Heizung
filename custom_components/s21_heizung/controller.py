@@ -447,6 +447,7 @@ class Controller:
         self.prognose = None
         self._prog_abruf = 0.0
         self._p14a_war = False
+        self.spitze: dict[str, Any] = {}
         self._gestoppt_at = -1e9
         from .hauswaerme import Hauswaerme
 
@@ -751,6 +752,7 @@ class Controller:
                 self._pv_merken()
                 await self.netz_guard()
                 await self.p14a_guard()
+                self.spitze_pruefen()
             finally:
                 beobachten.STATE["sicherheit"] = False
             try:
@@ -2013,6 +2015,38 @@ class Controller:
         if morgen is not None:
             teile.append(f"PV morgen {morgen:.0f} kWh")
         self.notifier._send("kamin_tipp", "🔥 Heute Abend Kamin anmachen?", " · ".join(teile) + ". Ein Feuer heute Abend hält den Puffer warm.", [], force=True)
+
+    # ---------------------------------------------------------------- Mittagsspitze abfangen
+    def spitze_pruefen(self) -> None:
+        """Einmal je Minute: soll der Hausspeicher heute erst die PV-Spitze aufnehmen? → Grenze an die Geräte."""
+        g = getattr(self, "geraete", None)
+        if g is None:
+            return
+        mono = time.monotonic()
+        if mono - getattr(self, "_spitze_at", -1e9) < 60:
+            return
+        self._spitze_at = mono
+        from .spitze import pruefen
+
+        try:
+            t = dt_util.now()
+            stunde = t.hour + t.minute / 60
+            haus = 0.0
+            ki = getattr(self, "ki", None)
+            grund = float(self.cfg("grundlast_w") or 400) / 1000
+            for h in range(t.hour, 20):
+                k = ki.haus_kw(t.weekday(), h) if ki is not None else None
+                anteil = (1 - t.minute / 60) if h == t.hour else 1.0
+                haus += (k if k is not None else grund) * anteil
+            kwp = sum(f["kwp"] for f in self.pv_flaechen())
+            r = pruefen(self._settings(), stunde, self.prog("rest"), haus, self.soc(), self.speicher_kwh(), self.einspeise_grenze(), kwp, bool((self.spitze or {}).get("aktiv")))
+        except Exception:  # noqa: BLE001 – darf die Regelung nie stören
+            _LOGGER.debug("Mittagsspitze: Prüfung fehlgeschlagen", exc_info=True)
+            r = {"aktiv": False, "grenze_w": None, "grund": "Fehler bei der Prüfung"}
+        if bool(r.get("aktiv")) != bool((self.spitze or {}).get("aktiv")):
+            _LOGGER.info("Hauszentrale: Mittagsspitze %s – %s", "aktiv" if r.get("aktiv") else "aus", r.get("grund"))
+        self.spitze = r
+        g.spitze_grenze = r.get("grenze_w") if r.get("aktiv") else None
 
     # ---------------------------------------------------------------- §14a: Dimmsignal sofort befolgen
     async def p14a_guard(self) -> None:

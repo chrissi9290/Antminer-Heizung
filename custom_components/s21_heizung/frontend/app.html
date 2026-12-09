@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hauszentrale">
+<title>Hauszentrale</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="app-icon-192.png">
+<link rel="apple-touch-icon" href="app-icon-192.png">
+<style>
+  /* Farben wie in Home Assistant – die Seiten der Hauszentrale benutzen diese Variablen */
+  :root {
+    color-scheme: light dark;
+    --primary-color: #14b8a6;
+    --accent-color: #14b8a6;
+    --primary-background-color: #f4f6f8;
+    --secondary-background-color: #e9edf1;
+    --card-background-color: #ffffff;
+    --ha-card-background: #ffffff;
+    --primary-text-color: #1c2430;
+    --secondary-text-color: #5f6b7a;
+    --disabled-text-color: #a0a8b3;
+    --divider-color: rgba(0, 0, 0, 0.12);
+    --error-color: #d0453c;
+    --warning-color: #f0a020;
+    --success-color: #2e9d57;
+    --info-color: #1f88e5;
+    --text-primary-color: #ffffff;
+    --app-header-background-color: #0f172a;
+    --app-header-text-color: #ffffff;
+    --mdc-theme-primary: #14b8a6;
+    --ha-card-border-radius: 14px;
+    --paper-font-body1_-_font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary-background-color: #0f141b;
+      --secondary-background-color: #151c25;
+      --card-background-color: #1a222d;
+      --ha-card-background: #1a222d;
+      --primary-text-color: #e6ebf1;
+      --secondary-text-color: #9aa6b4;
+      --disabled-text-color: #5d6875;
+      --divider-color: rgba(255, 255, 255, 0.12);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }
+  #app { min-height: 100%; }
+  s21-heizung-panel { display: block; min-height: 100vh; }
+  .hz-mitte { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; }
+  .hz-box { max-width: 420px; width: 100%; background: var(--card-background-color); border-radius: 18px; padding: 26px 24px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.15); text-align: center; }
+  .hz-box img { width: 72px; height: 72px; }
+  .hz-box h1 { font-size: 22px; margin: 10px 0 6px; }
+  .hz-box p { color: var(--secondary-text-color); line-height: 1.45; font-size: 14px; }
+  .hz-box button { margin-top: 10px; font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: 12px 18px; cursor: pointer;
+    background: var(--primary-color); color: #fff; width: 100%; }
+  .hz-box button.zweit { background: transparent; color: var(--secondary-text-color); font-weight: 400; }
+  .hz-fehler { color: var(--error-color) !important; }
+  #hz-leiste { position: fixed; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 50; display: flex; gap: 6px; }
+  #hz-leiste button { opacity: .6; font: 12px system-ui, sans-serif; border: 0; border-radius: 999px; padding: 7px 11px; cursor: pointer;
+    background: rgba(127,127,127,.18); color: var(--primary-text-color); backdrop-filter: blur(6px); }
+  #hz-verbindung { position: fixed; left: 50%; transform: translateX(-50%); top: calc(8px + env(safe-area-inset-top)); z-index: 60;
+    background: #c0392b; color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 13px; display: none; }
+  #hz-nurlesen { position: fixed; left: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 50; font-size: 12px;
+    background: rgba(127,127,127,.18); border-radius: 999px; padding: 7px 11px; display: none; }
+</style>
+</head>
+<body>
+<div id="app"><div class="hz-mitte"><div class="hz-box"><img src="app-icon-192.png" alt=""><h1>Hauszentrale</h1><p id="hz-text">verbinde …</p></div></div></div>
+<div id="hz-verbindung">Verbindung getrennt – verbinde neu …</div>
+<div id="hz-nurlesen">👀 nur ansehen</div>
+<script type="module">
+/* Hauszentrale als eigene App: meldet sich einmal bei Home Assistant an (normales HA-Login), merkt sich den
+   Zugang auf diesem Gerät und zeigt nur die Hauszentrale – ohne die Oberfläche von Home Assistant.
+   Familienmitglieder ohne Admin-Rechte können alles ansehen, aber nichts ändern (Home Assistant lehnt das ab). */
+
+const HA = location.origin;
+const CLIENT_ID = HA + "/";
+const REDIRECT = HA + location.pathname;
+const SPEICHER = "hz_app_zugang";
+const $ = (id) => document.getElementById(id);
+
+function text(t, fehler = false) {
+  const p = $("hz-text");
+  if (p) { p.textContent = t; p.classList.toggle("hz-fehler", fehler); }
+}
+
+function anmeldeSeite(hinweis) {
+  $("app").innerHTML = `<div class="hz-mitte"><div class="hz-box"><img src="app-icon-192.png" alt=""><h1>Hauszentrale</h1>
+    <p>Einmal mit deinem Home-Assistant-Zugang anmelden. Danach öffnet sich die Hauszentrale direkt – auch vom Startbildschirm.</p>
+    ${hinweis ? `<p class="hz-fehler">${hinweis}</p>` : ""}
+    <button id="hz-login">Anmelden</button></div></div>`;
+  $("hz-login").onclick = anmelden;
+}
+
+function anmelden() {
+  const state = Math.random().toString(36).slice(2);
+  sessionStorage.setItem("hz_state", state);
+  location.href = `${HA}/auth/authorize?response_type=code&client_id=${encodeURIComponent(CLIENT_ID)}&redirect_uri=${encodeURIComponent(REDIRECT)}&state=${state}`;
+}
+
+function zugangLesen() {
+  try { return JSON.parse(localStorage.getItem(SPEICHER) || "null"); } catch (e) { return null; }
+}
+function zugangMerken(z) {
+  try { localStorage.setItem(SPEICHER, JSON.stringify(z)); } catch (e) {}
+}
+function abmelden() {
+  try { localStorage.removeItem(SPEICHER); } catch (e) {}
+  location.replace(REDIRECT);
+}
+
+async function token(form) {
+  const r = await fetch(`${HA}/auth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form) });
+  if (!r.ok) throw new Error(`Anmeldung abgelehnt (${r.status})`);
+  const d = await r.json();
+  return { access: d.access_token, refresh: d.refresh_token, bis: Date.now() + (Number(d.expires_in) || 1800) * 1000 };
+}
+
+let zugang = null;
+async function frischerToken() {
+  if (zugang && zugang.access && Date.now() < zugang.bis - 60000) return zugang.access;
+  const neu = await token({ grant_type: "refresh_token", refresh_token: zugang.refresh, client_id: CLIENT_ID });
+  zugang = { ...zugang, access: neu.access, bis: neu.bis };
+  zugangMerken(zugang);
+  return zugang.access;
+}
+
+/* ---------------- WebSocket und ein kleines „hass“-Objekt wie in Home Assistant ---------------- */
+let ws = null, nr = 1, offen = {}, states = {}, services = {}, user = null, config = null, panel = null, takt = null, abo = null;
+
+function wsSenden(msg) {
+  return new Promise((ok, nein) => {
+    if (!ws || ws.readyState !== 1) return nein(new Error("Keine Verbindung zu Home Assistant"));
+    const id = nr++;
+    offen[id] = { ok, nein };
+    ws.send(JSON.stringify({ ...msg, id }));
+  });
+}
+
+async function callApi(method, path, data) {
+  const t = await frischerToken();
+  const r = await fetch(`${HA}/api/${path}`, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: data !== undefined ? JSON.stringify(data) : undefined });
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  const ct = r.headers.get("content-type") || "";
+  return ct.includes("json") ? r.json() : r.text();
+}
+
+function hassBauen() {
+  return {
+    states, services, user, config,
+    language: "de", selectedLanguage: "de",
+    locale: { language: "de", number_format: "language", time_format: "24", date_format: "language", first_weekday: "language" },
+    themes: { darkMode: matchMedia("(prefers-color-scheme: dark)").matches, themes: {} },
+    connected: !!(ws && ws.readyState === 1),
+    callWS: (msg) => wsSenden(msg),
+    callService: (domain, service, serviceData, target) => wsSenden({ type: "call_service", domain, service, service_data: serviceData || {}, ...(target ? { target } : {}) }),
+    callApi,
+  };
+}
+
+function weitergeben() {
+  if (takt) return;
+  takt = setTimeout(() => {
+    takt = null;
+    if (panel) panel.hass = hassBauen();
+  }, 700);
+}
+
+async function verbinden() {
+  const t = await frischerToken();
+  const url = HA.replace(/^http/, "ws") + "/api/websocket";
+  await new Promise((fertig, fehler) => {
+    ws = new WebSocket(url);
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.type === "auth_required") ws.send(JSON.stringify({ type: "auth", access_token: t }));
+      else if (m.type === "auth_ok") fertig();
+      else if (m.type === "auth_invalid") fehler(new Error("Zugang ungültig"));
+      else if (m.type === "result") {
+        const o = offen[m.id];
+        if (!o) return;
+        if (m.id !== abo) delete offen[m.id];
+        m.success ? o.ok(m.result) : o.nein(Object.assign(new Error((m.error && m.error.message) || "Fehler"), { code: m.error && m.error.code }));
+      } else if (m.type === "event" && m.id === abo) {
+        const d = m.event && m.event.data;
+        if (!d) return;
+        states = { ...states };
+        if (d.new_state) states[d.entity_id] = d.new_state;
+        else delete states[d.entity_id];
+        weitergeben();
+      }
+    };
+    ws.onerror = () => fehler(new Error("Home Assistant nicht erreichbar"));
+    ws.onclose = () => {
+      Object.values(offen).forEach((o) => o.nein(new Error("Verbindung getrennt")));
+      offen = {};
+      $("hz-verbindung").style.display = "block";
+      setTimeout(() => neuVerbinden(), 3000);
+    };
+  });
+  const liste = await wsSenden({ type: "get_states" });
+  states = {};
+  for (const s of liste) states[s.entity_id] = s;
+  services = await wsSenden({ type: "get_services" }).catch(() => ({}));
+  user = await wsSenden({ type: "auth/current_user" }).catch(() => null);
+  config = await wsSenden({ type: "get_config" }).catch(() => null);
+  abo = nr;
+  offen[abo] = { ok: () => {}, nein: () => {} };
+  await wsSenden({ type: "subscribe_events", event_type: "state_changed" }).catch(() => {});
+  $("hz-verbindung").style.display = "none";
+  $("hz-nurlesen").style.display = user && !user.is_admin ? "block" : "none";
+}
+
+let verbindet = false;
+async function neuVerbinden() {
+  if (verbindet) return;
+  verbindet = true;
+  try {
+    await verbinden();
+    if (panel) panel.hass = hassBauen();
+  } catch (e) {
+    if (/abgelehnt|ungültig/.test(e.message)) return abmelden();
+    setTimeout(() => { verbindet = false; neuVerbinden(); }, 5000);
+    return;
+  } finally {
+    verbindet = false;
+  }
+}
+
+async function start() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("app-sw.js").catch(() => {});
+  const q = new URLSearchParams(location.search);
+  zugang = zugangLesen();
+  if (q.get("code")) {
+    text("melde an …");
+    const erwartet = sessionStorage.getItem("hz_state");
+    if (erwartet && q.get("state") !== erwartet) return anmeldeSeite("Anmeldung passt nicht zusammen – bitte noch einmal.");
+    try {
+      zugang = await token({ grant_type: "authorization_code", code: q.get("code"), client_id: CLIENT_ID });
+      zugangMerken(zugang);
+    } catch (e) {
+      return anmeldeSeite(e.message);
+    }
+    history.replaceState(null, "", location.pathname);
+  }
+  if (!zugang || !zugang.refresh) return anmeldeSeite();
+  text("verbinde mit Home Assistant …");
+  try {
+    await verbinden();
+  } catch (e) {
+    if (/abgelehnt|ungültig/.test(e.message)) {
+      try { localStorage.removeItem(SPEICHER); } catch (x) {}
+      return anmeldeSeite("Der Zugang ist abgelaufen – bitte neu anmelden.");
+    }
+    text(`${e.message} – versuche es gleich noch einmal …`, true);
+    setTimeout(() => location.reload(), 8000);
+    return;
+  }
+  text("lade die Hauszentrale …");
+  await import("./s21-heizung-panel.js");
+  await customElements.whenDefined("s21-heizung-panel");
+  panel = document.createElement("s21-heizung-panel");
+  panel.panel = { config: {} };
+  panel.narrow = innerWidth < 870;
+  panel.hass = hassBauen();
+  $("app").replaceChildren(panel);
+  addEventListener("resize", () => { if (panel) panel.narrow = innerWidth < 870; });
+  const leiste = document.createElement("div");
+  leiste.id = "hz-leiste";
+  leiste.innerHTML = `<button id="hz-ab" title="Auf diesem Gerät abmelden">Abmelden</button>`;
+  document.body.appendChild(leiste);
+  $("hz-ab").onclick = () => { if (confirm("Auf diesem Gerät abmelden?")) abmelden(); };
+  // nach dem Aufwachen (Handy) sofort frische Werte
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && (!ws || ws.readyState !== 1)) neuVerbinden();
+  });
+}
+
+start();
+</script>
+</body>
+</html>

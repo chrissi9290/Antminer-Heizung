@@ -12,7 +12,7 @@ import time
 from datetime import date, timedelta
 from typing import Any
 
-QUELLEN = ("pv", "akku", "netz")
+QUELLEN = ("pv", "akku", "v2h", "netz")
 SENKEN = ("haus", "miner", "wp", "auto", "km", "akku_laden", "einsp")
 TAKT_S = 60
 
@@ -50,10 +50,13 @@ def verteilen(f: dict[str, Any], haus_ersatz: float | None = None) -> tuple[dict
             pv_eigen -= x
         r_sum = sum(rest.values())
         if r_sum > 0:
-            anteile = {"pv": min(pv_eigen, r_sum), "akku": 0.0, "netz": 0.0}
+            anteile = {"pv": min(pv_eigen, r_sum), "akku": 0.0, "v2h": 0.0, "netz": 0.0}
             offen = r_sum - anteile["pv"]
             anteile["akku"] = min(entladen, offen)
             offen -= anteile["akku"]
+            # Auto gibt per bidirektionalem Laden ans Haus ab (eigene Quelle, nicht Netz)
+            anteile["v2h"] = min(max(0.0, float(f.get("v2h") or 0)), offen)
+            offen -= anteile["v2h"]
             anteile["netz"] = max(0.0, offen)
             for q, menge in anteile.items():
                 if menge <= 0:

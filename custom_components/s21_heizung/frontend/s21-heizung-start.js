@@ -1,7 +1,7 @@
 /* Einrichtungs-Assistent ab 6.0: Energie zuerst (PV, Speicher, Tarif, Wärmepumpe, E-Auto) – der Miner ist ein Bonus.
    Nutzt die Schritte des bisherigen Assistenten für Miner, Puffer und Pumpen weiter. */
 
-import { bidiRegister } from "./s21-heizung-direkt.js?v=7.0.6";
+import { bidiRegister } from "./s21-heizung-direkt.js?v=7.1.0";
 
 export const START_CSS = `
 .wz-hat { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 8px 0 12px; }
