@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,10 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
     if kessel not in KESSEL_ARTEN:
         kessel = "oel" if float(s.get("oel_aktiv") or 0) else "keiner"
     s["kessel"] = kessel
+    if isinstance(s.get("geraete"), list):
+        from .geraete.manager import geraete_entdoppeln
+
+        s["geraete"] = geraete_entdoppeln(s["geraete"])
     if isinstance(s.get("pv_seit"), str):
         try:
             from datetime import datetime as _dt
@@ -117,6 +122,11 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
                 s[f"a{n}_kwp{j}"], s[f"a{n}_neigung{j}"], s[f"a{n}_ausrichtung{j}"] = kwp, neig, aus
             s[f"a{n}_wr_max_kw"] = s.get("pv_wr_max_kw" if w == 1 else f"wr{w}_max_kw", 0)
         s["pv_anlagen"] = float(max(1, len(wrs)))
+    for k, lo, hi in (("pv_anlagen", 1, 5), ("speicher_anzahl", 0, 5)):
+        try:
+            s[k] = float(max(lo, min(hi, int(float(s.get(k) or lo)))))
+        except (TypeError, ValueError):
+            s[k] = float(lo)
     if str(s.get("prog_quelle") or "") not in ("eigen", "extern"):
         s["prog_quelle"] = "eigen"
     if str(s.get("prog_modell") or "") not in ("openmeteo", "wetter"):
@@ -141,7 +151,7 @@ def ausstattung(s: dict[str, Any], gespeichert: dict[str, Any], rollen: Any) -> 
         s["dyn_steuern"] = 0.0
         s["netzladen_aktiv"] = 0.0
     if "hat_speicher" not in gespeichert:
-        s["hat_speicher"] = 1.0 if any((rollen or {}).get(r) for r in ("speicher_soc", "speicher_leistung", "speicher2_soc", "speicher3_soc")) else 0.0
+        s["hat_speicher"] = 1.0 if any((rollen or {}).get(r) for r in ("speicher_soc", "speicher_leistung", "speicher2_soc", "speicher3_soc", "speicher4_soc", "speicher5_soc")) else 0.0
     if "solar_seite" not in gespeichert:
         s["solar_seite"] = 1.0 if (rollen or {}).get("pv_erzeugung") else 0.0
     if "ww_vorhanden" not in gespeichert:
@@ -609,7 +619,7 @@ def _stored_roles(entry: ConfigEntry) -> dict[str, str]:
     return {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or {k: v for k, v in entry.data.items() if k != SETTINGS_KEY}
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/export"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/export", vol.Optional("gelernt", default=True): bool, vol.Optional("ohne_passwoerter", default=False): bool})
 @websocket_api.require_admin
 @callback
 def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -618,7 +628,45 @@ def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     if entry is None:
         connection.send_error(msg["id"], "not_configured", "Hauszentrale ist nicht eingerichtet")
         return
-    connection.send_result(msg["id"], _export_daten(hass, entry))
+    daten = _export_daten(hass, entry)
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if msg.get("gelernt") and ctrl is not None:
+        try:
+            import json
+
+            daten["gelernt"] = json.loads(json.dumps(ctrl.speicherstand(), default=str))
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Sicherung: Gelerntes nicht exportierbar", exc_info=True)
+    if msg.get("ohne_passwoerter"):
+        daten = _ohne_geheimnisse(daten)
+    connection.send_result(msg["id"], daten)
+
+
+def _geheimnisse_behalten(neu: dict[str, Any], alt: dict[str, Any]) -> dict[str, Any]:
+    """Sicherung ohne Passwörter: leere Passwörter/Schlüssel durch die schon gespeicherten ersetzen."""
+    for k, v in list(neu.items()):
+        if GEHEIM.search(k) and v == "" and alt.get(k):
+            neu[k] = alt[k]
+    if isinstance(neu.get("geraete"), list):
+        bisher = {g.get("id"): g for g in alt.get("geraete") or [] if isinstance(g, dict)}
+        for g in neu["geraete"]:
+            if isinstance(g, dict) and g.get("id") in bisher:
+                for k in [k for k in g if GEHEIM.search(k)]:
+                    if g[k] == "" and bisher[g["id"]].get(k):
+                        g[k] = bisher[g["id"]][k]
+    return neu
+
+
+GEHEIM = re.compile(r"(passwort|password|token|secret|api_key|zugang)", re.I)
+
+
+def _ohne_geheimnisse(d: Any) -> Any:
+    """Passwörter/Schlüssel leeren – zum Weitergeben einer Sicherung."""
+    if isinstance(d, dict):
+        return {k: ("" if GEHEIM.search(str(k)) and isinstance(v, str) else _ohne_geheimnisse(v)) for k, v in d.items()}
+    if isinstance(d, list):
+        return [_ohne_geheimnisse(x) for x in d]
+    return d
 
 
 def _export_daten(hass: HomeAssistant, entry: ConfigEntry, version: str = VERSION) -> dict[str, Any]:
@@ -752,8 +800,8 @@ async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         for key, value in (data.get("zuordnung") or {}).items():
             if key in ROLE_KEYS:
                 roles[key] = cv.entity_id(value) if value else ""
-        settings = _validate_settings(data.get("einstellungen") or {}, ignore_unknown=True)
-    except vol.Invalid as err:
+        settings = _validate_settings(_geheimnisse_behalten(dict(data.get("einstellungen") or {}), _settings(entry)), ignore_unknown=True)
+    except (vol.Invalid, ValueError) as err:
         connection.send_error(msg["id"], "invalid_backup", f"Sicherung fehlerhaft: {err}")
         return
     options = {**_stored_roles(entry), **roles, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **settings}}
@@ -774,11 +822,18 @@ async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         if option and st and option in (st.attributes.get("options") or []):
             await hass.services.async_call("select", "select_option", {"entity_id": default, "option": option}, blocking=True)
     ctrl = hass.data.get(DOMAIN, {}).get("controller")
-    if ctrl and isinstance(data.get("abkuehlung"), dict):
+    gelernt = False
+    if ctrl and isinstance(data.get("gelernt"), dict) and data["gelernt"] and getattr(ctrl, "_store", None):
+        # alles Gelernte zurückschreiben und die Hauszentrale neu laden (lädt es dann wie nach einem Neustart)
+        ctrl._kein_speichern = True
+        await ctrl._store.async_save(data["gelernt"])
+        hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+        gelernt = True
+    elif ctrl and isinstance(data.get("abkuehlung"), dict):
         ctrl.set_kurve(data["abkuehlung"])
     connection.send_result(
         msg["id"],
-        {"zuordnungen": len(roles), "einstellungen": len(settings), "grenzwerte": gesetzt, "entities": _entities(entry), "settings": _settings(entry)},
+        {"zuordnungen": len(roles), "einstellungen": len(settings), "grenzwerte": gesetzt, "gelernt": gelernt, "entities": _entities(entry), "settings": _settings(entry)},
     )
 
 
@@ -1561,7 +1616,7 @@ async def ws_geraete(hass: HomeAssistant, connection: websocket_api.ActiveConnec
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/effizienz",
-        vol.Optional("aktion", default="daten"): vol.In(["daten", "waswaere", "tarife", "briefing"]),
+        vol.Optional("aktion", default="daten"): vol.In(["daten", "waswaere", "tarife", "briefing", "wt_neu"]),
         vol.Optional("plus_kwp"): vol.Coerce(float),
     }
 )
@@ -1577,6 +1632,11 @@ async def ws_effizienz(hass: HomeAssistant, connection: websocket_api.ActiveConn
             res = await ctrl.effizienz.tarif_vergleich()
         elif msg["aktion"] == "briefing":
             res = ctrl.effizienz.briefing()
+        elif msg["aktion"] == "wt_neu":
+            if not ctrl.wtcheck.neuzustand_setzen():
+                raise ValueError("Noch keine Messungen – der Miner muss erst eine Weile ruhig laufen")
+            ctrl.save()
+            res = ctrl.effizienz.anzeige()
         elif msg["aktion"] == "waswaere":
             res = ctrl.effizienz.was_waere(max(0.0, min(50.0, float(msg.get("plus_kwp") or 0))))
         else:
@@ -1763,6 +1823,124 @@ def ws_zuruecksetzen(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
         return
     connection.send_result(msg["id"], {"erledigt": ctrl.zuruecksetzen(msg["statistik"], msg["gelernt"])})
+
+
+# Was beim Neustart bei null auf Wunsch erhalten bleibt (alles andere geht auf Werkszustand)
+NULL_GERAETE = ("geraete",)
+NULL_PUSH = ("notify_dienst",)
+
+
+def null_einstellungen(alt: dict[str, Any], geraete: bool, push: bool) -> dict[str, Any]:
+    """Neue gespeicherte Einstellungen für den Neustart bei null: leer bis auf das, was behalten werden soll."""
+    neu: dict[str, Any] = {}
+    if geraete and isinstance(alt.get("geraete"), list):
+        neu["geraete"] = alt["geraete"]
+    if push and alt.get("notify_dienst"):
+        neu["notify_dienst"] = alt["notify_dienst"]
+    return neu
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/nullstart",
+        vol.Optional("geraete_behalten", default=True): bool,
+        vol.Optional("push_behalten", default=True): bool,
+        vol.Optional("einstellungen", default=True): bool,
+        vol.Optional("ha_verlauf", default=True): bool,
+        vol.Required("bestaetigt"): vol.All(str, vol.In(["NULL"])),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_nullstart(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Alles auf null – nur die Sensor-Zuordnung bleibt (und auf Wunsch Geräte/Push). Vorher automatische Sicherung."""
+    import json
+
+    from homeassistant.helpers import entity_registry as er
+    from homeassistant.helpers.storage import Store
+
+    entry = _entry(hass)
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if entry is None or ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    erledigt: list[str] = []
+    # 1. Sicherung des alten Stands (mit allem Gelernten) – falls man doch zurück will
+    try:
+        daten = _export_daten(hass, entry)
+        daten["gelernt"] = json.loads(json.dumps(ctrl.speicherstand(), default=str))
+        ordner = Path(hass.config.path(BACKUP_DIR))
+        name = f"sicherung_{VERSION}_vor_nullstart_{time.strftime('%Y-%m-%d_%H-%M')}.json"
+
+        def schreiben() -> None:
+            ordner.mkdir(exist_ok=True)
+            (ordner / name).write_text(json.dumps(daten, ensure_ascii=False, indent=1), encoding="utf-8")
+
+        await hass.async_add_executor_job(schreiben)
+        erledigt.append(f"Sicherung {name}")
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("Hauszentrale: Sicherung vor dem Nullstart fehlgeschlagen", exc_info=True)
+    # 2. Gelerntes, Statistiken, Zähler, Verläufe der Hauszentrale löschen
+    ctrl._kein_speichern = True
+    await ctrl._store.async_save({})
+    for key in ("s21_heizung.vorschau",):
+        try:
+            await Store(hass, 1, key).async_save({})
+        except Exception:  # noqa: BLE001
+            pass
+    for z in list(hass.data.get(DOMAIN, {}).get("zaehler_sensoren") or []):
+        try:
+            z.zuruecksetzen()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Zähler nicht zurückgesetzt", exc_info=True)
+    erledigt.append("Statistiken, Zähler und Gelerntes")
+    # eigenes CSV-Archiv beiseitelegen (nicht löschen) – das neue beginnt heute
+    try:
+        from .archiv import ORDNER as ARCHIV
+
+        quelle = Path(hass.config.path(ARCHIV))
+
+        def verschieben() -> bool:
+            if quelle.exists() and any(quelle.iterdir()):
+                quelle.rename(quelle.with_name(f"{ARCHIV}_vor_null_{time.strftime('%Y-%m-%d_%H-%M')}"))
+                return True
+            return False
+
+        if await hass.async_add_executor_job(verschieben):
+            erledigt.append("CSV-Archiv beiseitegelegt")
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Archiv nicht verschoben", exc_info=True)
+    # 3. Verlauf in Home Assistant: nur die eigenen Entitäten der Hauszentrale (nie die zugeordneten Sensoren)
+    if msg["ha_verlauf"]:
+        eigene = {e.entity_id for e in er.async_get(hass).entities.values() if e.platform == DOMAIN}
+        eigene |= {st.entity_id for st in hass.states.async_all() if st.entity_id.startswith(("sensor.hauszentrale_", "binary_sensor.hauszentrale_"))}
+        if eigene and "recorder" in hass.config.components:
+            try:
+                from homeassistant.components.recorder import get_instance
+
+                get_instance(hass).async_clear_statistics(sorted(eigene))
+                await hass.services.async_call("recorder", "purge_entities", {"entity_id": sorted(eigene), "keep_days": 0}, blocking=False)
+                erledigt.append(f"Verlauf von {len(eigene)} Hauszentrale-Entitäten")
+            except Exception:  # noqa: BLE001
+                _LOGGER.warning("Hauszentrale: Verlauf nicht gelöscht", exc_info=True)
+    # 4. Einstellungen auf Werkszustand – Sensor-Zuordnung bleibt
+    if msg["einstellungen"]:
+        alt = dict(entry.options.get(SETTINGS_KEY, {}))
+        neu = null_einstellungen(alt, msg["geraete_behalten"], msg["push_behalten"])
+        rollen = dict(_stored_roles(entry))
+        if not msg["geraete_behalten"]:
+            # Rollen, die auf gelöschte Geräte der Hauszentrale zeigen, freimachen
+            rollen = {k: ("" if str(v).startswith("sensor.hauszentrale_") else v) for k, v in rollen.items()}
+        hass.config_entries.async_update_entry(entry, options={**rollen, SETTINGS_KEY: neu})
+        for key, spec in NUMBERS.items():
+            try:
+                await hass.services.async_call("number", "set_value", {"entity_id": NUMBER_ENTITY.format(key), "value": spec[1]}, blocking=False)
+            except Exception:  # noqa: BLE001
+                pass
+        erledigt.append("Einstellungen auf Werkszustand" + (" (Geräte behalten)" if msg["geraete_behalten"] and neu.get("geraete") else ""))
+    _LOGGER.warning("Hauszentrale: Neustart bei null – %s", "; ".join(erledigt))
+    hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+    connection.send_result(msg["id"], {"erledigt": erledigt})
 
 
 @websocket_api.websocket_command(
@@ -2052,7 +2230,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

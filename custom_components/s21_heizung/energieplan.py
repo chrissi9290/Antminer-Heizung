@@ -860,6 +860,8 @@ class Energieplan:
             if t == h0:
                 dauer = max(0.1, 1 - (jetzt.minute * 60 + jetzt.second) / 3600)
             p = c.preise.get(t) if dyn else fest
+            if p is not None and hasattr(c, "m3_delta"):
+                p = p + c.m3_delta(t)  # §14a Modul 3 auch bei festem Tarif / Preis-Sensor
             gesch = False
             if p is None:
                 ct = c.ki.preis_schaetzung(t, [(k, c.preise[k] * 100) for k in bekannt[-24:]]) if hasattr(c, "ki") else None
@@ -957,6 +959,7 @@ class Energieplan:
             p["wp_gelernt"] = len(self.wp_punkte) if wp_regression(self.wp_punkte) else 0
             if ns:
                 p["notstrom"] = ns.anzeige()
+            p["autos"] = self._autos_planen(stunden, jetzt)
             self.plan = p
             self._soc_plan = (p["stunden"][0]["soc"] if p.get("stunden") else None)
             self.fehler = ""
@@ -964,6 +967,44 @@ class Energieplan:
             _LOGGER.warning("Energieplan: Rechnen fehlgeschlagen", exc_info=True)
             self.fehler = f"{type(err).__name__}: {err}"
             self.plan = {"ok": False, "grund": self.fehler}
+
+    # ---------------------------------------------- Bidirektionales Laden (Auto als Speicher)
+    def _autos_planen(self, stunden: list[dict[str, Any]], jetzt: datetime) -> dict[str, Any]:
+        from .geraete.bidi import auto_planen
+
+        g = getattr(self.c, "geraete", None)
+        if not g or not hasattr(g, "bidi"):
+            return {}
+        out = {}
+        for x in g.bidi():
+            cfg = dict(x.cfg)
+            cfg["verschleiss_ct"] = _f(self.cfg("ep_verschleiss_ct", 2), 2) + 1
+            soc = x.werte.get("soc")
+            out[x.cfg["id"]] = {"name": x.cfg["name"], "soc": soc, "stunden": auto_planen(stunden, jetzt, None if soc is None else _f(soc), cfg)}
+        return out
+
+    def _autos_setzen(self) -> None:
+        g = getattr(self.c, "geraete", None)
+        if not g or not hasattr(g, "bidi"):
+            return
+        from homeassistant.util import dt as dt_util
+
+        jetzt = dt_util.now()
+        ns = getattr(self.c, "notstrom", None)
+        warn, ng = ns.aktiv() if ns else (False, "")
+        for x in g.bidi():
+            aktion, grund = "normal", ""
+            for st in ((self.plan.get("autos") or {}).get(x.cfg["id"]) or {}).get("stunden") or []:
+                try:
+                    t0 = datetime.fromisoformat(str(st.get("t")))
+                except ValueError:
+                    continue
+                if t0 <= jetzt < t0 + timedelta(hours=1):
+                    aktion, grund = st.get("aktion") or "normal", st.get("grund") or ""
+                    break
+            if warn:
+                aktion, grund = "laden", f"{ng} – Auto voll halten"
+            g.bidi_plan_setzen(x.cfg["id"], aktion, grund)
 
     # ---------------------------------------------- Verbraucher mit Zeitfenster
     def _lasten(self, jetzt: datetime) -> list[dict[str, Any]]:
@@ -1163,6 +1204,10 @@ class Energieplan:
         if mw:
             wp, wg = mw["modus"], "von Hand bis " + _lt(mw["bis"]).strftime("%H:%M")
         self.wp_jetzt, self.wp_jetzt_grund = wp, wg
+        try:
+            self._autos_setzen()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Energieplan: Autos nicht gesetzt", exc_info=True)
         if self.aktiv():
             await self._lasten_schalten(dt_l if getattr(self, "_lasten_alt", False) else 0.0)
             self._lasten_alt = True
@@ -1308,6 +1353,7 @@ class Energieplan:
             "lasten_cfg": self.cfg("ep_lasten", []) or [], "lasten_lauf": self.lasten_lauf, "kontrolle": self.kontrolle(),
             "geraete": self.c.geraete.anzeige() if getattr(self.c, "geraete", None) else {},
             "notstrom": self.c.notstrom.anzeige() if getattr(self.c, "notstrom", None) else {},
+            "ausfall": self.c.ausfall.anzeige() if getattr(self.c, "ausfall", None) else {},
             "verlauf_tage": round(len(self.verlauf) / 24, 1),
         }
 

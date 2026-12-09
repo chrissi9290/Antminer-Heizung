@@ -19,5 +19,5 @@
   "requirements": [
     "argon2-cffi>=21.3.0"
   ],
-  "version": "6.5.0"
+  "version": "7.0.0"
 }

@@ -75,7 +75,7 @@ class Waermequellen:
             self.sg_grund = ""
             return
         if ep is not None:
-            gesperrt = bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()
+            gesperrt = ((bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()) or c.ausfall_wp_gesperrt())
             ziel = 1 if gesperrt else ep[0]
             halte = _f(c.cfg("wp_halte_min"), 15) * 60
             hand = c.eplan._man("wp") is not None
@@ -88,7 +88,7 @@ class Waermequellen:
             self.sg_grund = "Sperre (§14a)" if gesperrt else ep[1]
             return
         if strat is not None:
-            gesperrt = bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()
+            gesperrt = ((bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()) or c.ausfall_wp_gesperrt())
             ziel = 1 if gesperrt else strat
             halte = _f(c.cfg("wp_halte_min"), 15) * 60
             if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1:
@@ -106,7 +106,7 @@ class Waermequellen:
         voll = p is not None and p >= _f(c.cfg("wp_puffer_max"), 55)
         rent = c.rent or {}
         lohnt = wp_lohnt(_f(c.cfg("wp_jaz"), 3.5), _f(rent.get("waerme_ct"), 10), _f(rent.get("mining_ct"), 8))
-        ziel = sg_stufe(str(c.cfg("wp_vorrang") or "auto"), ueb, _f(c.cfg("wp_sg_ab_w"), 1500), voll, lohnt, bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt())
+        ziel = sg_stufe(str(c.cfg("wp_vorrang") or "auto"), ueb, _f(c.cfg("wp_sg_ab_w"), 1500), voll, lohnt, ((bool(c.cfg("wp_sg_p14a")) and c.p14a_gedimmt()) or c.ausfall_wp_gesperrt()))
         halte = _f(c.cfg("wp_halte_min"), 15) * 60
         if ziel != self.sg and time.monotonic() - self._sg_at < halte and ziel != 1:
             return
