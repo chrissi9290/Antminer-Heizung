@@ -152,8 +152,15 @@ n_alt = len(calls); h._at = time.monotonic() - 60; h.tick(); assert len(calls) =
 SET["heizopt"] = {}
 
 # --- 8 Fenster ohne Kontakt (Kinderzimmer hat Kontakt → nicht überwacht)
+# 7.2.1: ein einzelner Sprung zählt nicht mehr, nur ein gleichmäßiger Sturz über mehrere Minuten (bei kaltem Wetter)
+AUSSEN["a"] = 0.0
 IST["wohn"] = 21.0; h._fenster_pruefen(time.time() - 200)
 IST["wohn"] = 19.9; h._fenster_pruefen(time.time())
+assert not h.fenster_virtuell("wohn"), "einzelner Sprung darf nicht auslösen"
+h._temp_hist.clear()
+_t0 = time.time() - 480
+for _i, _w in enumerate([20.0, 20.0, 20.0, 20.0, 19.6, 19.2, 18.8, 18.4, 18.0]):
+    IST["wohn"] = _w; h._fenster_pruefen(_t0 + _i * 60)
 assert h.fenster_virtuell("wohn") and not h.fenster_virtuell("kind"), h.fenster_v
 print("fenster", h.hinweise[0]["text"])
 
