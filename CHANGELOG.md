@@ -2,6 +2,16 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.2.1
+
+- **Fenster-offen-Erkennung ohne Kontakt** (🔧 Heizung optimieren › „Fenster-offen-Erkennung über die Temperatur“) deutlich vorsichtiger:
+  - Vergleich mit dem Median vor 3–6 min statt mit dem Höchstwert – ein einzelner Ausreißer nach oben löst nicht mehr aus
+  - mindestens 3 Messwerte über ≥ 3 min; ein einzelner Sprung (Messfehler, Fühlerwechsel, Thermostat offline) zählt nicht
+  - nur wenn es draußen mindestens 5 K kälter ist als drinnen
+  - ohne Raumfühler (nur Thermostat-Temperatur) 0,5 K höhere Schwelle und keine Erkennung, solange der Raum über dem Soll lag (der Fühler am Heizkörper kühlt nach dem Schließen des Ventils ab)
+  - endet von selbst, sobald die Temperatur wieder um 0,3 K steigt
+  - vermutete Fenster heißen „🪟 offen?“ / „Fenster offen? (Temperatursturz …)“; Knopf **„War nicht offen“** beendet sofort, gibt dem Raum 2 h Ruhe und macht die Erkennung dort dauerhaft 0,3 K unempfindlicher (bis +1,5 K, wird gespeichert)
+
 ## 7.2.0
 
 - **Neue Seite „☀️ Heute“** mit vier Karten:

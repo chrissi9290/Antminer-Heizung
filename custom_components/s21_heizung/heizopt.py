@@ -83,6 +83,9 @@ class Heizopt:
         self.tage: dict[str, dict[str, Any]] = {}
         self.fenster_v: dict[str, float] = {}
         self._temp_hist: dict[str, list[tuple[float, float]]] = {}
+        self._fenster_tief: dict[str, float] = {}
+        self._fenster_pause: dict[str, float] = {}
+        self._fenster_extra: dict[str, float] = {}  # gelernt je Raum (K), aus „war nicht offen“
         self.exp: dict[str, Any] = {}
         self.vl: dict[str, Any] = {"verlauf": []}
         self._bericht_monat = ""
@@ -97,6 +100,7 @@ class Heizopt:
         self.exp = dict(d.get("exp") or {})
         self.vl = dict(d.get("vl") or {"verlauf": []})
         self._bericht_monat = str(d.get("bericht_monat") or "")
+        self._fenster_extra = {str(k): float(v) for k, v in (d.get("fenster_extra") or {}).items() if isinstance(v, (int, float))}
 
     def daten(self) -> dict[str, Any]:
         tage = dict(sorted(self.tage.items())[-400:])
@@ -105,7 +109,7 @@ class Heizopt:
         for k, v in tage.items():
             if k < grenze:
                 v.pop("raum", None)
-        return {"tage": tage, "exp": self.exp, "vl": {**self.vl, "verlauf": (self.vl.get("verlauf") or [])[-30:]}, "bericht_monat": self._bericht_monat}
+        return {"tage": tage, "exp": self.exp, "vl": {**self.vl, "verlauf": (self.vl.get("verlauf") or [])[-30:]}, "bericht_monat": self._bericht_monat, "fenster_extra": self._fenster_extra}
 
     def cfg(self) -> dict[str, Any]:
         try:
@@ -214,23 +218,78 @@ class Heizopt:
 
     # ------------------------------------------------------------ 8 Fenster ohne Kontakt
     def _fenster_pruefen(self, jetzt: float) -> None:
+        """Fenster ohne Kontakt: nur bei einem echten, gleichmäßigen Temperatursturz.
+
+        Früher reichte „höchster Wert der letzten 6 min − jetzt ≥ Schwelle“ – dadurch lösten Messsprünge, ein kurzer
+        Ausreißer nach oben oder das Abkühlen des Thermostat-Fühlers nach dem Schließen des Ventils aus. Jetzt:
+        - Vergleich mit dem Median vor 3–6 min (ein einzelner Ausreißer zählt nicht),
+        - mindestens 3 Messwerte über ≥ 3 min, der Abfall verteilt sich (kein einzelner Sprung ≥ 70 %),
+        - nur wenn es draußen mindestens 5 K kälter ist als drinnen,
+        - ohne Raumfühler (nur Thermostat-Temperatur) +0,5 K Schwelle, und nicht, solange der Raum über dem Soll lag,
+        - je Raum gelernt: jedes „war nicht offen“ macht die Erkennung dort 0,3 K unempfindlicher,
+        - endet von selbst, sobald die Temperatur wieder um 0,3 K steigt (Fenster zu – oder war gar nicht offen).
+        """
         cfg = self.cfg()
         if not cfg["fenster_auto"]:
+            self.fenster_v.clear()
             return
+        try:
+            aussen = self.c.aussen()
+        except Exception:  # noqa: BLE001
+            aussen = None
         for r in self._raeume():
+            rid = r["id"]
             if r.get("fenster"):
+                self.fenster_v.pop(rid, None)
                 continue  # echter Kontakt vorhanden
             ist = self.c.raeume.lern_ist(r)
             if ist is None:
                 continue
-            h = [x for x in self._temp_hist.get(r["id"], []) if jetzt - x[0] <= 360]
+            h = [x for x in self._temp_hist.get(rid, []) if jetzt - x[0] <= 420]
             if not h or abs(h[-1][1] - ist) >= 0.05 or jetzt - h[-1][0] >= 60:
                 h.append((jetzt, ist))
-            self._temp_hist[r["id"]] = h
-            hoch = max(x[1] for x in h)
-            if hoch - ist >= cfg["fenster_abfall"] and self.fenster_v.get(r["id"], 0) < jetzt:
-                self.fenster_v[r["id"]] = jetzt + cfg["fenster_min"] * 60
-                self._hinweis("fenster", f"{r['name']}: Temperatur fällt schnell ({_de(hoch)} → {_de(ist)} °C) – Fenster offen? Heizung {cfg['fenster_min']} min aus.")
+            self._temp_hist[rid] = h
+            # läuft gerade eine Vermutung: endet, sobald es wieder wärmer wird
+            if self.fenster_v.get(rid, 0) > jetzt:
+                tief = min(ist, self._fenster_tief.get(rid, ist))
+                self._fenster_tief[rid] = tief
+                if ist - tief >= 0.3:
+                    self.fenster_v.pop(rid, None)
+                continue
+            self._fenster_tief.pop(rid, None)
+            if jetzt < self._fenster_pause.get(rid, 0):
+                continue
+            alt = sorted(x[1] for x in h if 180 <= jetzt - x[0] <= 360)
+            if len(h) < 3 or not alt or jetzt - h[0][0] < 180:
+                continue
+            vorher = alt[len(alt) // 2]
+            abfall = vorher - ist
+            schwelle = cfg["fenster_abfall"] + float(self._fenster_extra.get(rid, 0.0))
+            quelle = self.c.raeume.quelle(r) if hasattr(self.c.raeume, "quelle") else "fuehler"
+            if quelle != "fuehler":
+                schwelle += 0.5
+                _ist, soll = self._ist_soll(r)
+                if soll is not None and vorher > soll + 0.3:
+                    continue  # Thermostat-Fühler kühlt nach dem Schließen ab – kein Fenster
+            if abfall < schwelle:
+                continue
+            if aussen is not None and aussen > ist - 5:
+                continue  # draußen kaum kälter – ein offenes Fenster würde nicht so schnell abkühlen
+            neu = [x[1] for x in h if jetzt - x[0] <= 360]
+            schritte = [max(0.0, a - b) for a, b in zip(neu, neu[1:])]
+            if not schritte or max(schritte) >= 0.7 * abfall:
+                continue  # ein einzelner Sprung: Messfehler oder Fühlerwechsel
+            self.fenster_v[rid] = jetzt + cfg["fenster_min"] * 60
+            self._fenster_tief[rid] = ist
+            self._hinweis("fenster", f"{r['name']}: Temperatur fällt schnell ({_de(vorher)} → {_de(ist)} °C) – Fenster offen? Heizung {cfg['fenster_min']} min aus.")
+
+    def fenster_nicht_offen(self, rid: str) -> None:
+        """Rückmeldung „war nicht offen“: sofort beenden, 2 h Ruhe in dem Raum und dort künftig 0,3 K unempfindlicher."""
+        self.fenster_v.pop(rid, None)
+        self._fenster_tief.pop(rid, None)
+        self._fenster_pause[rid] = time.time() + 2 * 3600
+        self._fenster_extra[rid] = round(min(1.5, float(self._fenster_extra.get(rid, 0.0)) + 0.3), 2)
+        self.c.save()
 
     def fenster_virtuell(self, rid: str) -> bool:
         return self.fenster_v.get(rid, 0) > time.time()

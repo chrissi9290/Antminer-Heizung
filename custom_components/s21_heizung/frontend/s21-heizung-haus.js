@@ -344,6 +344,7 @@ export function installHaus(cls, h) {
       if (!b) return;
       const t = b.closest("[data-rid]");
       const rid = t && t.dataset.rid;
+      if (b.dataset.rFno) return this._raeumeWs({ aktion: "fenster_nicht_offen", ziel: rid });
       if (b.dataset.rAlle) return this._raeumeWs({ aktion: "alle_modus", modus: b.dataset.rAlle });
       if (b.dataset.rModus) return this._raeumeWs({ aktion: "modus", ziel: rid, modus: b.dataset.rModus });
       if (b.dataset.rPm) {
@@ -521,11 +522,12 @@ export function installHaus(cls, h) {
           const l = live[r.id] || {};
           const boost = l.boost_bis && l.boost_bis * 1000 > Date.now();
           const rest = boost ? Math.max(1, Math.round((l.boost_bis * 1000 - Date.now()) / 60000)) : 0;
-          const icons = [l.heizt ? "🔥" : "", l.fenster ? "🪟 offen" : "", l.offline ? "📵 offline" : "", Number.isFinite(l.batterie) && l.batterie < 20 ? `🪫 ${fmt(l.batterie)} %` : ""].filter(Boolean).join(" ");
+          const icons = [l.heizt ? "🔥" : "", l.fenster ? (l.fenster_vermutet ? "🪟 offen?" : "🪟 offen") : "", l.offline ? "📵 offline" : "", Number.isFinite(l.batterie) && l.batterie < 20 ? `🪫 ${fmt(l.batterie)} %` : ""].filter(Boolean).join(" ");
           return `<div class="r-t ${l.heizt ? "heizt" : ""} ${boost ? "boost" : ""}" data-rid="${escapeHtml(r.id)}">
             <div class="k"><b>${escapeHtml(r.name)}</b><small>${icons}</small></div>
             <div class="t"><span class="ist">${Number.isFinite(l.ist) ? fmt(l.ist, 1) : "–"}°</span><span class="soll">→ ${l.soll == null ? "aus" : grad(l.soll)}${Number.isFinite(l.ziel) && l.ziel !== l.soll ? ` <small title="am Thermostat eingestellt (Raumsensor-Korrektur)">(Thermostat ${fmt(l.ziel, 1)})</small>` : ""}</span></div>
             <div class="g">${escapeHtml(l.grund || (Number(s.raeume_aktiv) ? "" : "Steuerung aus – oben einschalten"))}${Number.isFinite(l.rate) ? ` · heizt ${fmt(l.rate, 1)} K/h` : ""}</div>
+            ${l.fenster_vermutet ? `<div class="g" style="margin:4px 0"><button class="ghost small" data-r-fno="1" title="Die Hauszentrale hat aus einem schnellen Temperaturabfall auf ein offenes Fenster geschlossen. Stimmt das nicht, lernt sie für diesen Raum dazu.">✋ War nicht offen</button></div>` : ""}
             ${this._rKlima(l.klima)}
             ${this._rTagesbalken(r)}
             <div class="seg3"><button data-r-modus="auto" class="${r.modus === "auto" ? "on" : ""}">📅 Zeitplan</button><button data-r-modus="manuell" class="${r.modus === "manuell" ? "on" : ""}">✋ ${fmt(r.manuell, 1)} °C</button><button data-r-modus="aus" class="${r.modus === "aus" ? "on" : ""}">⏹ Aus</button></div>

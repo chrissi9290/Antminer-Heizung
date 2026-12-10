@@ -444,7 +444,9 @@ class Raeume:
             return None, "aus"
         if self.fenster_offen(r):
             ft = _f(cfg("r_fenster_temp"), 10)
-            return ft, f"Fenster offen ({ft:.1f} °C)".replace(".0 °C", " °C").replace(".5 °C", ",5 °C")
+            vermutet = not any((self._st(e) and self._st(e).state in ("on", "open", "true")) for e in self.fenster_ids(r))
+            txt = "Fenster offen? (Temperatursturz" if vermutet else "Fenster offen ("
+            return ft, (f"{txt}, {ft:.1f} °C)" if vermutet else f"{txt}{ft:.1f} °C)").replace(".0 °C", " °C").replace(".5 °C", ",5 °C")
         b = self.boost.get(r["id"])
         if b and b.get("bis", 0) > time.time():
             return float(b.get("temp") or 24), f"Boost bis {datetime.fromtimestamp(b['bis']).strftime('%H:%M')}"
@@ -659,6 +661,7 @@ class Raeume:
             out.append({
                 "id": r["id"], "name": r["name"], "modus": r["modus"], "ist": self.ist(r), "soll": z.get("soll"), "ziel": z.get("ziel"),
                 "grund": z.get("grund", ""), "fenster": self.fenster_offen(r), "heizt": self.heizt(r),
+                "fenster_vermutet": bool(not self.fenster_ids(r) and getattr(self.c, "heizopt", None) is not None and self.c.heizopt.fenster_virtuell(r["id"])),
                 "boost_bis": b.get("bis") if b and b.get("bis", 0) > time.time() else None,
                 "manuell": r["manuell"], "eco": r["eco"], "plan": r["plan"],
                 "rate": le.get("rate"), "lern_n": le.get("n", 0), "klima": self.klima(r),

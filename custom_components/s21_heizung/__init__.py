@@ -1089,7 +1089,7 @@ async def ws_kleinminer(hass: HomeAssistant, connection: websocket_api.ActiveCon
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/raeume",
-        vol.Required("aktion"): vol.In(["liste", "modus", "boost", "boost_aus", "alle_modus", "abwesend", "boost_alle"]),
+        vol.Required("aktion"): vol.In(["liste", "modus", "boost", "boost_aus", "alle_modus", "abwesend", "boost_alle", "fenster_nicht_offen"]),
         vol.Optional("an"): bool,
         vol.Optional("stunden"): vol.Coerce(float),
         vol.Optional("ziel", default=""): str,
@@ -1141,6 +1141,8 @@ async def ws_raeume(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         for raum in r["liste"]:
             if raum["modus"] != "aus":
                 ctrl.raeume.boost_setzen(raum["id"], float(msg.get("minuten") or cfg.get("r_boost_min") or 60), float(msg.get("temp") or cfg.get("r_boost_temp") or 24))
+    elif aktion == "fenster_nicht_offen":
+        ctrl.heizopt.fenster_nicht_offen(msg["ziel"])
     elif aktion == "abwesend":
         import time as _t
 
