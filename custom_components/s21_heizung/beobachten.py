@@ -12,7 +12,7 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 
-STATE: dict[str, Any] = {"aktiv": False, "log": deque(maxlen=80)}
+STATE: dict[str, Any] = {"aktiv": False, "log": deque(maxlen=80), "bilanz": {}}
 
 # Lesende Dienste dürfen immer – sie schalten nichts
 LESEN = {("homeassistant", "update_entity"), ("weather", "get_forecasts"), ("calendar", "get_events")}
@@ -30,6 +30,9 @@ def merken(text: str) -> None:
         log[0]["zeit"] = time.time()
         return
     log.appendleft({"zeit": time.time(), "text": text[:300], "anzahl": 1})
+    tag = time.strftime("%Y-%m-%d")
+    b = STATE["bilanz"].setdefault(tag, {"aktionen": 0, "summe": 0.0, "n": 0})
+    b["aktionen"] += 1
     _LOGGER.info("Hauszentrale (nur beobachten) würde: %s", text)
 
 
@@ -45,3 +48,29 @@ def blockiert(domain: str, service: str, daten: dict[str, Any] | None = None, re
 
 def liste() -> list[dict[str, Any]]:
     return list(STATE["log"])
+
+
+def plan_merken(tag: str, ersparnis_eur: float | None) -> None:
+    """Einmal je Stunde: was der Energieplan gegenüber „nichts tun“ für die nächsten Stunden einspart (Schätzung)."""
+    if ersparnis_eur is None:
+        return
+    b = STATE["bilanz"].setdefault(tag, {"aktionen": 0, "summe": 0.0, "n": 0})
+    b["summe"] += float(ersparnis_eur)
+    b["n"] += 1
+
+
+def bilanz() -> dict[str, Any]:
+    """Simulationsmodus: je Tag geschätzte Ersparnis (Mittel der stündlichen Plan-Ersparnis für die nächsten 24 h)."""
+    tage = {}
+    for d, b in sorted(STATE["bilanz"].items())[-30:]:
+        tage[d] = {"eur": round(b["summe"] / b["n"], 2) if b["n"] else None, "aktionen": b["aktionen"]}
+    werte = [t["eur"] for t in tage.values() if t["eur"] is not None]
+    return {"tage": tage, "summe": round(sum(werte), 2), "tage_n": len(werte), "aktionen": sum(t["aktionen"] for t in tage.values())}
+
+
+def laden(d: dict[str, Any] | None) -> None:
+    STATE["bilanz"] = {str(k): dict(v) for k, v in ((d or {}).get("bilanz") or {}).items() if isinstance(v, dict)}
+
+
+def daten() -> dict[str, Any]:
+    return {"bilanz": dict(sorted(STATE["bilanz"].items())[-60:])}

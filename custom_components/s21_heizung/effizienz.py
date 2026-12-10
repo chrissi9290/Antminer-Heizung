@@ -346,7 +346,33 @@ class Effizienz:
             return netz * 365 / (len(v) / 24), "gemessene Stunden (ohne Speicher gerechnet)"
         return None, ""
 
+    def _eigen_profil(self, idx: int) -> tuple[list[float] | None, float, int]:
+        """Stundenprofil aus der eigenen Energiefluss-Aufzeichnung (idx 1 = Netzbezug, 2 = Einspeisung):
+        Anteile je Uhrzeit, Summe kWh, Anzahl Tage mit Stundenwerten."""
+        bil = getattr(self.c, "flussbilanz", None)
+        if bil is None:
+            return None, 0.0, 0
+        prof = [0.0] * 24
+        tage = 0
+        for _d, t in (bil.energie().get("tage") or {}).items():
+            h = t.get("h")
+            if not h:
+                continue
+            tage += 1
+            for k, w in h.items():
+                try:
+                    prof[int(k)] += float(w[idx])
+                except (ValueError, IndexError, TypeError):
+                    pass
+        summe = sum(prof)
+        if tage < 3 or summe <= 0:
+            return None, summe, tage
+        return [x / summe for x in prof], summe, tage
+
     def _profil(self) -> list[float]:
+        eigen, _s, _n = self._eigen_profil(1)
+        if eigen:
+            return eigen
         v = self.c.eplan.verlauf
         prof = [0.0] * 24
         if len(v) >= 24 * 3:
@@ -404,7 +430,21 @@ class Effizienz:
         prof = self._profil()
         zeilen = [tarif_kosten(bezug, prof, spot, t, mwst) for t in tarife]
         guenstig = min((z for z in zeilen if z.get("eur") is not None), key=lambda z: z["eur"], default=None)
+        _p, _s, profil_tage = self._eigen_profil(1)
+        # Einspeisung: feste Vergütung gegen Börsenwert zu den Stunden, in denen du wirklich einspeist
+        einsp = None
+        ep_prof, ep_kwh, ep_tage = self._eigen_profil(2)
+        if ep_prof and ep_tage:
+            if spot is None:
+                spot = await self._spot_stunden()
+            jahr = ep_kwh * 365 / ep_tage
+            verg = _f(c.cfg("einspeiseverguetung"), 0.08)
+            einsp = {"kwh_jahr": round(jahr), "tage": ep_tage, "fest_ct": round(verg * 100, 2), "fest_eur": round(jahr * verg)}
+            if spot:
+                markt = sum(p * s for p, s in zip(ep_prof, spot))
+                einsp.update({"markt_ct": round(markt * 100, 2), "markt_eur": round(jahr * markt), "spot_tag_ct": round(sum(spot) / 24 * 100, 2)})
         return {"ok": True, "bezug_kwh": round(bezug), "quelle": quelle, "zeilen": zeilen, "guenstigste": guenstig["name"] if guenstig else None,
+                "profil": "eigene Stundenwerte" + (f" ({profil_tage} Tage)" if profil_tage else "") if _p else "geschätztes Profil", "einspeisung": einsp,
                 "spot_mittel_ct": round(sum(p * s for p, s in zip(prof, spot)) * 100, 2) if spot else None,
                 "hinweis": "Dynamisch: Börsenpreis der letzten 4 Wochen je Uhrzeit, gewichtet mit deinem Verbrauchsprofil – ohne dass du Verbraucher verschiebst. Mit Energieplan und Speicher wird es meist günstiger."}
 

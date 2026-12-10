@@ -2,6 +2,16 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.3.0
+
+- **Einrichtungs-Check mit Ampel** (⚙ › Check, Sicherung & Hilfe): Note 0–100 (−15 je Fehler, −5 je Hinweis) mit Ampel. Neue Prüfungen: eingefrorene Leistungssensoren (seit ≥ 3 h unverändert), PV-Erzeugung mitten in der Nacht, Speicher-Ladestand außerhalb 0–100 %, Push-Dienst fehlt oder existiert nicht mehr. Jeder Punkt hat **„Jetzt beheben“** (springt zur richtigen Seite und hebt das Feld hervor), dazu **„Test-Push senden“** (neue Schnittstelle `s21_heizung/push_test`)
+- **„Warum?“ erweitert:** Speicher (Plan dieser Stunde, Mittagsspitze, Konflikt, „regelt sich selbst“, Fehler), Wallbox und bidirektionale Autos (§14a, Rauchmelder-Sperre, Ziel/Abfahrt) und auffällige Räume (Fenster offen – auch vermutet –, zu kalt) – jeweils mit Knopf „Ändern ›“
+- **Übersetzungen** (Englisch, Niederländisch, Französisch, Spanisch) für Heute, Familie, Ersparnis, Mining-Bilanz, Energie-Karte, App/Tailscale, Check, Sicherungen und die neuen Einstellungen
+- **Nächtliche Sicherung:** jede Nacht um 3:17 Uhr mit allem Gelernten (Einstellung „Jede Nacht automatisch sichern“, Standard an), die letzten 14 Nächte bleiben; Sicherungen vor Updates werden getrennt davon (letzte 10) aufgehoben. Liste zeigt 🌙/⬆, mit „Einspielen“, Download und „Jetzt sichern“
+- **Nur beobachten – Simulations-Bilanz:** „Hättest du sie machen lassen: rund X € in N Tagen“ – Schätzung aus dem Energieplan (Mittel der stündlich gerechneten Plan-Ersparnis gegenüber „nichts tun“), dazu die Zahl der Schaltvorgänge. Wird gespeichert
+- **Tarif-Vergleich:** Verbrauchsprofil aus den eigenen Stundenwerten seit dem Nullstart; neu **Einspeisung: feste Vergütung gegen Börsenwert** zu den Uhrzeiten, in denen tatsächlich eingespeist wird
+- **Wetterwarnung zum Haus:** DWD-Warnungen ab einstellbarer Stufe (Standard „markant“) werden eingeordnet (Sturm, Gewitter/Hagel, Starkregen, Frost/Glätte, Hitze) und kommen mit passenden Tipps aufs Handy. Optional: Raffstores/Jalousien bei Sturm hochfahren, Rollläden bei Hitze tagsüber schließen (⚙ › Wetter & Müll)
+
 ## 7.2.1
 
 - **Fenster-offen-Erkennung ohne Kontakt** (🔧 Heizung optimieren › „Fenster-offen-Erkennung über die Temperatur“) deutlich vorsichtiger:

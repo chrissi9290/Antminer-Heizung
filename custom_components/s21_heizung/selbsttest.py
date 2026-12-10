@@ -34,11 +34,35 @@ def _erwartet(rolle: str, label: str) -> str | None:
     return None
 
 
+def art_leistung(rolle: str, label: str) -> bool:
+    return _erwartet(rolle, label) == "leistung" and rolle in ("pv_erzeugung", "netz", "haus", "verbrauch", "wp_leistung")
+
+
+def _fix(bereich: str, hilfe: str) -> dict[str, str] | None:
+    """Wohin „Jetzt beheben“ springt."""
+    h = hilfe.lower()
+    if "geräte" in h and "direkt" in h:
+        return {"view": "geraete"}
+    if "fahrplan" in h:
+        return {"view": "fahrplan"}
+    if "solar" in h:
+        return {"view": "solar"}
+    if "assistent" in h:
+        return {"aktion": "assistent"}
+    if bereich in ("Sensoren", "Einheiten", "Plausibilität", "Vorzeichen", "Wärmepumpe", "Energieplan"):
+        return {"view": "settings", "tab": "sensoren"}
+    if bereich in ("Einstellungen", "Steuerung", "Push"):
+        return {"view": "settings", "tab": "werte"}
+    if bereich == "Prognose":
+        return {"view": "solar"}
+    return None
+
+
 def pruefen(c: Any) -> dict[str, Any]:
     out: list[dict[str, str]] = []
 
-    def add(stufe: str, bereich: str, text: str, hilfe: str = "") -> None:
-        out.append({"stufe": stufe, "bereich": bereich, "text": text, "hilfe": hilfe})
+    def add(stufe: str, bereich: str, text: str, hilfe: str = "", fix: dict[str, str] | None = None) -> None:
+        out.append({"stufe": stufe, "bereich": bereich, "text": text, "hilfe": hilfe, "fix": fix or _fix(bereich, hilfe)})
 
     hass = c.hass
     labels = {k: de for g in GROUPS.values() for k, _d, _dom, de, _en in g}
@@ -51,11 +75,20 @@ def pruefen(c: Any) -> dict[str, Any]:
         name = labels[rolle]
         st = hass.states.get(eid)
         if st is None:
-            add("fehler", "Sensoren", f"{name}: {eid} gibt es nicht (mehr).", "Unter ⚙ Sensoren neu zuordnen – vielleicht umbenannt oder Gerät entfernt.")
+            add("fehler", "Sensoren", f"{name}: {eid} gibt es nicht (mehr).", "Unter ⚙ Sensoren neu zuordnen – vielleicht umbenannt oder Gerät entfernt.", {"view": "settings", "tab": "sensoren", "rolle": rolle})
             continue
         if st.state in ("unavailable", "unknown"):
-            add("warnung", "Sensoren", f"{name}: {eid} ist gerade „{st.state}“.", "Gerät erreichbar? Batterie, WLAN, Integration prüfen.")
+            add("warnung", "Sensoren", f"{name}: {eid} ist gerade „{st.state}“.", "Gerät erreichbar? Batterie, WLAN, Integration prüfen.", {"view": "settings", "tab": "sensoren", "rolle": rolle})
             continue
+        # eingefroren? Leistungswerte ändern sich normalerweise ständig
+        if art_leistung(rolle, name) and eid.split(".", 1)[0] == "sensor":
+            try:
+                alt_h = (time.time() - st.last_changed.timestamp()) / 3600 if getattr(st, "last_changed", None) else 0.0
+            except Exception:  # noqa: BLE001
+                alt_h = 0.0
+            w0 = _f(st.state)
+            if alt_h >= 3 and w0 is not None and abs(w0) > 5:
+                add("warnung", "Sensoren", f"{name}: zeigt seit {alt_h:.0f} h unverändert {w0:g} {st.attributes.get('unit_of_measurement') or ''} – eingefroren?", "Integration des Geräts neu laden oder Gerät neu starten; falsche Werte führen zu falschen Entscheidungen.", {"view": "settings", "tab": "sensoren", "rolle": rolle})
         art = _erwartet(rolle, name) if eid.split(".", 1)[0] == "sensor" else None
         dc = st.attributes.get("device_class")
         unit = str(st.attributes.get("unit_of_measurement") or "")
@@ -79,6 +112,27 @@ def pruefen(c: Any) -> dict[str, Any]:
         elif art == "energie":
             if dc == "power" or unit.lower() in ("w", "kw"):
                 add("fehler", "Einheiten", f"{name}: {eid} misst Leistung ({unit}), gebraucht wird ein Zähler (kWh).")
+    # Speicher-Ladestand plausibel?
+    for rolle in ("speicher_soc", "speicher2_soc", "speicher3_soc", "speicher4_soc", "speicher5_soc"):
+        if c.ent(rolle):
+            v = c.f(rolle)
+            if v is not None and (v < -1 or v > 101):
+                add("fehler", "Plausibilität", f"Speicher-Ladestand {v:g} % ist nicht möglich.", "Falscher Sensor (z. B. kWh statt %) zugeordnet?", {"view": "settings", "tab": "sensoren", "rolle": rolle})
+    # PV nachts
+    try:
+        sonne = hass.states.get("sun.sun")
+        nacht = sonne is not None and sonne.state == "below_horizon" and float((sonne.attributes or {}).get("elevation") or 0) < -6
+    except Exception:  # noqa: BLE001
+        nacht = False
+    pv_jetzt = c.f("pv_erzeugung") if c.ent("pv_erzeugung") else None
+    if nacht and pv_jetzt is not None and pv_jetzt > 100:
+        add("fehler", "Plausibilität", f"PV-Erzeugung {pv_jetzt:.0f} W mitten in der Nacht.", "Das ist kein PV-Sensor (eher Wechselrichter-Ausgang mit Akku oder Hausverbrauch) – den reinen PV-Leistungssensor zuordnen.", {"view": "settings", "tab": "sensoren", "rolle": "pv_erzeugung"})
+    # Push
+    dienst = str(c._settings().get("notify_dienst") or "").strip()
+    if not dienst:
+        add("hinweis", "Push", "Keine Push-Nachrichten eingerichtet – Alarme (Notaus, Wasser, Rauch) kommen dann nicht aufs Handy.", "⚙ Einstellungen › Push-Nachrichten: Handy auswählen.", {"view": "settings", "tab": "werte", "einstellung": "notify_dienst"})
+    elif not hass.services.has_service("notify", dienst.split(".", 1)[-1]):
+        add("fehler", "Push", f"Der Push-Dienst „{dienst}“ existiert nicht (mehr).", "Handy neu auswählen – vielleicht wurde die Home-Assistant-App neu installiert.", {"view": "settings", "tab": "werte", "einstellung": "notify_dienst"})
     if zugeordnet == 0:
         add("fehler", "Sensoren", "Noch kein Sensor zugeordnet.", "Mit dem Einrichtungs-Assistenten starten (⚙ › Assistent).")
 
@@ -153,8 +207,11 @@ def pruefen(c: Any) -> dict[str, Any]:
         add("hinweis", "Steuerung", "„Nur beobachten“ ist an – es wird nichts geschaltet.", "Wenn alles passt: ⚙ Einstellungen › „Nur beobachten“ ausschalten.")
 
     rang = {"fehler": 0, "warnung": 1, "hinweis": 2}
+    # Ampel: 100 % minus 15 je Fehler, 5 je Warnung
+    note = max(0, 100 - 15 * sum(1 for x in out if x["stufe"] == "fehler") - 5 * sum(1 for x in out if x["stufe"] == "warnung"))
     out.sort(key=lambda x: rang.get(x["stufe"], 3))
     return {
         "zeit": time.time(), "punkte": out, "sensoren": zugeordnet,
         "fehler": sum(1 for x in out if x["stufe"] == "fehler"), "warnungen": sum(1 for x in out if x["stufe"] == "warnung"),
+        "note": note, "ampel": "gruen" if note >= 90 else "gelb" if note >= 60 else "rot",
     }

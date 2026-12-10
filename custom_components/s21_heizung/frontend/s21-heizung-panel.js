@@ -2,33 +2,42 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.2.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.2.1";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.2.1";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.2.1";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.2.1";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.2.1";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.2.1";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.2.1";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.2.1";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.2.1";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.2.1";
-import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.2.1";
-import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=7.2.1";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.2.1";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.2.1";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.2.1";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.2.1";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.2.1";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.2.1";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.2.1";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.2.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.3.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.3.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.3.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.3.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.3.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.3.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.3.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.3.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.3.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.3.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.3.0";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.3.0";
+import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=7.3.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.3.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.3.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.3.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.3.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.3.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.3.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.3.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.3.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "7.2.1";
+const PANEL_VERSION = "7.3.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["7.3.0", [
+    ["<b>🩺 Einrichtungs-Check mit Ampel</b> (⚙ › Check): Note von 0–100, neue Prüfungen (eingefrorene Sensoren, PV nachts, Speicher über 100 %, Push-Dienst weg), <b>„Jetzt beheben“</b> springt direkt zum richtigen Feld, <b>Test-Push</b> per Knopf."],
+    ["<b>❓ Warum?</b> erklärt jetzt auch Speicher (inkl. Plan, Mittagsspitze, „regelt sich selbst“), Wallbox/Auto und auffällige Räume – mit Knopf „Ändern ›“ zur passenden Seite."],
+    ["<b>🌍 Übersetzungen</b> für die neuen Seiten (Heute, Familie, Ersparnis, Mining-Bilanz, App, Check) auf Englisch, Niederländisch, Französisch und Spanisch."],
+    ["<b>💾 Jede Nacht automatisch sichern</b> (3:17 Uhr, mit allem Gelernten, die letzten 14) – Liste mit „Einspielen“ und „Jetzt sichern“ unter ⚙ › Check, Sicherung & Hilfe."],
+    ["<b>👁️ Nur beobachten:</b> neue Schätzung „Hättest du sie machen lassen: rund X €“ aus dem Energieplan."],
+    ["<b>💱 Tarif-Vergleich</b> rechnet mit deinen eigenen Stundenwerten und vergleicht neu die Einspeisung: feste Vergütung gegen Börsenwert zu deinen Einspeise-Stunden."],
+    ["<b>🌪️ Wetterwarnung zum Haus:</b> Push mit passenden Tipps (Sturm, Gewitter, Starkregen, Frost, Hitze); auf Wunsch fahren Raffstores bei Sturm hoch und Rollläden bei Hitze tagsüber zu (⚙ › Wetter &amp; Müll)."],
+  ]],
   ["7.2.1", [
     ["<b>🪟 Fenster ohne Kontakt:</b> keine Fehlalarme mehr durch einzelne Ausreißer, Messsprünge, mildes Wetter oder den Thermostat-Fühler, der nach dem Schließen des Ventils abkühlt. Vermutete Fenster heißen jetzt „offen?“ und haben den Knopf <b>„War nicht offen“</b> – der Raum wird dann sofort normal geregelt und künftig unempfindlicher. Die Vermutung endet von selbst, sobald es wieder wärmer wird."],
   ]],
@@ -409,7 +418,7 @@ const SETTINGS_DEFAULT = {
   beobachten: 0, experte: 0, ki_lernen: 1, hashmarkt: 1, hashmarkt_push_pct: 15, saison_assistent: 1, notbetrieb: 1, hashmarkt_th: 0, hashmarkt_jth: 0, hashmarkt_gebuehr: 2, hashmarkt_btc_ph: 0, ziel_sats: 0, ziel_sats_bis: "", ziel_sats_ab: "", ziel_netz_eur: 0, ziel_autopilot: 0, ziel_max_ct: 15, wp_puffer: 0, wp_puffer_nr: 1, wp_puffer_liter: 0, strat_aktiv: 0, strat_modus: "auto", strat_schwelle_kwh: 12, wp_steuerung: "sg", wp_nenn_kw: 8, wp_cop_a2: 3.8, wp_cop_a7: 4.6, wp_vl_puffer: 45, wp_el_min_kw: 0.6, wp_el_max_kw: 2.5, wp_grenze_aussen: -20, wp_anlauf_min: 10, wp_netz_unter: 40, strat_netz_billig: 0, wp_ueberladen: 0, wp_ueberladen_max: 60, wp_ww_beste: 0, wp_ww_unter: 45, wp_legio_tag: 7, wp_takt_max: 3, wp_takt_kurz_min: 10, em_ziel_billig: 1, wp_vl_auto: 0, kv_aktiv: 0, kv_grenze: -5, kv_sturz: 8, kv_ziel: 60, wp_abtau_max: 3, wp_spreizung_max: 10, wp_sg_aktiv: 0, wp_vorrang: "auto", wp_sg_ab_w: 1500, wp_puffer_max: 55, wp_halte_min: 15, wp_sg_p14a: 0,
   st_platz_k: 5, st_platz_bis: 12, st_prognose_kwh: 15, frost_aktiv: 0, frost_temp: 3, frost_intervall_min: 60, frost_lauf_min: 3,
   raeume_aktiv: 0, r_korrektur: 1, r_vorheizen: 1, r_vorheiz_max_h: 2, r_frost_temp: 7, r_fenster_temp: 10, r_fenster_verz_s: 30, r_boost_temp: 24, r_boost_min: 60, r_spar_aktiv: 0, r_spar_unter: 35, r_spar_hyst: 3, r_spar_temp: 18, r_voll_aktiv: 0, r_voll_pct: 90, r_voll_hyst: 10, r_voll_temp: 22, r_voll_nur_tag: 1, r_abwesend_temp: 16, pv_platz_aktiv: 0, pv_platz_max_k: 10, pv_platz_ab: 16, hk_auto: 0,
-  wetter_push: 1, muell_push: 1, muell_push_uhr: 18, muell_ical: "", muell_kalender: "", spar_adressen: "", spar_ziel_sats: 0, spar_push: 1,
+  wetter_push: 1, wetter_aktion_ab: "moderate", wetter_sturm_hoch: "", wetter_hitze_zu: "", muell_push: 1, muell_push_uhr: 18, muell_ical: "", muell_kalender: "", spar_adressen: "", spar_ziel_sats: 0, spar_push: 1,
   pumpe_wartung_h: 0,
   pumpe_takt_max: 0,
   prog_modell: "openmeteo",
@@ -498,6 +507,7 @@ const SETTINGS_DEFAULT = {
   drossel_ab: 60,
   drossel_bis: 66,
   backup_auto: 1,
+  backup_nacht: 1,
   ww_vorhanden: 1,
   hat_speicher: 0,
   gaspreis: 0.12,
@@ -1014,6 +1024,9 @@ const SETTINGS_FIELDS = [
   ["Wetter & Müll", "wetter_push", "Push bei Unwetterwarnung (DWD)", "", 1, "bool"],
   ["Wetter & Müll", "muell_push", "Müll-Erinnerung am Vorabend", "", 1, "bool"],
   ["Wetter & Müll", "muell_push_uhr", "Erinnerung um", "Uhr", 1],
+  ["Wetter & Müll", "wetter_aktion_ab", "Tipps & Aktionen bei Wetterwarnung ab", "", 0, "sel", [["minor", "jeder Wetterwarnung"], ["moderate", "markanter Warnung (empfohlen)"], ["severe", "Unwetterwarnung"], ["extreme", "nur extremem Unwetter"]]],
+  ["Wetter & Müll", "wetter_sturm_hoch", "Bei Sturm hochfahren (cover.…, mit Komma – Raffstores, Jalousien)", "", 1, "text"],
+  ["Wetter & Müll", "wetter_hitze_zu", "Bei Hitze tagsüber schließen (cover.…, mit Komma)", "", 1, "text"],
   ["Wetter & Müll", "muell_ical", "iCal-Link der Gemeinde (optional)", "", 1, "text"],
   ["Wetter & Müll", "muell_kalender", "Kalender-Entitäten (leer = Waste Collection Schedule automatisch)", "", 1, "text"],
   ["Sats-Spardose", "spar_adressen", "Bitcoin-Adresse(n) für die Spardose (Komma)", "", 1, "text"],
@@ -1126,6 +1139,7 @@ const SETTINGS_FIELDS = [
   ["Anlage", "grundlast_w", "Hausverbrauch tagsüber", "W", 50],
   ["Anlage", "ventil_invert", "Ventil umgekehrt (auf/an = Puffer im System)", "", 1, "bool"],
   ["Anlage", "backup_auto", "Vor jedem Update automatisch sichern", "", 1, "bool"],
+  ["Anlage", "backup_nacht", "Jede Nacht automatisch sichern (mit allem Gelernten, die letzten 14 Nächte)", "", 1, "bool"],
   ["Gesundheit", "waechter_aktiv", "Miner-Wächter: Hashrate, Shares und Pool überwachen", "", 1, "bool"],
   ["Gesundheit", "waechter_push", "Push bei Auffälligkeiten", "", 1, "bool"],
   ["Gesundheit", "waechter_pct", "Melden, wenn die Hashrate unter … % der erwarteten liegt", "%", 1],
@@ -4861,11 +4875,15 @@ class S21HeizungPanel extends HTMLElement {
       }
       if (bl) {
         const b = r.beobachtet || [];
-        bl.innerHTML = an || b.length
+        const bz = r.beob_bilanz || {};
+        const bilanz = bz.tage_n
+          ? `<div class="efz-hin" style="margin-bottom:8px">🧮 <b>Hättest du sie machen lassen:</b> rund <b>${fmt(bz.summe, 2)} €</b> in ${bz.tage_n} Tag${bz.tage_n === 1 ? "" : "en"} (im Schnitt ${fmt(bz.summe / bz.tage_n, 2)} € am Tag), ${fmt(bz.aktionen)} Schaltvorgänge.<br><span class="dim small">Schätzung aus dem Energieplan (Speicher, Wärmepumpe, Auto nach Preis und Sonne) gegenüber „nichts tun“ – Mittel der stündlich gerechneten Pläne. Miner-Heizen und Räume sind nicht eingerechnet.</span></div>`
+          : an ? `<p class="dim small">🧮 Die Schätzung „Hättest du sie machen lassen …“ erscheint nach der ersten Stunde mit Energieplan.</p>` : "";
+        bl.innerHTML = bilanz + (an || b.length
           ? b.length
             ? `<div class="pk">${b.map((e) => `<div class="pk-e w"><span class="pk-z">${new Date(e.zeit * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span> <b>hätte:</b>${e.anzahl > 1 ? ` <span class="pill">${e.anzahl}×</span>` : ""}<div>${escapeHtml(e.text)}</div></div>`).join("")}</div>`
             : `<p class="dim">Bisher hätte sie nichts geschaltet.</p>`
-          : "";
+          : "");
       }
     } catch (e) {
       box.innerHTML = `<p class="dim">${escapeHtml(e.message || String(e))}</p>`;
@@ -5801,10 +5819,11 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       return;
     }
     const html = liste.length
-      ? `<p class="dim small">Automatische Sicherungen vor Updates (Ordner <code>s21_heizung_sicherungen</code> in deinem Home-Assistant-Konfigurationsordner, die letzten 10):</p><div class="bk-list">${liste
+      ? `<p class="dim small">Automatische Sicherungen – jede Nacht um 3:17 Uhr mit allem Gelernten (die letzten 14) und vor jedem Update (die letzten 10). Ordner <code>s21_heizung_sicherungen</code> im Home-Assistant-Konfigurationsordner. <button class="ghost small" data-bkjetzt>💾 Jetzt sichern</button></p><div class="bk-list">${liste
           .map((b) => {
             const m = b.name.match(/^sicherung_(.+?)_vor_(.+?)_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})\.json$/);
-            const txt = m ? `Stand ${m[1]} · vor Update auf ${m[2]} · ${m[3].split("-").reverse().join(".")} ${m[4]}:${m[5]}` : b.name;
+            const n = b.name.match(/^sicherung_nacht_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})\.json$/);
+            const txt = n ? `🌙 ${n[1].split("-").reverse().join(".")} ${n[2]}:${n[3]} · mit Gelerntem` : m ? `⬆ Stand ${m[1]} · vor Update auf ${m[2]} · ${m[3].split("-").reverse().join(".")} ${m[4]}:${m[5]}` : b.name;
             return `<div class="bk-row"><span>${escapeHtml(txt)}</span><button class="ghost small" data-bkdl="${escapeHtml(b.name)}">⬇</button><button class="ghost small" data-bkin="${escapeHtml(b.name)}">Einspielen</button></div>`;
           })
           .join("")}</div>`
@@ -5812,6 +5831,16 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
     box.innerHTML = html;
     const laden = async (name) => (await this._hass.callWS({ type: "s21_heizung/sicherungen", laden: name })).daten;
     box.querySelectorAll("[data-bkin]").forEach((b) => b.addEventListener("click", async () => this._backupImportData(await laden(b.dataset.bkin))));
+    const jb = box.querySelector("[data-bkjetzt]");
+    if (jb) jb.addEventListener("click", async () => {
+      try {
+        await this._hass.callWS({ type: "s21_heizung/sicherungen", jetzt: true });
+        this._bkAutoAt = 0;
+        await this._loadAutoBackups();
+      } catch (e) {
+        jb.textContent = "✗ " + (e.message || e);
+      }
+    });
     box.querySelectorAll("[data-bkdl]").forEach((b) =>
       b.addEventListener("click", async () => {
         const blob = new Blob([JSON.stringify(await laden(b.dataset.bkdl), null, 2)], { type: "application/json" });
@@ -5957,16 +5986,54 @@ ${row("Gewinn nach Netzstrom", `${fmt(j.gewinn_eur || 0, 2)} €`)}${Number(s.p1
       const MAP = { fehler: "bad", warnung: "warn", hinweis: "info" };
       const schon = new Set(res.map((r) => r.t));
       (st.punkte || []).forEach((p) => {
-        if (!schon.has(p.text)) res.push({ st: MAP[p.stufe] || "info", t: p.text, d: p.bereich, h: p.hilfe });
+        if (!schon.has(p.text)) res.push({ st: MAP[p.stufe] || "info", t: p.text, d: p.bereich, h: p.hilfe, fix: p.fix });
       });
+      this._ckNote = st;
     } catch (e) {}
     const icon = { ok: "✅", warn: "⚠️", bad: "❌", info: "ℹ️" };
     const n = (k) => res.filter((r) => r.st === k).length;
-    box.innerHTML = `<p class="ck-sum"><b>${n("bad") ? `${n("bad")} Fehler` : "Keine Fehler"}</b>${n("warn") ? ` · ${n("warn")} Hinweise` : ""} · ${n("ok")} in Ordnung · geprüft ${new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</p>
+    const note = Math.max(0, 100 - 15 * n("bad") - 5 * n("warn"));
+    const ampel = note >= 90 ? ["#2e9d57", "Alles bereit"] : note >= 60 ? ["#f0a020", "Fast fertig – ein paar Punkte prüfen"] : ["#d0453c", "Bitte zuerst die Fehler beheben"];
+    const fixHtml = (f) => (f ? `<button class="ghost small ck-fix" data-ckfix='${escapeHtml(JSON.stringify(f))}'>🔧 Jetzt beheben</button>` : "");
+    box.innerHTML = `<div class="ck-ampel" style="display:flex;align-items:center;gap:14px;margin-bottom:10px"><div style="width:58px;height:58px;border-radius:50%;background:conic-gradient(${ampel[0]} ${note * 3.6}deg, rgba(127,127,127,.18) 0);display:flex;align-items:center;justify-content:center"><div style="width:44px;height:44px;border-radius:50%;background:var(--ha-card-background,var(--card-background-color,#fff));display:flex;align-items:center;justify-content:center;font-weight:800">${note}</div></div><div><b style="color:${ampel[0]}">${ampel[1]}</b><br><span class="dim small">Einrichtung zu ${note} % in Ordnung (−15 je Fehler, −5 je Hinweis)</span></div><button class="ghost small" data-cktest style="margin-left:auto">📲 Test-Push senden</button></div>
+      <p class="ck-sum"><b>${n("bad") ? `${n("bad")} Fehler` : "Keine Fehler"}</b>${n("warn") ? ` · ${n("warn")} Hinweise` : ""} · ${n("ok")} in Ordnung · geprüft ${new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}</p>
       <ul class="ck-list">${res
         .sort((a, b) => ["bad", "warn", "info", "ok"].indexOf(a.st) - ["bad", "warn", "info", "ok"].indexOf(b.st))
-        .map((r) => `<li class="ck-${r.st}"><span>${icon[r.st]}</span><div><b>${escapeHtml(r.t)}</b>${r.d ? ` <span class="ck-d">${escapeHtml(r.d)}</span>` : ""}${r.h ? `<small>${escapeHtml(r.h)}</small>` : ""}</div></li>`)
+        .map((r) => `<li class="ck-${r.st}"><span>${icon[r.st]}</span><div><b>${escapeHtml(r.t)}</b>${r.d ? ` <span class="ck-d">${escapeHtml(r.d)}</span>` : ""}${r.h ? `<small>${escapeHtml(r.h)}</small>` : ""}${r.st !== "ok" ? fixHtml(r.fix) : ""}</div></li>`)
         .join("")}</ul>`;
+    box.querySelectorAll("[data-ckfix]").forEach((b) => b.addEventListener("click", () => this._ckBeheben(JSON.parse(b.dataset.ckfix))));
+    const tb = box.querySelector("[data-cktest]");
+    if (tb) tb.addEventListener("click", async () => {
+      try {
+        await this._hass.callWS({ type: "s21_heizung/push_test" });
+        tb.textContent = "✓ gesendet – angekommen?";
+      } catch (e) {
+        tb.textContent = "✗ " + (e.message || e);
+      }
+    });
+  }
+
+  /* „Jetzt beheben“: an die richtige Stelle springen und das Feld hervorheben */
+  _ckBeheben(f) {
+    if (!f) return;
+    if (f.aktion === "assistent") {
+      return this._wzOpen();
+    }
+    this._setView(f.view || "settings");
+    if ((f.view || "settings") === "settings" && f.tab) this._stab(f.tab);
+    setTimeout(() => {
+      const el = f.rolle ? this.shadowRoot.querySelector(`[data-role="${f.rolle}"]`) : f.einstellung ? this.shadowRoot.querySelector(`[data-set="${f.einstellung}"]`) : null;
+      if (!el) return;
+      const d = el.closest("details");
+      if (d) d.open = true;
+      const z = el.closest("label") || el;
+      z.scrollIntoView({ behavior: "smooth", block: "center" });
+      z.style.transition = "box-shadow .3s";
+      z.style.boxShadow = "0 0 0 3px #f0a020";
+      setTimeout(() => (z.style.boxShadow = ""), 3500);
+      const inp = el.matches("input,select") ? el : el.querySelector("input,select");
+      if (inp) inp.focus({ preventScroll: true });
+    }, 250);
   }
 
   /* ----- Zeitleiste ----- */

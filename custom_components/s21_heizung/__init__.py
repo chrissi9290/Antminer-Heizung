@@ -735,7 +735,7 @@ async def _auto_backup(hass: HomeAssistant, entry: ConfigEntry) -> None:
     def schreiben() -> None:
         ordner.mkdir(exist_ok=True)
         (ordner / name).write_text(json.dumps(daten, ensure_ascii=False, indent=1), encoding="utf-8")
-        for alt_datei in sorted(ordner.glob("sicherung_*.json"))[:-10]:
+        for alt_datei in sorted(ordner.glob("sicherung_*_vor_*.json"), key=lambda f: f.stat().st_mtime)[:-10]:
             alt_datei.unlink(missing_ok=True)
 
     try:
@@ -743,6 +743,39 @@ async def _auto_backup(hass: HomeAssistant, entry: ConfigEntry) -> None:
         _LOGGER.info("Hauszentrale: Sicherung vor dem Update auf %s angelegt: %s", VERSION, name)
     except OSError:
         _LOGGER.warning("Hauszentrale: Sicherung vor dem Update fehlgeschlagen", exc_info=True)
+
+
+NACHT_BEHALTEN = 14
+
+
+async def _nacht_sicherung(hass: HomeAssistant, entry: ConfigEntry) -> str | None:
+    """Jede Nacht (03:17): Einstellungen, Zuordnungen und alles Gelernte sichern, die letzten 14 Nächte behalten."""
+    import json
+
+    if not float(_settings(entry).get("backup_nacht", 1) or 0):
+        return None
+    daten = _export_daten(hass, entry)
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is not None:
+        try:
+            daten["gelernt"] = json.loads(json.dumps(ctrl.speicherstand(), default=str))
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Nacht-Sicherung: Gelerntes nicht lesbar", exc_info=True)
+    ordner = Path(hass.config.path(BACKUP_DIR))
+    name = f"sicherung_nacht_{time.strftime('%Y-%m-%d_%H-%M')}.json"
+
+    def schreiben() -> None:
+        ordner.mkdir(exist_ok=True)
+        (ordner / name).write_text(json.dumps(daten, ensure_ascii=False), encoding="utf-8")
+        for alt_datei in sorted(ordner.glob("sicherung_nacht_*.json"))[:-NACHT_BEHALTEN]:
+            alt_datei.unlink(missing_ok=True)
+
+    try:
+        await hass.async_add_executor_job(schreiben)
+    except OSError:
+        _LOGGER.warning("Hauszentrale: nächtliche Sicherung fehlgeschlagen", exc_info=True)
+        return None
+    return name
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/spotpreise", vol.Required("start"): str, vol.Required("ende"): str})
@@ -769,7 +802,7 @@ async def ws_spotpreise(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], await sp.laden(zone, start, ende))
 
 
-@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/sicherungen", vol.Optional("laden"): str})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/sicherungen", vol.Optional("laden"): str, vol.Optional("jetzt"): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_sicherungen(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -778,6 +811,14 @@ async def ws_sicherungen(hass: HomeAssistant, connection: websocket_api.ActiveCo
 
     ordner = Path(hass.config.path(BACKUP_DIR))
     name = msg.get("laden")
+    if msg.get("jetzt"):
+        entry = _entry(hass)
+        if entry is not None:
+            einst = dict(_settings(entry))
+            if not float(einst.get("backup_nacht", 1) or 0):
+                connection.send_error(msg["id"], "aus", "Nächtliche Sicherung ist ausgeschaltet")
+                return
+            await _nacht_sicherung(hass, entry)
 
     def lesen() -> Any:
         if name:
@@ -786,7 +827,7 @@ async def ws_sicherungen(hass: HomeAssistant, connection: websocket_api.ActiveCo
             return json.loads((ordner / name).read_text(encoding="utf-8"))
         if not ordner.exists():
             return []
-        return [{"name": f.name, "groesse": f.stat().st_size} for f in sorted(ordner.glob("sicherung_*.json"), reverse=True)]
+        return [{"name": f.name, "groesse": f.stat().st_size, "zeit": f.stat().st_mtime} for f in sorted(ordner.glob("sicherung_*.json"), key=lambda f: f.stat().st_mtime, reverse=True)]
 
     try:
         res = await hass.async_add_executor_job(lesen)
@@ -1867,6 +1908,23 @@ def ws_warum(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         connection.send_error(msg["id"], "fehler", str(err))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/push_test"})
+@websocket_api.require_admin
+@callback
+def ws_push_test(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Einrichtungs-Check: eine Test-Nachricht an den eingestellten Push-Dienst."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None or ctrl.notifier is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    dienst = str(ctrl._settings().get("notify_dienst") or "").strip()
+    if not dienst:
+        connection.send_error(msg["id"], "kein_dienst", "Kein Push-Dienst eingestellt (⚙ Einstellungen › Push-Nachrichten)")
+        return
+    ctrl.notifier._send("test", "✅ Hauszentrale: Test", "Wenn du das liest, kommen Alarme und Hinweise an.", [], force=True)
+    connection.send_result(msg["id"], {"ok": True, "dienst": dienst})
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/selbsttest"})
 @callback
 def ws_selbsttest(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -2033,7 +2091,7 @@ def ws_protokoll(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 
     if msg["leeren"]:
         beobachten.STATE["log"].clear()
-    connection.send_result(msg["id"], {"eintraege": p.liste(), "beobachtet": beobachten.liste(), "beobachten": beobachten.aktiv()})
+    connection.send_result(msg["id"], {"eintraege": p.liste(), "beobachtet": beobachten.liste(), "beobachten": beobachten.aktiv(), "beob_bilanz": beobachten.bilanz()})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/ertraege", vol.Optional("pool_neu"): bool})
@@ -2302,7 +2360,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren
@@ -2394,6 +2452,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     entry.async_create_background_task(hass, _auto_backup(hass, entry), f"{DOMAIN}_sicherung")
+    from homeassistant.helpers.event import async_track_time_change
+
+    async def _nachts(_now: Any) -> None:
+        await _nacht_sicherung(hass, entry)
+
+    entry.async_on_unload(async_track_time_change(hass, _nachts, hour=3, minute=17, second=0))
     return True
 
 

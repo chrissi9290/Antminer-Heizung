@@ -141,6 +141,12 @@ def erklaeren(c: Any) -> list[dict[str, Any]]:
             g.insert(0, f"🚨 Offener Alarm: {wa.alarm.get('text')}")
         out.append({"geraet": "📹 Überwachung", "zustand": {"aus": "aus", "aussen": "nur außen", "voll": "voll scharf"}[wk], "gruende": g, "art": "warn" if wa.alarm else "info"})
 
+    # ---------------- 7.3: Speicher, Autos, Räume, Sicherheit – mit „Ändern“-Ziel
+    try:
+        out.extend(_energie_punkte(c))
+    except Exception:  # noqa: BLE001 – Erklärungen dürfen nie stören
+        pass
+
     # ---------------- Notbetrieb / Ziele
     nb = getattr(c, "notbetrieb", None)
     if nb is not None and nb.aktiv:
@@ -153,4 +159,69 @@ def erklaeren(c: Any) -> list[dict[str, Any]]:
     ki = getattr(c, "ki", None)
     if ki is not None and ki.auffaellig:
         out.append({"geraet": "📉 Ungewöhnlich", "zustand": f"{len(ki.auffaellig)} Auffälligkeit" + ("en" if len(ki.auffaellig) > 1 else ""), "gruende": [f"{a['text']}: {_de(a['pct'], 1, '%')} gegenüber normal (seit {a['seit_min']} min)" for a in ki.auffaellig.values()], "art": "warn"})
+    return out
+
+
+def _energie_punkte(c: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    gm = getattr(c, "geraete", None)
+    ep = getattr(c, "eplan", None)
+    akt = None
+    if ep is not None and getattr(ep, "plan", None):
+        from datetime import datetime
+
+        jetzt = datetime.now().strftime("%Y-%m-%dT%H")
+        akt = next((h for h in ep.plan.get("stunden") or [] if str(h.get("t") or "")[:13] == jetzt), None)
+    if gm is not None:
+        a = gm.anzeige()
+        sp = [g for g in a.get("geraete") or [] if g["art"] == "speicher"]
+        if sp:
+            g: list[str] = []
+            if gm.ausfall:
+                g.append("⚡ Stromausfall – Speicher versorgt das Haus, große Verbraucher sind gesperrt.")
+            if a.get("konflikt"):
+                g.append("⚠️ " + str(a["konflikt"].get("text") or "Speicher laden sich gegenseitig"))
+            if akt:
+                g.append(f"Plan für diese Stunde: {akt.get('akku') or 'normal'} – {akt.get('akku_grund') or ''}".rstrip(" –"))
+            if a.get("spitze_grenze") is not None:
+                g.append(f"🌞 Mittagsspitze: lädt erst mit dem Teil über {a['spitze_grenze']:.0f} W Einspeisung – mittags soll Platz bleiben.")
+            for x in sp:
+                w = x.get("werte") or {}
+                soc = w.get("soc")
+                teil = f"{x['name']}: " + (f"{soc:.0f} %" if isinstance(soc, (int, float)) else "–")
+                if not x.get("steuern"):
+                    teil += " · regelt sich selbst (nicht von der Hauszentrale gesteuert)"
+                elif x.get("aktion"):
+                    teil += f" · {x['aktion']}"
+                if x.get("fehler"):
+                    teil += f" · ⚠️ {x['fehler']}"
+                g.append(teil)
+            out.append({"geraet": "🔋 Speicher", "zustand": str(a.get("aktion") or "normal"), "gruende": g, "art": "warn" if a.get("konflikt") else "info",
+                        "wo": {"view": "speicher", "text": "Speicher-Seite"}})
+        for x in [g for g in a.get("geraete") or [] if g["art"] in ("wallbox", "bidi")]:
+            g = [str(x.get("aktion") or "keine Aktion")]
+            if gm.p14a is not None:
+                g.append(f"§14a: Netzbetreiber dimmt – höchstens {gm.p14a:.0f} W für steuerbare Verbraucher.")
+            if getattr(gm, "notfall", False):
+                g.append("🔥 Rauch-/Gasmelder hat ausgelöst – Laden gesperrt.")
+            if x["art"] == "bidi":
+                b = x.get("bidi") or {}
+                g.append(f"Ziel {b.get('ziel_soc') or '–'} % bis {b.get('abfahrt') or '–'} Uhr" + (" · lädt zu Hause nie aus dem Netz" if b.get("extern_laden") else ""))
+            out.append({"geraet": ("🚗 " if x["art"] == "wallbox" else "🔁 ") + x["name"], "zustand": str(x.get("wb_modus") or x.get("bidi_modus") or ""), "gruende": g, "art": "info",
+                        "wo": {"view": "geraete", "text": "Geräte"}})
+    rr = getattr(c, "raeume", None)
+    if rr is not None:
+        try:
+            liste = rr.anzeige().get("liste") or []
+        except Exception:  # noqa: BLE001
+            liste = []
+        auff = [r for r in liste if r.get("fenster") or (isinstance(r.get("ist"), (int, float)) and isinstance(r.get("soll"), (int, float)) and r["ist"] < r["soll"] - 1)]
+        if auff:
+            g = []
+            for r in auff[:6]:
+                if r.get("fenster"):
+                    g.append(f"{r['name']}: {r.get('grund') or 'Fenster offen'}" + (" – vermutet aus Temperatursturz; „War nicht offen“ in der Raumkachel, falls falsch" if r.get("fenster_vermutet") else ""))
+                else:
+                    g.append(f"{r['name']}: {_de(r['ist'], 1, '°C')} statt {_de(r['soll'], 1, '°C')} – {r.get('grund') or ''}".rstrip(" –") + (" · heizt" if r.get("heizt") else " · Ventil zu? Thermostat prüfen"))
+            out.append({"geraet": "🌡️ Räume", "zustand": f"{len(auff)} auffällig", "gruende": g, "art": "info", "wo": {"view": "raeume", "text": "Räume"}})
     return out

@@ -1,5 +1,5 @@
 /* Hauszentrale – Strategie: Miner oder Wärmepumpe? Plan für heute, morgen, übermorgen */
-import { wmo } from "./s21-heizung-haus.js?v=7.2.1";
+import { wmo } from "./s21-heizung-haus.js?v=7.3.0";
 
 export const STRAT_NAV = `<button data-view="strategie">🧭 Strategie</button>`;
 
@@ -807,8 +807,12 @@ export function installStrategie(cls, h) {
       const r = await this._hass.callWS({ type: "s21_heizung/warum" });
       const pk = r.punkte || [];
       body.innerHTML = pk.length
-        ? `<div class="warum-liste">${pk.map((p) => `<div class="warum-p ${escapeHtml(p.art || "")}"><div class="wk">${escapeHtml(p.geraet)}<span>${escapeHtml(p.zustand || "")}</span></div><ul>${(p.gruende || []).map((g) => `<li>${escapeHtml(g)}</li>`).join("")}</ul></div>`).join("")}</div>`
+        ? `<div class="warum-liste">${pk.map((p) => `<div class="warum-p ${escapeHtml(p.art || "")}"><div class="wk">${escapeHtml(p.geraet)}<span>${escapeHtml(p.zustand || "")}</span></div><ul>${(p.gruende || []).map((g) => `<li>${escapeHtml(g)}</li>`).join("")}</ul>${p.wo && p.wo.view ? `<button class="ghost small" data-warum-wo="${escapeHtml(p.wo.view)}">Ändern: ${escapeHtml(p.wo.text || "")} ›</button>` : ""}</div>`).join("")}</div>`
         : `<p class="dim">Gerade gibt es nichts zu erklären.</p>`;
+      body.querySelectorAll("[data-warum-wo]").forEach((b) => b.addEventListener("click", () => {
+        m.hidden = true;
+        this._setView(b.dataset.warumWo);
+      }));
     } catch (e) {
       body.innerHTML = `<p>${escapeHtml(e.message || String(e))}</p>`;
     }

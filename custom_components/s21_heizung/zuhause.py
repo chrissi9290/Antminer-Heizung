@@ -96,10 +96,33 @@ class Wetter:
         except Exception:  # noqa: BLE001 – Warnungen gibt es nur für Deutschland
             self.warnungen = []
         if self.c.cfg("wetter_push"):
-            for a in self.warnungen:
-                if a["stufe"] in ("severe", "extreme") and a["id"] and a["id"] not in self._gemeldet:
-                    self._gemeldet.add(a["id"])
-                    self.c.notifier._send("unwetter", f"⚠️ {a['titel']}", a["text"][:250], [], force=True)
+            await self._wetter_aktionen()
+
+    async def _wetter_aktionen(self) -> None:
+        """Warnung → Push mit passenden Tipps; je nach Einstellung Rollläden bei Sturm hoch / bei Hitze zu."""
+        from datetime import datetime
+
+        from .wetteraktion import planen
+
+        cfg = {k: self.c.cfg(k) for k in ("wetter_aktion_ab", "wetter_sturm_hoch", "wetter_hitze_zu")}
+        neu = planen(self.warnungen, cfg, self._gemeldet)
+        bekannt = {m["id"] for m in neu}
+        # unbekannte Warnungsarten ab „Unwetter“ weiter wie bisher melden
+        for a in self.warnungen:
+            if a["id"] and a["id"] not in self._gemeldet and a["id"] not in bekannt and a["stufe"] in ("severe", "extreme"):
+                self._gemeldet.add(a["id"])
+                self.c.notifier._send("unwetter", f"⚠️ {a['titel']}", a["text"][:250], [], force=True)
+        tag = 9 <= datetime.now().hour < 19
+        for m in neu:
+            self._gemeldet.add(m["id"])
+            for eid in m["auf"]:
+                await self.c.dienst("cover", "open_cover", {"entity_id": eid}, blocking=False)
+            if m["zu"] and tag:
+                for eid in m["zu"]:
+                    await self.c.dienst("cover", "close_cover", {"entity_id": eid}, blocking=False)
+            text = m["text"] if (not m["zu"] or tag) else m["text"].replace("Rollläden schließen", "Rollläden morgen früh schließen")
+            self.c.notifier._send(f"wetter_{m['art']}", m["titel"], text[:300], [], force=True)
+            self.aktionen_log = ([{"t": time.time(), "titel": m["titel"], "text": text}] + list(getattr(self, "aktionen_log", [])))[:10]
 
     async def suchen(self, q: str) -> list[dict[str, Any]]:
         from urllib.parse import quote

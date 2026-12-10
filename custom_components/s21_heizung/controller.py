@@ -275,6 +275,12 @@ def _eur_kwh(v: Any) -> float:
     return v
 
 
+def _beob_daten() -> dict[str, Any]:
+    from . import beobachten
+
+    return beobachten.daten()
+
+
 class Controller:
     """Läuft in Home Assistant und steuert Pumpen und Miner."""
 
@@ -755,6 +761,12 @@ class Controller:
                 self.spitze_pruefen()
             finally:
                 beobachten.STATE["sicherheit"] = False
+            if beobachten.STATE["aktiv"] and time.monotonic() - getattr(self, "_beob_plan_at", -1e9) > 3600:
+                self._beob_plan_at = time.monotonic()
+                ep = getattr(self, "eplan", None)
+                if ep is not None and getattr(ep, "plan", None):
+                    beobachten.plan_merken(dt_util.now().date().isoformat(), (ep.plan or {}).get("ersparnis"))
+                    self.save()
             try:
                 await self.geraete.setzen(list(self.cfg("geraete") or []))
             except Exception:  # noqa: BLE001
@@ -2641,6 +2653,12 @@ class Controller:
         self.notfall.laden(data.get("notfall"))
         self.heizopt.laden(data.get("heizopt"))
         self.sparen.laden(data.get("sparen"))
+        try:
+            from . import beobachten as _bo
+
+            _bo.laden(data.get("beobachten"))
+        except Exception:  # noqa: BLE001
+            pass
         self.akku.laden(data.get("akku"))
         self.kalender.laden(data.get("kalender"))
         try:
@@ -2650,7 +2668,7 @@ class Controller:
 
     def speicherstand(self) -> dict[str, Any]:
         """Alles Gelernte (Abkühlkurve, Verbrauch, Zähler, Prognose …) – für den Speicher und die Sicherung."""
-        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}}
+        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten()}
 
     def save(self) -> None:
         if self._store and not getattr(self, "_kein_speichern", False):

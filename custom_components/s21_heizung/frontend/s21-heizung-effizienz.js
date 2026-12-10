@@ -1,4 +1,4 @@
-import { drucken } from "./s21-heizung-berichte.js?v=7.2.1";
+import { drucken } from "./s21-heizung-berichte.js?v=7.3.0";
 /* Seite „📈 Effizienz“: Autarkie-Ziel, Dauerverbraucher, PV-Gesundheit, Wärmepumpe (Takten, Abtauen, COP, Heizkurve),
    Warmwasser mit Sonnenstrom und „Was wäre wenn?“. Präfix efz-. */
 
@@ -306,6 +306,16 @@ export function installEffizienz(cls, h) {
         <td><input type="number" step="0.5" data-efzt="${i}:grund_eur_monat" value="${x.grund_eur_monat || 0}" style="width:70px"> €/M</td><td>${x.ct_mittel != null ? fmt(x.ct_mittel, 1) + " ct" : "–"}</td>
         <td><b>${x.eur != null ? eur(x.eur) : esc(x.hinweis || "–")}</b>${x.eur != null && x.eur > min ? `<br><span class="dim">+${eur(x.eur - min)}</span>` : x.eur === min ? "<br>✅" : ""}</td><td><button class="ghost small" data-efztweg="${i}">✕</button></td></tr>`).join("")}</table>
       <div class="ed-actions static"><button class="ghost small" data-efztneu>＋ Tarif</button><button class="primary small" data-efztsave>Speichern & rechnen</button></div>
+      ${r.profil ? `<p class="dim small">Verbrauchsprofil: ${esc(r.profil)}.</p>` : ""}
+      ${r.einspeisung ? (() => {
+        const e = r.einspeisung;
+        const besser = e.markt_eur != null && e.markt_eur > e.fest_eur;
+        return `<h4 style="margin:12px 0 4px">↗ Einspeisung: feste Vergütung oder Börse?</h4>
+          <table class="efz-tab"><tr><th>Modell</th><th>je kWh</th><th>im Jahr (${fmt(e.kwh_jahr)} kWh, aus ${e.tage} Tagen hochgerechnet)</th></tr>
+          <tr><td>Feste Vergütung (EEG)</td><td>${fmt(e.fest_ct, 2)} ct</td><td><b>${eur(e.fest_eur)}</b>${!besser ? " ✅" : ""}</td></tr>
+          ${e.markt_ct != null ? `<tr><td>Börsenwert deiner Einspeisung</td><td>${fmt(e.markt_ct, 2)} ct <span class="dim small">(Tagesmittel ${fmt(e.spot_tag_ct, 1)} ct)</span></td><td><b>${eur(e.markt_eur)}</b>${besser ? " ✅" : ""}</td></tr>` : ""}</table>
+          <p class="dim small">Börsenwert = Börsenpreis der letzten 4 Wochen zu den Uhrzeiten, in denen du wirklich einspeist (mittags ist er meist am niedrigsten). Bei Direktvermarktung kommen noch Gebühren dazu; über 100 kWp gelten andere Regeln.</p>`;
+      })() : ""}
       <p class="dim small">${esc(r.hinweis || "")} Dynamischer Aufschlag = alles außer Börsenpreis: Netzentgelt, Steuern, Umlagen, Marge (meist 15–22 ct brutto). Börsenpreise: energy-charts.info (Fraunhofer ISE, CC BY 4.0).</p>`;
   };
 
