@@ -1,4 +1,4 @@
-import { ESPS_HTML, ESPS_CSS, installEspSensor } from "./s21-heizung-espsensor.js?v=7.3.0";
+import { ESPS_HTML, ESPS_CSS, installEspSensor } from "./s21-heizung-espsensor.js?v=7.4.0";
 /* Ansichten: ESP-Display-Baukasten (mehrere Displays, Seiten, Bausteine, Vorschau, ESPHome-Code) und Menü-Reihenfolge */
 
 export const DSP_NAV = `<button data-view="display">🎛️ Ansichten</button>`;

@@ -455,6 +455,13 @@ class Notifier:
             self._send("offline", "⚠️ Miner offline", f"{', '.join(weg)} seit 5 Minuten nicht erreichbar.", [])
 
     def _send(self, kind: str, title: str, message: str, actions: list[dict], force: bool = False, bild: str | None = None) -> bool:
+        try:
+            from . import ereignisse
+
+            if force or time.monotonic() - self._last.get(kind, -1e9) >= self.COOLDOWN:
+                ereignisse.merken("push", title, message, "push")
+        except Exception:  # noqa: BLE001
+            pass
         service = str(_settings(self.entry).get("notify_dienst") or "").strip()
         if not service:
             return False
@@ -775,6 +782,9 @@ async def _nacht_sicherung(hass: HomeAssistant, entry: ConfigEntry) -> str | Non
     except OSError:
         _LOGGER.warning("Hauszentrale: nächtliche Sicherung fehlgeschlagen", exc_info=True)
         return None
+    from . import ereignisse
+
+    ereignisse.merken("system", f"Sicherung {name}", "nächtlich / von Hand", "nacht_sicherung")
     return name
 
 
@@ -1908,6 +1918,72 @@ def ws_warum(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         connection.send_error(msg["id"], "fehler", str(err))
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/ereignisse",
+        vol.Optional("aktion", default="liste"): vol.In(["liste", "test", "test_setzen", "app", "fehlerbericht", "lernbericht"]),
+        vol.Optional("stunden", default=24): vol.Coerce(float),
+        vol.Optional("art"): str,
+        vol.Optional("schluessel"): str,
+        vol.Optional("status"): vol.In(["ok", "fehler", ""]),
+        vol.Optional("notiz"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_ereignisse(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Zeitleiste, Testprotokoll, Fehlerbericht und Lern-Bericht."""
+    from . import ereignisse
+
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    a = msg["aktion"]
+    if a == "liste":
+        connection.send_result(msg["id"], {"eintraege": ereignisse.liste(max(1.0, min(168.0, msg["stunden"])), msg.get("art") or None)})
+        return
+    if a == "app":
+        ereignisse.ausgeloest("app")
+        connection.send_result(msg["id"], {"ok": True})
+        return
+    if a == "test_setzen":
+        if not connection.user or not connection.user.is_admin:
+            connection.send_error(msg["id"], "unauthorized", "Nur für Admins")
+            return
+        ereignisse.test_setzen(str(msg.get("schluessel") or ""), msg.get("status"), msg.get("notiz"))
+        if ctrl is not None:
+            ctrl.save()
+    if a in ("test", "test_setzen"):
+        connection.send_result(msg["id"], ereignisse.testprotokoll())
+        return
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    if a == "lernbericht":
+        from .lernbericht import bericht
+
+        connection.send_result(msg["id"], bericht(ctrl))
+        return
+    # Fehlerbericht: alles, was zur Fehlersuche nötig ist – ohne Passwörter, Tokens und Adressen
+    from .diagnostics import _schwaerzen, sammeln
+    from .protokoll import protokoll
+
+    entry = _entry(hass)
+    out: dict[str, Any] = {"erstellt": time.strftime("%Y-%m-%d %H:%M:%S"), "version": VERSION}
+    for name, fn in (
+        ("diagnose", lambda: sammeln(hass, entry) if entry is not None else {}),
+        ("selbsttest", ctrl.selbsttest),
+        ("fehlerprotokoll", lambda: protokoll().liste()),
+        ("zeitleiste_48h", lambda: ereignisse.liste(48)),
+        ("testprotokoll", ereignisse.testprotokoll),
+        ("geraete", lambda: ctrl.geraete.anzeige() if getattr(ctrl, "geraete", None) is not None else None),
+    ):
+        try:
+            out[name] = _schwaerzen(fn())
+        except Exception as err:  # noqa: BLE001
+            out[name] = f"nicht lesbar: {type(err).__name__}: {err}"
+    import json
+
+    connection.send_result(msg["id"], json.loads(json.dumps(out, default=str)))
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/push_test"})
 @websocket_api.require_admin
 @callback
@@ -2360,7 +2436,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

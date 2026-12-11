@@ -20,6 +20,22 @@ import time
 from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
 EID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 
 
@@ -135,6 +151,9 @@ class Stromausfall:
         self.aktiv, self.seit = True, time.time()
         self._geraete_sperren(True)
         _LOGGER.warning("Hauszentrale: Stromausfall erkannt – Notstrom-Ablauf")
+        ereignisse = _ere()
+
+        ereignisse.merken("sicherheit", "Stromausfall erkannt – Notstrom-Ablauf", "", "stromausfall")
         if c.running():
             c.run(c.sequence_stop())
         self.abgeschaltet = []

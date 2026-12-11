@@ -1,7 +1,7 @@
-import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=7.3.0";
+import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=7.4.0";
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=7.3.0";
+import { wmo } from "./s21-heizung-haus.js?v=7.4.0";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -538,6 +538,14 @@ export function installHaushalt(cls, h) {
 
     /* Zähler */
     const z = H.zaehler || [];
+    const zbox = this.$("hh-zaehler");
+    if (!zbox._fotoOk) {
+      zbox._fotoOk = true;
+      zbox.addEventListener("change", (ev) => {
+        const inp = ev.target.closest && ev.target.closest("[data-hh-foto]");
+        if (inp && inp.files && inp.files[0]) this._hhFoto(inp, inp.files[0]);
+      });
+    }
     this.$("hh-zaehler").innerHTML = z.length
       ? z.map((x) => {
           const hh = x.hoch;
@@ -557,7 +565,7 @@ export function installHaushalt(cls, h) {
               ${diff != null ? `<div><span>${diff >= 0 ? "Guthaben ca." : "Nachzahlung ca."}</span><b class="${diff >= 0 ? "pos" : "neg"}">${fmt(Math.abs(diff), 0)} €</b><small class="dim">Abschlag ${fmt(x.abschlag, 0)} € · passend ${fmt(x.abschlag_passend, 0)} €</small></div>` : ""}
             </div>
             ${x.auswertung ? "" : bars}
-            ${x.sensor ? "" : `<div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}" title="auch ein vergangenes Datum – für vergessene Ablesungen"><input data-hh-wert inputmode="decimal" placeholder="Stand in ${v(e)}"><button class="primary" data-hh-abl="${v(x.id)}">Ablesung speichern</button>${last ? `<button data-hh-abl-del="${v(x.id)}" data-datum="${v(last[0])}" title="Letzte Ablesung löschen">↶ ${dat(last[0])} löschen</button>` : ""}</div>`}
+            ${x.sensor ? "" : `<div class="hh-in"><input type="date" data-hh-datum value="${heute()}" max="${heute()}" title="auch ein vergangenes Datum – für vergessene Ablesungen"><input data-hh-wert inputmode="decimal" placeholder="Stand in ${v(e)}"><label class="ghost small hh-foto" title="Zähler fotografieren – die Ziffern werden erkannt und eingetragen (bitte prüfen)" style="cursor:pointer;padding:6px 10px;border-radius:10px;border:1px solid rgba(127,127,127,.35)">📷 Foto<input type="file" accept="image/*" capture="environment" data-hh-foto="${v(x.id)}" data-letzter="${last ? last[1] : ""}" hidden></label><button class="primary" data-hh-abl="${v(x.id)}">Ablesung speichern</button><div class="hh-foto-out" style="flex-basis:100%"></div>${last ? `<button data-hh-abl-del="${v(x.id)}" data-datum="${v(last[0])}" title="Letzte Ablesung löschen">↶ ${dat(last[0])} löschen</button>` : ""}</div>`}
             ${(x.unstimmig || []).length ? `<p class="bad-line">⚠️ Am ${x.unstimmig.map((d) => dat(d)).join(", ")} ist der Stand kleiner als davor – Tippfehler? (Bei einem neuen Zähler ist das richtig.)</p>` : ""}
             ${(x.ablesungen || []).length && !x.sensor ? `<details data-aw="abl-${v(x.id)}" ${(this._hhOffen || {})["abl-" + x.id] ? "open" : ""}><summary class="dim small">Alle Ablesungen (${x.anzahl}) – vergessene einfach mit Datum oben nachtragen</summary><table class="hh-mt"><tr><th>Datum</th><th>Stand</th><th>Verbrauch seit davor</th><th></th></tr>${x.ablesungen.slice().reverse().map((a, i, arr) => { const vor = arr[i + 1]; const d = vor ? a[1] - vor[1] : null; return `<tr><td>${dat(a[0])}</td><td>${fmt(a[1], a[1] % 1 ? 1 : 0)} ${v(e)}</td><td>${d == null ? "–" : `<span class="${d < 0 ? "neg" : ""}">${fmt(d, Math.abs(d) < 10 ? 2 : 0)} ${v(e)}</span>`}</td><td><button class="mini" data-hh-abl-del="${v(x.id)}" data-datum="${v(a[0])}" title="Ablesung löschen">✕</button></td></tr>`; }).join("")}</table></details>` : ""}
             ${auswertungHtml(x.auswertung, e, { id: "z-" + x.id, offen: this._hhOffen, kwh: x.kwh_je > 0 && e.toLowerCase() !== "kwh", heiz: ["gas", "oel", "wp", "waerme", "holz"].includes(x.art) })}
@@ -931,4 +939,100 @@ export function installHaushalt(cls, h) {
       }
     }
   };
+
+  /* ---------------- Zählerstand per Foto: Texterkennung (Tesseract, läuft im Browser) – Ergebnis zum Prüfen eintragen */
+  P._hhFoto = async function (inp, datei) {
+    const box = inp.closest(".hh-in");
+    const out = box.querySelector(".hh-foto-out");
+    const feld = box.querySelector("[data-hh-wert]");
+    const letzter = Number(inp.dataset.letzter);
+    const url = URL.createObjectURL(datei);
+    out.innerHTML = `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-top:6px"><img src="${url}" style="max-width:240px;max-height:180px;border-radius:10px;cursor:zoom-in" title="antippen zum Vergrößern"><div class="small" data-hh-ocr>🔎 Ziffern werden erkannt …</div></div>`;
+    out.querySelector("img").addEventListener("click", (e) => { e.target.style.maxWidth = e.target.style.maxWidth === "100%" ? "240px" : "100%"; e.target.style.maxHeight = e.target.style.maxHeight === "none" ? "180px" : "none"; });
+    const info = out.querySelector("[data-hh-ocr]");
+    try {
+      const zahlen = await hhZiffernLesen(datei);
+      const kand = hhKandidaten(zahlen, Number.isFinite(letzter) && inp.dataset.letzter !== "" ? letzter : null);
+      if (!kand.length) {
+        info.innerHTML = `Keine Ziffern sicher erkannt – bitte vom Foto abtippen.`;
+        return;
+      }
+      feld.value = String(kand[0]).replace(".", ",");
+      feld.focus();
+      info.innerHTML = `Erkannt: <b>${fmt(kand[0], kand[0] % 1 ? 1 : 0)}</b> – bitte mit dem Foto vergleichen und dann „Ablesung speichern“.${kand.length > 1 ? `<br>Andere Möglichkeiten: ${kand.slice(1, 5).map((k) => `<button class="mini" data-hh-kand="${k}">${fmt(k, k % 1 ? 1 : 0)}</button>`).join(" ")}` : ""}`;
+      info.querySelectorAll("[data-hh-kand]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); feld.value = String(b.dataset.hhKand).replace(".", ","); }));
+    } catch (e) {
+      info.innerHTML = `Texterkennung nicht verfügbar (${escapeHtml(e.message || String(e))}) – bitte vom Foto abtippen. Sie braucht beim ersten Mal Internet.`;
+    }
+  };
+}
+
+/* Bild für die Erkennung vorbereiten: verkleinern, Graustufen, Kontrast strecken */
+async function hhBildVorbereiten(datei) {
+  const bmp = await createImageBitmap(datei);
+  const f = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * f);
+  c.height = Math.round(bmp.height * f);
+  const g = c.getContext("2d");
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  let min = 255, max = 0;
+  const grau = new Uint8ClampedArray(d.width * d.height);
+  for (let i = 0; i < grau.length; i++) {
+    const v = 0.299 * d.data[i * 4] + 0.587 * d.data[i * 4 + 1] + 0.114 * d.data[i * 4 + 2];
+    grau[i] = v;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const spanne = Math.max(1, max - min);
+  for (let i = 0; i < grau.length; i++) {
+    const v = ((grau[i] - min) / spanne) * 255;
+    d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = v;
+  }
+  g.putImageData(d, 0, 0);
+  return c;
+}
+
+let _hhTess = null;
+function hhTesseractLaden() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (_hhTess) return _hhTess;
+  _hhTess = new Promise((ok, nein) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    sc.onload = () => (window.Tesseract ? ok(window.Tesseract) : nein(new Error("Tesseract fehlt")));
+    sc.onerror = () => { _hhTess = null; nein(new Error("Texterkennung konnte nicht geladen werden")); };
+    document.head.appendChild(sc);
+  });
+  return _hhTess;
+}
+
+async function hhZiffernLesen(datei) {
+  const T = await hhTesseractLaden();
+  const bild = await hhBildVorbereiten(datei);
+  const w = await T.createWorker("eng");
+  try {
+    await w.setParameters({ tessedit_char_whitelist: "0123456789,. " });
+    const r = await w.recognize(bild);
+    return String((r && r.data && r.data.text) || "");
+  } finally {
+    await w.terminate();
+  }
+}
+
+/* Aus dem erkannten Text plausible Zählerstände: Ziffernfolgen (Leerzeichen zwischen Walzen zusammenziehen),
+   bevorzugt ≥ letzter Stand und nicht absurd weit darüber. */
+export function hhKandidaten(text, letzter) {
+  const t = String(text || "");
+  const lesen = (x) => [...x.matchAll(/\d+(?:[.,]\d{1,3})?/g)].map((m) => Number(m[0].replace(",", "."))).filter((x) => Number.isFinite(x) && x >= 10);
+  // einmal wie erkannt, einmal mit zusammengezogenen Walzen-Ziffern („0 1 2 3 4“ → 1234)
+  const zahlen = [...lesen(t), ...lesen(t.replace(/(\d)[ \t]+(?=\d)/g, "$1"))];
+  const eindeutig = [...new Set(zahlen)];
+  const bewertung = (x) => {
+    if (letzter == null) return -String(Math.trunc(x)).length;
+    if (x < letzter) return 1e9 + (letzter - x);
+    return (x - letzter) / Math.max(1, letzter);
+  };
+  return eindeutig.filter((x) => letzter == null || x <= letzter * 3 + 1000).sort((a, b) => bewertung(a) - bewertung(b));
 }

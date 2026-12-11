@@ -2,33 +2,39 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.3.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.3.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.3.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.3.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.3.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.3.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.3.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.3.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.3.0";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.3.0";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.3.0";
-import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.3.0";
-import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=7.3.0";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.3.0";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.3.0";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.3.0";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.3.0";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.3.0";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.3.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.3.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.3.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.4.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.4.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.4.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.4.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.4.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.4.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.4.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.4.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.4.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.4.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.4.0";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.4.0";
+import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=7.4.0";
+import { installLogbuch, LOGBUCH_NAV, LOGBUCH_HTML, LOGBUCH_CSS } from "./s21-heizung-logbuch.js?v=7.4.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.4.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.4.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.4.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.4.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.4.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.4.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.4.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.4.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "7.3.0";
+const PANEL_VERSION = "7.4.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["7.4.0", [
+    ["<b>📋 Neue Seite „Logbuch“</b> mit <b>Testprotokoll</b> (alle noch unbestätigten Funktionen, „zuletzt ausgelöst“ trägt die Hauszentrale selbst ein, du hakst ✓/✗ mit Notiz ab), <b>Zeitleiste</b> „Was hat die Hauszentrale gemacht?“ (geschaltet, Speicher, Heizung, Geräte, Push, Sicherheit, Wetter – bis 7 Tage, filterbar), <b>Lern-Bericht</b> (Grundlast, Puffer-Abkühlung, Wärmebedarf, Heizkurve, Wärmetauscher, Speicher-Wirkungsgrad, PV-Prognose) und <b>Fehlerbericht</b> zum Herunterladen (ohne Passwörter)."],
+    ["<b>🏠 Mehrere Häuser in der eigenen App:</b> weitere Home-Assistant-Häuser mit Adresse und Zugriffstoken hinzufügen und unten rechts umschalten."],
+    ["<b>📷 Zählerstand per Foto:</b> beim manuellen Zähler fotografieren – die Ziffern werden erkannt und eingetragen, du prüfst und speicherst."],
+  ]],
   ["7.3.0", [
     ["<b>🩺 Einrichtungs-Check mit Ampel</b> (⚙ › Check): Note von 0–100, neue Prüfungen (eingefrorene Sensoren, PV nachts, Speicher über 100 %, Push-Dienst weg), <b>„Jetzt beheben“</b> springt direkt zum richtigen Feld, <b>Test-Push</b> per Knopf."],
     ["<b>❓ Warum?</b> erklärt jetzt auch Speicher (inkl. Plan, Mittagsspitze, „regelt sich selbst“), Wallbox/Auto und auffällige Räume – mit Knopf „Ändern ›“ zur passenden Seite."],
@@ -2222,7 +2228,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "effizienz", "heute", "familie", "settings"];
+    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "effizienz", "heute", "familie", "logbuch", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -2252,6 +2258,7 @@ class S21HeizungPanel extends HTMLElement {
       if (v === "effizienz") this._efzZeigen();
       if (v === "heute") this._htZeigen();
       if (v === "familie") this._famZeigen();
+      if (v === "logbuch") this._lbZeigen();
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
       if (v === "strategie") {
@@ -7251,6 +7258,7 @@ const TEMPLATE = `
   <button data-view="labor">🧪 Miner-Labor</button>
   ${DSP_NAV}
   ${BOX_NAV}
+  ${LOGBUCH_NAV}
   <button data-view="settings">⚙️ Einstellungen</button>
 </nav>
 
@@ -7751,6 +7759,7 @@ ${BOX_HTML}
 ${SP_HTML}
 ${EFZ_HTML}
 ${HEUTE_HTML}
+${LOGBUCH_HTML}
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}
@@ -8203,6 +8212,7 @@ ${SP_CSS}
 ${DESIGN_CSS}
 ${EFZ_CSS}
 ${HEUTE_CSS}
+${LOGBUCH_CSS}
 ${MEHR_CSS}
 ${BERICHTE_CSS}
 ${FLUSS_CSS}
@@ -8981,6 +8991,7 @@ installSpeicher(S21HeizungPanel, { fmt, escapeHtml });
 installDesign(S21HeizungPanel, { fmt, escapeHtml });
 installEffizienz(S21HeizungPanel, { fmt, escapeHtml });
 installHeute(S21HeizungPanel, { fmt, escapeHtml });
+installLogbuch(S21HeizungPanel, { fmt, escapeHtml });
 installMehr(S21HeizungPanel, { fmt, escapeHtml });
 installBerichte(S21HeizungPanel, { fmt, escapeHtml });
 if (!customElements.get("s21-heizung-panel")) customElements.define("s21-heizung-panel", S21HeizungPanel);

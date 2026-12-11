@@ -83,6 +83,13 @@
    Familienmitglieder ohne Admin-Rechte können alles ansehen, aber nichts ändern (Home Assistant lehnt das ab). */
 
 const HA = location.origin;
+/* Weitere Häuser (z. B. Eltern, Ferienwohnung): eigene Home-Assistant-Adresse + langlebiger Zugangs-Token */
+const HAEUSER_KEY = "hz_app_haeuser";
+function haeuser() { try { return JSON.parse(localStorage.getItem(HAEUSER_KEY) || "[]"); } catch (e) { return []; } }
+function haeuserMerken(l) { try { localStorage.setItem(HAEUSER_KEY, JSON.stringify(l)); } catch (e) {} }
+function hausAktiv() { try { return localStorage.getItem("hz_app_haus") || ""; } catch (e) { return ""; } }
+const FREMD = haeuser().find((h) => h.id === hausAktiv()) || null;
+const BASIS = FREMD ? FREMD.url.replace(/\/+$/, "") : HA;
 const CLIENT_ID = HA + "/";
 const REDIRECT = HA + location.pathname;
 const SPEICHER = "hz_app_zugang";
@@ -127,6 +134,7 @@ async function token(form) {
 
 let zugang = null;
 async function frischerToken() {
+  if (FREMD) return FREMD.token;
   if (zugang && zugang.access && Date.now() < zugang.bis - 60000) return zugang.access;
   const neu = await token({ grant_type: "refresh_token", refresh_token: zugang.refresh, client_id: CLIENT_ID });
   zugang = { ...zugang, access: neu.access, bis: neu.bis };
@@ -148,7 +156,7 @@ function wsSenden(msg) {
 
 async function callApi(method, path, data) {
   const t = await frischerToken();
-  const r = await fetch(`${HA}/api/${path}`, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: data !== undefined ? JSON.stringify(data) : undefined });
+  const r = await fetch(`${BASIS}/api/${path}`, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: data !== undefined ? JSON.stringify(data) : undefined });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   const ct = r.headers.get("content-type") || "";
   return ct.includes("json") ? r.json() : r.text();
@@ -215,7 +223,7 @@ async function ansicht(art) {
 
 async function verbinden() {
   const t = await frischerToken();
-  const url = HA.replace(/^http/, "ws") + "/api/websocket";
+  const url = BASIS.replace(/^http/, "ws") + "/api/websocket";
   await new Promise((fertig, fehler) => {
     ws = new WebSocket(url);
     ws.onmessage = (ev) => {
@@ -266,7 +274,7 @@ async function neuVerbinden() {
     await verbinden();
     if (panel) panel.hass = hassBauen();
   } catch (e) {
-    if (/abgelehnt|ungültig/.test(e.message)) return abmelden();
+    if (/abgelehnt|ungültig/.test(e.message) && !FREMD) return abmelden();
     setTimeout(() => { verbindet = false; neuVerbinden(); }, 5000);
     return;
   } finally {
@@ -290,11 +298,16 @@ async function start() {
     }
     history.replaceState(null, "", location.pathname);
   }
-  if (!zugang || !zugang.refresh) return anmeldeSeite();
+  if (!FREMD && (!zugang || !zugang.refresh)) return anmeldeSeite();
   text("verbinde mit Home Assistant …");
   try {
     await verbinden();
   } catch (e) {
+    if (FREMD) {
+      text(`${FREMD.name}: ${e.message} – Adresse und Token prüfen.`, true);
+      hausWaehlen();
+      return;
+    }
     if (/abgelehnt|ungültig/.test(e.message)) {
       try { localStorage.removeItem(SPEICHER); } catch (x) {}
       return anmeldeSeite("Der Zugang ist abgelaufen – bitte neu anmelden.");
@@ -314,8 +327,10 @@ async function start() {
   addEventListener("resize", () => { if (panel) panel.narrow = innerWidth < 870; });
   const leiste = document.createElement("div");
   leiste.id = "hz-leiste";
-  leiste.innerHTML = `<button id="hz-ansicht" title="Zwischen kompakter Ansicht und der ganzen Hauszentrale wechseln">Kompakt</button><button id="hz-ab" title="Auf diesem Gerät abmelden">Abmelden</button>`;
+  leiste.innerHTML = `<button id="hz-haus" title="Zwischen mehreren Häusern wechseln">🏠 ${(FREMD ? FREMD.name : "Zuhause").replace(/[<>&"]/g, "")}</button><button id="hz-ansicht" title="Zwischen kompakter Ansicht und der ganzen Hauszentrale wechseln">Kompakt</button><button id="hz-ab" title="Auf diesem Gerät abmelden">Abmelden</button>`;
   document.body.appendChild(leiste);
+  $("hz-haus").onclick = () => hausWaehlen();
+  wsSenden({ type: "s21_heizung/ereignisse", aktion: "app" }).catch(() => {});
   $("hz-ansicht").onclick = () => ansicht(localStorage.getItem("hz_app_ansicht") === "kompakt" ? "alles" : "kompakt");
   try { if (localStorage.getItem("hz_app_ansicht") === "kompakt" || new URLSearchParams(location.search).get("ansicht") === "kompakt") ansicht("kompakt"); } catch (e) {}
   $("hz-ab").onclick = () => { if (confirm("Auf diesem Gerät abmelden?")) abmelden(); };
@@ -323,6 +338,61 @@ async function start() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && (!ws || ws.readyState !== 1)) neuVerbinden();
   });
+}
+
+/* Häuser-Auswahl: „Zuhause“ (dieses Home Assistant) und beliebig viele weitere */
+function hausWaehlen() {
+  const l = haeuser();
+  const esc = (x) => String(x).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
+  const box = document.createElement("div");
+  box.id = "hz-haeuser";
+  box.style.cssText = "position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px";
+  box.innerHTML = `<div class="hz-box" style="text-align:left;max-width:460px">
+    <h1 style="text-align:center">🏠 Häuser</h1>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <button data-haus="" style="${!FREMD ? "" : "background:transparent;color:var(--primary-text-color);border:1px solid var(--divider-color)"}">Zuhause <small>(${esc(location.host)})</small></button>
+      ${l.map((h) => `<div style="display:flex;gap:6px"><button data-haus="${esc(h.id)}" style="flex:1;${FREMD && FREMD.id === h.id ? "" : "background:transparent;color:var(--primary-text-color);border:1px solid var(--divider-color)"}">${esc(h.name)} <small>(${esc(h.url.replace(/^https?:\/\//, ""))})</small></button><button data-weg="${esc(h.id)}" class="zweit" style="width:auto" title="entfernen">✕</button></div>`).join("")}
+    </div>
+    <details style="margin-top:14px"><summary><b>＋ Weiteres Haus hinzufügen</b></summary>
+      <p>Im anderen Home Assistant (dort muss die Hauszentrale laufen): Profil › Sicherheit › <b>Langlebiges Zugriffstoken</b> erstellen und hier eintragen. Für unterwegs am besten die Tailscale-Adresse.</p>
+      <input id="hz-n" placeholder="Name, z. B. Papa" style="width:100%;box-sizing:border-box;margin:3px 0;padding:9px;border-radius:9px;border:1px solid var(--divider-color);background:transparent;color:inherit">
+      <input id="hz-u" placeholder="https://haus-papa.tailnet.ts.net" style="width:100%;box-sizing:border-box;margin:3px 0;padding:9px;border-radius:9px;border:1px solid var(--divider-color);background:transparent;color:inherit">
+      <input id="hz-t" placeholder="Zugriffstoken" type="password" style="width:100%;box-sizing:border-box;margin:3px 0;padding:9px;border-radius:9px;border:1px solid var(--divider-color);background:transparent;color:inherit">
+      <button id="hz-add">Hinzufügen &amp; prüfen</button><p id="hz-add-info"></p>
+    </details>
+    <button class="zweit" id="hz-zu">Schließen</button></div>`;
+  document.body.appendChild(box);
+  $("hz-zu").onclick = () => box.remove();
+  box.querySelectorAll("[data-haus]").forEach((b) => (b.onclick = () => { try { localStorage.setItem("hz_app_haus", b.dataset.haus); } catch (e) {} location.reload(); }));
+  box.querySelectorAll("[data-weg]").forEach((b) => (b.onclick = () => {
+    if (!confirm("Dieses Haus aus der App entfernen?")) return;
+    haeuserMerken(haeuser().filter((h) => h.id !== b.dataset.weg));
+    if (hausAktiv() === b.dataset.weg) { try { localStorage.setItem("hz_app_haus", ""); } catch (e) {} location.reload(); } else { box.remove(); hausWaehlen(); }
+  }));
+  $("hz-add").onclick = async () => {
+    const name = $("hz-n").value.trim() || "Haus 2", url = $("hz-u").value.trim().replace(/\/+$/, ""), token = $("hz-t").value.trim();
+    const info = $("hz-add-info");
+    if (!/^https?:\/\//.test(url) || !token) { info.textContent = "Adresse (mit http:// oder https://) und Token eintragen."; return; }
+    info.textContent = "prüfe …";
+    const ok = await new Promise((fertig) => {
+      try {
+        const w = new WebSocket(url.replace(/^http/, "ws") + "/api/websocket");
+        const aus = setTimeout(() => { try { w.close(); } catch (e) {} fertig("keine Antwort"); }, 8000);
+        w.onmessage = (ev) => {
+          const m = JSON.parse(ev.data);
+          if (m.type === "auth_required") w.send(JSON.stringify({ type: "auth", access_token: token }));
+          else if (m.type === "auth_ok") { clearTimeout(aus); w.close(); fertig(true); }
+          else if (m.type === "auth_invalid") { clearTimeout(aus); w.close(); fertig("Token ungültig"); }
+        };
+        w.onerror = () => { clearTimeout(aus); fertig("nicht erreichbar (Adresse? HTTPS-Seite kann kein http:// öffnen)"); };
+      } catch (e) { fertig(e.message || String(e)); }
+    });
+    if (ok !== true) { info.textContent = "✗ " + ok; return; }
+    const id = "h" + Date.now().toString(36);
+    haeuserMerken([...haeuser(), { id, name, url, token }]);
+    try { localStorage.setItem("hz_app_haus", id); } catch (e) {}
+    location.reload();
+  };
 }
 
 start();

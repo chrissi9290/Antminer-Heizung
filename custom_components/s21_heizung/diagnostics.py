@@ -13,7 +13,7 @@ from .const import BRAIINS_KEY, DOMAIN, VERSION
 
 SETTINGS_KEY = "_settings"
 
-GEHEIM = {"password", "passwort", "rpc_pw", "pool_passwort", "solo_adresse", "token", "pool_token", "user", "notify_dienst", "tibber_token", "benutzer"}
+GEHEIM = {"password", "passwort", "rpc_pw", "pool_passwort", "solo_adresse", "token", "pool_token", "user", "notify_dienst", "tibber_token", "benutzer", "lokal_host", "host", "access_token", "refresh_token", "api_key", "sn", "serial"}
 
 
 def _schwaerzen(v: Any) -> Any:

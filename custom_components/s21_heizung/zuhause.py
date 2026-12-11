@@ -15,6 +15,22 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
+
 # ---------------------------------------------------------------- Wetter
 WETTER_URL = (
     "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
@@ -122,6 +138,9 @@ class Wetter:
                     await self.c.dienst("cover", "close_cover", {"entity_id": eid}, blocking=False)
             text = m["text"] if (not m["zu"] or tag) else m["text"].replace("Rollläden schließen", "Rollläden morgen früh schließen")
             self.c.notifier._send(f"wetter_{m['art']}", m["titel"], text[:300], [], force=True)
+            ereignisse = _ere()
+
+            ereignisse.merken("wetter", m["titel"], text, "wetter_aktion")
             self.aktionen_log = ([{"t": time.time(), "titel": m["titel"], "text": text}] + list(getattr(self, "aktionen_log", [])))[:10]
 
     async def suchen(self, q: str) -> list[dict[str, Any]]:

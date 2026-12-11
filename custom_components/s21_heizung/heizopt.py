@@ -24,6 +24,22 @@ import voluptuous as vol
 
 _LOGGER = logging.getLogger(__name__)
 
+
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
+
 # Monatsmittel der Außentemperatur eines typischen Jahres in Deutschland (°C, DWD-Klimamittel 1991–2020, gerundet)
 TYPJAHR = (0.9, 1.6, 4.9, 9.0, 13.1, 16.4, 18.3, 17.9, 14.0, 9.5, 5.0, 1.9)
 MONATSTAGE = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
@@ -281,6 +297,9 @@ class Heizopt:
                 continue  # ein einzelner Sprung: Messfehler oder Fühlerwechsel
             self.fenster_v[rid] = jetzt + cfg["fenster_min"] * 60
             self._fenster_tief[rid] = ist
+            ereignisse = _ere()
+
+            ereignisse.merken("heizung", f"{r['name']}: Fenster offen? (vermutet)", f"{_de(vorher)} → {_de(ist)} °C in wenigen Minuten", "fenster_vermutet")
             self._hinweis("fenster", f"{r['name']}: Temperatur fällt schnell ({_de(vorher)} → {_de(ist)} °C) – Fenster offen? Heizung {cfg['fenster_min']} min aus.")
 
     def fenster_nicht_offen(self, rid: str) -> None:
@@ -296,6 +315,10 @@ class Heizopt:
 
     def _hinweis(self, art: str, text: str) -> None:
         self.hinweise = ([{"t": time.time(), "art": art, "text": text}] + self.hinweise)[:30]
+        if art != "fenster":
+            ereignisse = _ere()
+
+            ereignisse.merken("heizung", text, art)
 
     # ------------------------------------------------------------ Hook in die Raumregelung
     def anpassen(self, r: dict[str, Any], soll: float, grund: str, komfort: bool | None, jetzt: datetime) -> tuple[float, str]:

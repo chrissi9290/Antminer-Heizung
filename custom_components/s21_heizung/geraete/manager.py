@@ -30,6 +30,22 @@ WB_MODI = ("aus", "pv", "minpv", "schnell")
 _LOGGER = logging.getLogger(__name__)
 
 
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from .. import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
+
+
 def _f(v: Any, d: float = 0.0) -> float:
     try:
         x = float(v)
@@ -471,6 +487,10 @@ class GeraeteManager:
             text = (f"{laden[0].cfg['name']} lädt ({_f(laden[0].werte.get('akku_w')):.0f} W), während {geben[0].cfg['name']} abgibt "
                     f"({-_f(geben[0].werte.get('akku_w')):.0f} W). Die Hauszentrale bremst den geregelten Speicher – Werte aus der Cloud können bis zu 5 min alt sein.")
             loesung = None
+        if self.konflikt is None:
+            ereignisse = _ere()
+
+            ereignisse.merken("energie", text, "Speicher laden sich gegenseitig", "konflikt")
         self.konflikt = {"text": text, "seit_s": round(jetzt - self._konflikt_seit), "laden": [g.cfg["name"] for g in laden], "geben": [g.cfg["name"] for g in geben], "loesung": loesung}
         if jetzt - getattr(self, "_konflikt_log", -1e9) > 1800:
             self._konflikt_log = jetzt
@@ -531,6 +551,11 @@ class GeraeteManager:
                 if g.aktion != aktion or g.ziel != ziel or (wdh and aktion != "normal" and time.monotonic() - g.gesendet_at > wdh) or (time.monotonic() - g.gesendet_at > 3600 and not getattr(g.t, "nur_bei_aenderung", False)):
                     await mit_zeitlimit(g.t.modus(aktion, ziel), float(getattr(g.t, "zeitlimit", 12.0)))
                     self._log(g, aktion)
+                    ereignisse = _ere()
+
+                    weg = getattr(g.t, "steuer_weg", "")
+                    ereignisse.merken("energie", f"{g.cfg.get('name') or g.cfg['id']}: {aktion}" + (f" bis {ziel:.0f} %" if aktion == "laden" and ziel is not None else ""),
+                                      ("lokal am Stick" if weg == "lokal" else "über die Cloud" if weg == "cloud" else ""), "hoymiles_lokal" if weg == "lokal" else "speicher_modus")
                     g.aktion, g.ziel, g.gesendet_at = aktion, ziel, time.monotonic()
                 return
             await self._regeln(g, aktion)
@@ -697,6 +722,9 @@ class GeraeteManager:
             raise GeraetFehler("Bidirektionale Wallbox oder Modus unbekannt")
         g.cfg["bidi_modus"] = modus
         g.gelesen_at = 0
+        ereignisse = _ere()
+
+        ereignisse.merken("energie", f"{g.cfg.get('name') or gid}: Modus {modus}", "bidirektional", "bidi")
 
     def bidi_plan_setzen(self, gid: str, aktion: str, grund: str = "") -> None:
         """Vom Energieplan: normal | laden | halten | einspeisen."""

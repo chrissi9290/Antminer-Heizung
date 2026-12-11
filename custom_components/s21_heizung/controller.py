@@ -19,6 +19,22 @@ from .lernen import Abkuehlung
 from .labor import Labor, auto_profil, profil_watt
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
 OFF = ("unavailable", "unknown")
 TICK = timedelta(seconds=15)
 
@@ -273,6 +289,35 @@ def _eur_kwh(v: Any) -> float:
     if 0 < v < 0.03:
         return v * 100
     return v
+
+
+ERE_NAMEN = {
+    "turn_on": "an", "turn_off": "aus", "set_temperature": "Temperatur", "set_value": "Wert", "select_option": "Auswahl",
+    "set_hvac_mode": "Modus", "open_cover": "auf", "close_cover": "zu", "set_cover_position": "Position", "press": "gedrückt",
+}
+
+
+def _ereignis_dienst(hass: Any, domain: str, service: str, daten: dict[str, Any]) -> None:
+    """Zeitleiste: jeder schaltende Dienstaufruf, lesbar („Pumpe Puffer 2: an“, „Bad: Temperatur 21 °C“)."""
+    ereignisse = _ere()
+
+    if domain in ("notify", "persistent_notification", "logbook", "recorder", "system_log"):
+        return
+    eids = daten.get("entity_id")
+    eids = [eids] if isinstance(eids, str) else list(eids or [])
+    namen = []
+    for e in eids[:3]:
+        st = hass.states.get(e) if hasattr(hass, "states") else None
+        namen.append(str((st.attributes.get("friendly_name") if st else None) or e))
+    wert = next((daten[k] for k in ("temperature", "value", "option", "hvac_mode", "position", "preset_mode") if k in daten), None)
+    txt = f"{', '.join(namen) or domain}: {ERE_NAMEN.get(service, service)}" + (f" {wert}" if wert is not None else "")
+    ereignisse.merken("schalten", txt, f"{domain}.{service}")
+
+
+def _ere_daten() -> dict[str, Any]:
+    ereignisse = _ere()
+
+    return ereignisse.daten()
 
 
 def _beob_daten() -> dict[str, Any]:
@@ -933,6 +978,11 @@ class Controller:
         if beobachten.blockiert(domain, service, daten, bool(kw.get("return_response"))):
             return None
         eid = (daten or {}).get("entity_id")
+        if not kw.get("return_response"):
+            try:
+                _ereignis_dienst(self.hass, domain, service, daten or {})
+            except Exception:  # noqa: BLE001
+                pass
         if domain in ("switch", "homeassistant") and isinstance(eid, str) and eid.startswith("switch.hauszentrale_") and service in ("turn_on", "turn_off"):
             await self.geraete.schalten(eid, service == "turn_on")  # direkt angebundenes Gerät
             return None
@@ -2057,6 +2107,9 @@ class Controller:
             r = {"aktiv": False, "grenze_w": None, "grund": "Fehler bei der Prüfung"}
         if bool(r.get("aktiv")) != bool((self.spitze or {}).get("aktiv")):
             _LOGGER.info("Hauszentrale: Mittagsspitze %s – %s", "aktiv" if r.get("aktiv") else "aus", r.get("grund"))
+            ereignisse = _ere()
+
+            ereignisse.merken("energie", f"Mittagsspitze {'aktiv' if r.get('aktiv') else 'aus'}", str(r.get("grund") or ""), "mittagsspitze" if r.get("aktiv") else None)
         self.spitze = r
         g.spitze_grenze = r.get("grenze_w") if r.get("aktiv") else None
 
@@ -2067,6 +2120,9 @@ class Controller:
             self.geraete.p14a = float(self.cfg("p14a_limit_w") or 4200) if gedimmt else None
         if gedimmt != self._p14a_war:
             self._p14a_war = gedimmt
+            ereignisse = _ere()
+
+            ereignisse.merken("sicherheit", "§14a: gedimmt" if gedimmt else "§14a: wieder frei", "Signal vom Netzbetreiber", "p14a" if gedimmt else None)
             self.next_auto = 0  # Signal geändert: sofort neu regeln
             _LOGGER.info("Hauszentrale: §14a-Signal %s", "gedimmt" if gedimmt else "frei")
         if not gedimmt or self.phase != "laeuft" or self.busy() or not self.running():
@@ -2657,6 +2713,9 @@ class Controller:
             from . import beobachten as _bo
 
             _bo.laden(data.get("beobachten"))
+            _er = _ere()
+
+            _er.laden(data.get("ereignisse"))
         except Exception:  # noqa: BLE001
             pass
         self.akku.laden(data.get("akku"))
@@ -2668,7 +2727,7 @@ class Controller:
 
     def speicherstand(self) -> dict[str, Any]:
         """Alles Gelernte (Abkühlkurve, Verbrauch, Zähler, Prognose …) – für den Speicher und die Sicherung."""
-        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten()}
+        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten(), "ereignisse": _ere_daten()}
 
     def save(self) -> None:
         if self._store and not getattr(self, "_kein_speichern", False):

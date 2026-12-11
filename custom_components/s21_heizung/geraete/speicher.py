@@ -23,6 +23,22 @@ from .modbus import ModbusClient, ModbusFehler
 _LOGGER = logging.getLogger(__name__)
 
 
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from .. import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
+
+
 def _f(v: Any, d: float = 0.0) -> float:
     try:
         x = float(v)
@@ -942,6 +958,9 @@ class HoymilesCloud(Speicher):
             if "akku_w" in out:
                 out["akku_w"] *= self.vorzeichen
             out["quelle"] = "lokal"
+            ereignisse = _ere()
+
+            ereignisse.ausgeloest("hoymiles_lesen")
             out["lokal_felder"] = lw["felder_gefunden"]
             out["lokal_roh"] = dict(list(roh.items())[:120])
             self.lokal_fehler = ""

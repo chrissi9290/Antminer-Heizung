@@ -17,6 +17,22 @@ from typing import Any
 import voluptuous as vol
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
 EID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 WASSER = ("moisture",)
 RAUCH = ("smoke", "gas", "carbon_monoxide")
@@ -195,6 +211,9 @@ class Notfall:
                 getan.append("Miner aus")
             if cfg.get("rauch_geraete_aus", True) and self._geraete_sperren(True):
                 getan.append("Wärmepumpe, Wallbox und Auto-Laden gesperrt")
+                ereignisse = _ere()
+
+                ereignisse.merken("sicherheit", f"Rauchmelder {name}: WP/Wallbox gesperrt", "", "rauch_sperre")
         else:
             return []
         self.aktiv[gid] = {"t": time.time(), "art": art, "text": titel}

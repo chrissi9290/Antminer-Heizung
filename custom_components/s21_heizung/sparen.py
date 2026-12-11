@@ -23,6 +23,22 @@ from typing import Any
 import voluptuous as vol
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _ere():  # Ereignis-Zeitleiste; in Tests ohne Paket ein stiller Ersatz
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except ImportError:
+        try:
+            import ereignisse  # type: ignore[no-redef]
+
+            return ereignisse
+        except ImportError:
+            import types as _t
+
+            return _t.SimpleNamespace(merken=lambda *a, **k: None, ausgeloest=lambda *a, **k: None, daten=lambda: {}, laden=lambda d: None)
 EID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 UHR = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 TYPJAHR = (0.9, 1.6, 4.9, 9.0, 13.1, 16.4, 18.3, 17.9, 14.0, 9.5, 5.0, 1.9)
@@ -605,6 +621,10 @@ class Sparen:
             if lauf.get("still") and jetzt - lauf["still"] > 600:
                 self.laeufe.pop(gid, None)
                 dauer = (lauf["still"] - lauf["seit"]) / 3600
+                if dauer >= 0.1:
+                    ereignisse = _ere()
+
+                    ereignisse.merken("haushalt", f"{g['name']} fertig ({_de(lauf['kwh'], 1)} kWh)", "Leistung 10 min unter der Schwelle", "geraet_fertig")
                 if g["fertig_push"] and dauer >= 0.1 and self.c.notifier:
                     self.c.notifier._send(f"geraet_{gid}", f"✅ {g['name']} ist fertig", f"Lief {int(dauer)}:{int(dauer * 60 % 60):02d} h, ca. {_de(lauf['kwh'], 1)} kWh.", [], force=True)
         for gid in [k for k in self.laeufe if k not in {x["id"] for x in self.cfg()["geraete"]}]:
@@ -621,6 +641,9 @@ class Sparen:
             return False
         await self.c.dienst(g["steckdose"].split(".")[0], "turn_off", {"entity_id": g["steckdose"]}, blocking=False)
         self.jobs[g["id"]] = {"t": time.time(), "start": b["start"], "spart": b["spart"], "status": "wartet", "auto": True, "abgefangen": True}
+        ereignisse = _ere()
+
+        ereignisse.merken("haushalt", f"{g['name']}: Start abgefangen, wartet bis {b['start_txt']}", b.get("warum") or "", "start_abfangen")
         if self.c.notifier:
             self.c.notifier._send(f"geraet_{g['id']}", f"⏸ {g['name']} wartet bis {b['start_txt']}",
                                   f"{b['warum'] or 'Günstiger'} – spart rund {_de(b['spart'], 2)} €, fertig ca. {b['fertig']}. Sofort starten: in der Hauszentrale „Abbrechen“.", [], force=True)

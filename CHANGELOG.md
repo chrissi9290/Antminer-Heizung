@@ -2,7 +2,16 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
-## 7.3.0
+## 7.4.0
+
+- **Neue Seite „📋 Logbuch“**
+  - **Testprotokoll:** 16 Funktionen, die an echter Technik bestätigt werden sollten (Hoymiles lokal, Speicher-Modus, Mittagsspitze, Start abfangen, Fertig-Meldung, Fenster vermutet, Wetter-Aktion, Nacht-Sicherung, Rauchmelder-Sperre, Stromausfall, §14a, Bidi, Push, App …). „Zuletzt ausgelöst“ trägt die Hauszentrale selbst ein, du setzt ✓/✗ und eine Notiz (gespeichert)
+  - **Zeitleiste „Was hat die Hauszentrale gemacht?“:** jeder schaltende Dienstaufruf (lesbar mit Gerätenamen und Wert), Speicher-Modus (lokal/Cloud), Mittagsspitze, Konflikt, Heizungs-Hinweise, Fenster vermutet, Haushaltsgeräte, Push-Nachrichten, Rauchmelder, Stromausfall, §14a, Wetter, Sicherungen – gleiche Einträge innerhalb 10 min zusammengefasst, 7 Tage gespeichert, filterbar
+  - **Lern-Bericht:** Grundlast nachts (mit Trend), Puffer-Abkühlung, Wärmebedarf des Hauses bei −10/0/+10 °C und Heizgrenze, Heizkurve, Wärmetauscher, Speicher-Wirkungsgrad (seit Nullstart), PV-Prognose-Abweichung, angepasste Fenster-Erkennung – jeweils mit Tipp und „wie belastbar“
+  - **Fehlerbericht herunterladen:** Diagnose, Selbsttest, Fehlerprotokoll, Zeitleiste 48 h, Testprotokoll und Geräte – Passwörter, Tokens, Seriennummern und Adressen geschwärzt. Neue Schnittstelle `s21_heizung/ereignisse`
+- **Eigene App: mehrere Häuser** – Knopf „🏠“ unten rechts: weitere Home Assistants (mit Hauszentrale) per Adresse und langlebigem Zugriffstoken hinzufügen, prüfen und umschalten
+- **Zählerstand per Foto** (Haushalt › Zähler, manuelle Zähler): Foto aufnehmen, Ziffern werden im Browser erkannt (Tesseract, beim ersten Mal aus dem Internet geladen) und plausibel zum letzten Stand vorgeschlagen; Foto bleibt zum Vergleichen sichtbar
+
 
 - **Einrichtungs-Check mit Ampel** (⚙ › Check, Sicherung & Hilfe): Note 0–100 (−15 je Fehler, −5 je Hinweis) mit Ampel. Neue Prüfungen: eingefrorene Leistungssensoren (seit ≥ 3 h unverändert), PV-Erzeugung mitten in der Nacht, Speicher-Ladestand außerhalb 0–100 %, Push-Dienst fehlt oder existiert nicht mehr. Jeder Punkt hat **„Jetzt beheben“** (springt zur richtigen Seite und hebt das Feld hervor), dazu **„Test-Push senden“** (neue Schnittstelle `s21_heizung/push_test`)
 - **„Warum?“ erweitert:** Speicher (Plan dieser Stunde, Mittagsspitze, Konflikt, „regelt sich selbst“, Fehler), Wallbox und bidirektionale Autos (§14a, Rauchmelder-Sperre, Ziel/Abfahrt) und auffällige Räume (Fenster offen – auch vermutet –, zu kalt) – jeweils mit Knopf „Ändern ›“
