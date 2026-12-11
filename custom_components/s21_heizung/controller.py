@@ -499,6 +499,8 @@ class Controller:
         self._prog_abruf = 0.0
         self._p14a_war = False
         self.spitze: dict[str, Any] = {}
+        self.hv: dict[str, Any] = {}
+        self.hv_diag: dict[str, Any] = {}
         from .alltag import Alltag
         from .minergesundheit import MinerGesundheit
 
@@ -815,6 +817,7 @@ class Controller:
                         self.alltag.tick()
                         self.waechter_sensoren()
                         self.miner_gesundheit_tick()
+                        self.hv_diag_tick()
                     except Exception:  # noqa: BLE001
                         _LOGGER.debug("Alltag/Wächter: Fehler", exc_info=True)
             finally:
@@ -951,6 +954,8 @@ class Controller:
             self.learn()
             await self.preise_laden()
             await self.fahrplan_rechnen()
+            if float(self.cfg("hv_aktiv") if self.cfg("hv_aktiv") is not None else 1):
+                await self.hv_rechnen()
             vg = self.plan_um(dt_util.now())
             key = f"{(vg or {}).get('art')}|{(vg or {}).get('grund')}"
             if key != self._plan_key:
@@ -1839,6 +1844,12 @@ class Controller:
 
         cfg = self._fp_cfg()
         strategie = str(cfg.get("fp_strategie") or "regelung")
+        hvj = self.hv_jetzt() if abs((dt_util.as_local(t) - dt_util.now()).total_seconds()) < 3600 else None
+        if hvj is not None and float(self.profil_max() * len(self.miners())) > 0:
+            if hvj["miner_anteil"] > 0:
+                w = float(self.profil_max() * len(self.miners())) * hvj["miner_anteil"]
+                return {"art": "fix", "watt": w, "grund": f"Hausverstand: Miner {w:.0f} W (gemeinsamer Plan)"}
+            return {"art": "pv", "grund": "Hausverstand: Miner nur bei echtem PV-Überschuss"}
         if self.ueberschuss():
             mct = float((self.rent or {}).get("mining_ct") or 0)
             return planer.ueberschuss_vorgabe(cfg, dt_util.as_local(t), self.profil_max() * len(self.miners()), self.preis_um(t) if self.preise else None, mct)
@@ -2090,6 +2101,258 @@ class Controller:
         if morgen is not None:
             teile.append(f"PV morgen {morgen:.0f} kWh")
         self.notifier._send("kamin_tipp", "🔥 Heute Abend Kamin anmachen?", " · ".join(teile) + ". Ein Feuer heute Abend hält den Puffer warm.", [], force=True)
+
+    # ---------------------------------------------------------------- Hausverstand (gemeinsamer 48-h-Plan)
+    def hv_eingaben(self, ueberschreiben: dict[str, Any] | None = None) -> tuple[Any, list[Any], float, float]:
+        """Haus-Modell und 48 Stunden aus gelernten Werten, Prognose, Preisen und den bisherigen Plänen."""
+        from .ersparnis import oel_eur_kwh
+        from .hausverstand import Haus, Stunde
+
+        u = ueberschreiben or {}
+        cfg = self._settings()
+        liter = float(cfg.get("puffer_liter") or 1000)
+        kap = self.speicher_kwh() if any(self.ent(r) for r, _l, _k in self.SPEICHER) else 0.0
+        grenze = self.einspeise_grenze()
+        cop2, cop7 = float(cfg.get("wp_cop_a2") or 3.8), float(cfg.get("wp_cop_a7") or 4.6)
+        wp_kw = float(cfg.get("wp_nenn_kw") or 0) / cop2 if (float(cfg.get("wp_sg_aktiv") or 0) or self.ent("wp_leistung")) else 0.0
+        oel = oel_eur_kwh(cfg) or 0.15
+        h = Haus(
+            speicher_kwh=float(u.get("speicher_kwh", kap)),
+            lade_kw=float(cfg.get("speicher_max_w") or 5000) / 1000,
+            entlade_kw=float(cfg.get("speicher_max_w") or 5000) / 1000,
+            puffer_kwh_k=float(u.get("puffer_liter", liter)) * 1.163 / 1000,
+            puffer_min_t=float(cfg.get("puffer_min_nutz") or 35),
+            puffer_max_t=float(u.get("puffer_max_t", self.nv("puffer_aus") + 5)),
+            miner_kw=float(u.get("miner_kw", float(self.profil_max() * len(self.miners())) / 1000)),
+            waerme_anteil=float(cfg.get("wasseranteil") or 90) / 100,
+            wp_kw=float(u.get("wp_kw", wp_kw)),
+            wp_cop=(cop2, cop7),
+            einsp=float(cfg.get("einspeiseverguetung") or 0.08),
+            oel_kwh=float(u.get("oel_kwh", oel)),
+            mining_eur_kwh=(float((self.rent or {}).get("mining_ct") or 0) / 100) if float(cfg.get("hv_mining") or 0) else 0.0,
+            netz_laden=bool(self.eplan.kann_netzladen()) if getattr(self, "eplan", None) else True,
+            einspeise_max_kw=(grenze / 1000) if grenze is not None else None,
+        )
+        jetzt = dt_util.now().replace(minute=0, second=0, microsecond=0)
+        prog: dict[int, float] = {}
+        try:
+            for ts, w in self.prognose.stunden().items():
+                prog[int(ts)] = float(w)
+        except Exception:  # noqa: BLE001
+            pass
+        fp_w: dict[str, float] = {}
+        for x in (self.fahrplan or {}).get("stunden") or []:
+            fp_w[str(x.get("t") or "")[:13]] = float(x.get("w") or 0) / 1000
+        ep_a: dict[str, str] = {}
+        for x in ((getattr(self, "eplan", None) and self.eplan.plan) or {}).get("stunden") or []:
+            ep_a[str(x.get("t") or "")[:13]] = str(x.get("akku") or "normal")
+        grund = float(cfg.get("grundlast_w") or 400) / 1000
+        pv_faktor = float(u.get("pv_faktor", 1.0))
+        preis_fest = u.get("preis_fest")
+        stunden = []
+        for i in range(48):
+            t = jetzt + timedelta(hours=i)
+            aussen = self._temp_um(t)
+            if self.haus.modell:
+                w = (self.haus.kwh_tag(aussen) or 0) / 24
+            else:
+                r = self.rate_k_h(aussen)
+                w = (r or 0) * liter * 1.163 / 1000
+            try:
+                hk = self.ki.haus_kw(t.weekday(), t.hour)
+            except Exception:  # noqa: BLE001
+                hk = None
+            p = float(preis_fest) if preis_fest is not None else (self.preis_um(t) if self.preise else None)
+            if p is None:
+                p = self.festpreis()
+            key = t.isoformat()[:13]
+            stunden.append(Stunde(t=t.isoformat(), preis=float(p), pv=prog.get(int(t.timestamp()), 0.0) / 1000 * pv_faktor,
+                                  haus=hk if hk is not None else grund, waerme=max(0.0, w), aussen=aussen,
+                                  plan_akku=ep_a.get(key, "normal"), plan_miner_kw=fp_w.get(key, 0.0)))
+        soc = self.soc()
+        soc_kwh = (soc or 50) / 100 * h.speicher_kwh
+        temps = [self.f(r) for r in ("puffer_oben", "puffer_unten", "puffer1_oben", "puffer1_unten") if self.ent(r)]
+        temps = [x for x in temps if x is not None]
+        t_mittel = sum(temps) / len(temps) if temps else h.puffer_min_t
+        puffer = max(0.0, min(h.puffer_max_kwh, (t_mittel - h.puffer_min_t) * h.puffer_kwh_k))
+        return h, stunden, soc_kwh, puffer
+
+    async def hv_rechnen(self, sofort: bool = False) -> None:
+        if not sofort and time.monotonic() - getattr(self, "_hv_at", -1e9) < 900:
+            return
+        self._hv_at = time.monotonic()
+        from . import hausverstand as hv
+
+        try:
+            h, st, soc, puf = self.hv_eingaben()
+
+            def rechnen() -> dict[str, Any]:
+                p = hv.planen(h, st, soc, puf)
+                a = hv.bisher(h, st, soc, puf)
+                n = hv.nichts_tun(h, st, soc, puf)
+                return {"plan": p.stunden, "vergleich": hv.zusammenfassen(p, a, n), "bisher": a.stunden, "saetze": hv.erklaeren(p, h)}
+
+            erg = await self.hass.async_add_executor_job(rechnen)
+            erg.update({"zeit": time.time(), "haus": {"speicher_kwh": round(h.speicher_kwh, 1), "miner_kw": round(h.miner_kw, 1), "wp_kw": round(h.wp_kw, 1),
+                                                       "puffer_kwh": round(h.puffer_max_kwh, 1), "oel_ct": round(h.oel_kwh * 100, 1), "mining": h.mining_eur_kwh > 0}})
+            self.hv = erg
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Hausverstand: Plan konnte nicht gerechnet werden", exc_info=True)
+
+    def hv_historie(self, tage: int = 14) -> list[Any]:
+        """Aufgezeichnete Stunden (Energieplan-Verlauf: PV, Haus, Preis) mit Wärmebedarf aus dem Hausmodell."""
+        from .hausverstand import Stunde
+
+        v = list(getattr(self.eplan, "verlauf", []) or [])[-24 * max(1, min(90, tage)):]
+        if not v:
+            return []
+        jetzt = dt_util.now().replace(minute=0, second=0, microsecond=0)
+        start = jetzt - timedelta(hours=len(v))
+        tag_temp = {str(p[2]): (float(p[0]), float(p[1])) for p in (self.haus.punkte or []) if len(p) >= 3}
+        liter = float(self.cfg("puffer_liter") or 1000)
+        out = []
+        for i, (pv, haus, preis) in enumerate(v):
+            t = start + timedelta(hours=i)
+            tt = tag_temp.get(t.date().isoformat())
+            if tt:
+                aussen, w = tt[0], tt[1] / 24
+            else:
+                aussen = None
+                w = ((self.haus.kwh_tag(5.0) or 0) / 24) if self.haus.modell else (self.rate_k_h(None) or 0) * liter * 1.163 / 1000
+            out.append(Stunde(t=t.isoformat(), preis=float(preis) or self.festpreis(), pv=float(pv), haus=float(haus), waerme=max(0.0, w), aussen=aussen))
+        return out
+
+    def spielwiese(self, aend: dict[str, Any], quelle: str = "prognose", tage: int = 14) -> dict[str, Any]:
+        """Digitaler Zwilling: gleiche Planung einmal mit dem Haus wie es ist, einmal mit den Änderungen."""
+        from . import hausverstand as hv
+
+        h, st, soc, puf = self.hv_eingaben()
+        if quelle == "verlauf":
+            st = self.hv_historie(tage)
+            if len(st) < 24:
+                return {"ok": False, "grund": "Noch zu wenig aufgezeichnete Stunden (mind. 1 Tag Energieplan-Verlauf)."}
+        h2 = hv.szenario(h, aend)
+        st2 = hv.stunden_anpassen(st, aend)
+        soc2 = min(soc, h2.speicher_kwh) if h2.speicher_kwh else 0.0
+        puf2 = min(puf, h2.puffer_max_kwh)
+        lauf = hv.rollend if quelle == "verlauf" else hv.planen
+        a = lauf(h, st, soc, puf)
+        b = lauf(h2, st2, soc2, puf2)
+        tage_n = max(1.0, len(st) / 24)
+
+        def kenn(e: Any, hh: Any, stt: Any, s0: float, p0: float) -> dict[str, float]:
+            return {"eur": round(hv.vergleichskosten(hh, e, stt, s0, p0), 2), "netz_kwh": round(sum(x["bezug"] for x in e.stunden), 1), "einsp_kwh": round(sum(x["einsp"] for x in e.stunden), 1),
+                    "oel_kwh": round(sum(x["oel"] for x in e.stunden), 1), "miner_kwh": round(sum(x["miner_kw"] for x in e.stunden), 1)}
+
+        ka, kb = kenn(a, h, st, soc, puf), kenn(b, h2, st2, soc2, puf2)
+        return {"ok": True, "quelle": quelle, "tage": round(tage_n, 1), "jetzt": ka, "neu": kb, "diff_eur": round(ka["eur"] - kb["eur"], 2),
+                "jahr_eur": round((ka["eur"] - kb["eur"]) / tage_n * 365), "haus": {"speicher_kwh": h.speicher_kwh, "miner_kw": h.miner_kw, "wp_kw": h.wp_kw,
+                "puffer_liter": round(h.puffer_kwh_k / 1.163 * 1000), "puffer_max_t": h.puffer_max_t, "oel_ct": round(h.oel_kwh * 100, 1)}}
+
+    def hv_jetzt(self) -> dict[str, Any] | None:
+        """Plan-Eintrag dieser Stunde – nur wenn „Hausverstand steuert“ an ist und der Plan frisch (< 1 h)."""
+        hvp = getattr(self, "hv", None) or {}
+        if not float(self.cfg("hv_steuern") or 0) or not hvp.get("plan") or time.time() - float(hvp.get("zeit") or 0) > 3600:
+            return None
+        k = dt_util.now().isoformat()[:13]
+        return next((x for x in hvp["plan"] if x["t"][:13] == k), None)
+
+    # ---------------------------------------------------------------- 60 · Richtwerte, 62 · Diagnose
+    def _letzte_tage_fluss(self, tage: int = 30) -> dict[str, Any]:
+        from .flussbilanz import QUELLEN, SENKEN
+
+        ab = (dt_util.now().date() - timedelta(days=tage)).isoformat()
+        s: dict[str, float] = {}
+        n = 0
+        for d, v in self.flussbilanz.tage.items():
+            if d >= ab:
+                n += 1
+                for k, x in (v.get("s") or {}).items():
+                    s[k] = s.get(k, 0.0) + x
+        quellen = {q: sum(x for k, x in s.items() if k.startswith(q + ">")) for q in QUELLEN}
+        senken = {z: sum(x for k, x in s.items() if k.endswith(">" + z)) for z in SENKEN}
+        verbrauch = sum(v for k, v in senken.items() if k not in ("einsp", "akku_laden"))
+        pv = quellen["pv"]
+        return {"tage": n, "pv": pv, "netz": quellen["netz"], "akku": quellen["akku"], "akku_laden": senken["akku_laden"], "einsp": senken["einsp"],
+                "autarkie_pct": (verbrauch - quellen["netz"]) / verbrauch * 100 if verbrauch > 1 else None,
+                "eigenverbrauch_pct": (pv - senken["einsp"]) / pv * 100 if pv > 1 else None}
+
+    def hv_richtwerte(self) -> dict[str, Any]:
+        from .hausvergleich import PV_JAHR_KWH_KWP, PV_MONAT, TAGE_MONAT, richtwerte
+
+        fl = self._letzte_tage_fluss(30)
+        heute = dt_util.now().date()
+        kwp = sum(f["kwp"] for f in self.pv_flaechen()) or float(self.cfg("pv_kwp_gesamt") or 0)
+        soll = 0.0
+        for i in range(fl["tage"]):
+            d = heute - timedelta(days=i)
+            soll += kwp * PV_JAHR_KWH_KWP * PV_MONAT[d.month - 1] / 100 / TAGE_MONAT[d.month - 1]
+        naechte = [w for _d, w in (self.effizienz.grundlast.naechte or [])[-14:] if w]
+        effs = [self.f(m["efficiency"]) for m in self.miners() if m.get("efficiency")]
+        effs = [e for e in effs if e and 5 < e < 60]
+        d = {
+            "autarkie_pct": fl["autarkie_pct"] if fl["tage"] >= 7 else None,
+            "eigenverbrauch_pct": fl["eigenverbrauch_pct"] if fl["tage"] >= 7 else None,
+            "hat_speicher": self.speicher_kwh() > 0.5,
+            "grundlast_w": sorted(naechte)[len(naechte) // 2] if len(naechte) >= 3 else None,
+            "pv_kwh_30": fl["pv"] if fl["tage"] >= 7 and kwp > 0 else None, "pv_soll_30": soll if kwp > 0 else None,
+            "modell": self.haus.modell or {}, "wohnflaeche": float(self.cfg("wohnflaeche") or 0),
+            "jth": sum(effs) / len(effs) if effs else None, "jth_nenn": float(self.cfg("hv_jth_nenn") or 16),
+            "akku_laden_kwh": fl["akku_laden"] if fl["tage"] >= 14 else None, "akku_entladen_kwh": fl["akku"],
+        }
+        return {"tage": fl["tage"], "werte": richtwerte(d)}
+
+    def hv_diagnose_daten(self) -> dict[str, Any]:
+        mod = dict(self.haus.modell or {})
+        wt = [[p[2], p[0], p[1]] for p in (self.haus.punkte or [])[-3:] if len(p) >= 3]
+        naechte = [w for _d, w in (self.effizienz.grundlast.naechte or []) if w]
+        ga = gn = None
+        if len(naechte) >= 17:
+            alt = sorted(naechte[-31:-3])
+            ga = alt[len(alt) // 2]
+            gn = min(naechte[-3:])
+        av = [[d, v.get("soc_max", 100), v.get("einsp", 0)] for d, v in sorted((self.hv_diag.get("tage") or {}).items())][-3:]
+        return {"modell": mod, "waerme_tage": wt, "grund_alt_w": ga, "grund_neu_w": gn, "akku_voll_tage": av if self.speicher_kwh() > 0.5 else []}
+
+    def hv_diag_tick(self) -> None:
+        """Jede Minute: Tageshöchststand des Speichers merken; einmal am Tag (11 Uhr) prüfen und Auffälliges melden."""
+        from .hausvergleich import diagnose
+
+        jetzt = dt_util.now()
+        tag = jetzt.date().isoformat()
+        tg = self.hv_diag.setdefault("tage", {})
+        t = tg.setdefault(tag, {"soc_max": 0.0, "einsp": 0.0})
+        soc = self.soc()
+        if soc is not None:
+            t["soc_max"] = max(float(t["soc_max"]), float(soc))
+        fl = (self.flussbilanz.tage.get(tag) or {}).get("s") or {}
+        t["einsp"] = round(sum(x for k, x in fl.items() if k.endswith(">einsp")), 2)
+        for alt in sorted(tg)[:-10]:
+            tg.pop(alt, None)
+        if jetzt.hour != 11 or self.hv_diag.get("geprueft") == tag:
+            return
+        self.hv_diag["geprueft"] = tag
+        # die Tage vor heute (heute ist erst halb vorbei)
+        d = self.hv_diagnose_daten()
+        d["akku_voll_tage"] = [x for x in d["akku_voll_tage"] if x[0] != tag]
+        gesehen = self.hv_diag.setdefault("ruhe", {})
+        funde = []
+        for f in diagnose(d, self.hv_diag.get("schwellen")):
+            if float(gesehen.get(f["id"], 0)) > time.time():
+                continue
+            funde.append(f)
+            gesehen[f["id"]] = time.time() + 3 * 86400  # gleiche Meldung höchstens alle 3 Tage
+            _ere().merken("system", f"{f['titel']} – {f['pruefen']}", "Fehlerdiagnose", "diagnose")
+            if self.notifier:
+                self.notifier._send(f"diag_{f['id']}", f"🩺 {f['titel']}", f"{f['text']}\nPrüfen: {f['pruefen']}", [], force=True)
+        self.hv_diag["funde"] = [{**f, "zeit": time.time()} for f in funde] + [x for x in self.hv_diag.get("funde", []) if time.time() - float(x.get("zeit") or 0) < 7 * 86400 and x["id"] not in {f["id"] for f in funde}]
+
+    def hv_diag_passt(self, diag_id: str) -> None:
+        from .hausvergleich import lernen
+
+        self.hv_diag["schwellen"] = lernen(self.hv_diag.get("schwellen") or {}, diag_id)
+        self.hv_diag.setdefault("ruhe", {})[diag_id] = time.time() + 14 * 86400
+        self.hv_diag["funde"] = [x for x in self.hv_diag.get("funde", []) if x["id"] != diag_id]
 
     # ---------------------------------------------------------------- Miner-Gesundheit
     def miner_gesundheit_tick(self) -> None:
@@ -2782,6 +3045,7 @@ class Controller:
             _er.laden(data.get("ereignisse"))
             self.alltag.laden(data.get("alltag"))
             self.mgesund.laden(data.get("mgesund"))
+            self.hv_diag = dict(data.get("hv_diag") or {})
         except Exception:  # noqa: BLE001
             pass
         self.akku.laden(data.get("akku"))
@@ -2793,7 +3057,7 @@ class Controller:
 
     def speicherstand(self) -> dict[str, Any]:
         """Alles Gelernte (Abkühlkurve, Verbrauch, Zähler, Prognose …) – für den Speicher und die Sicherung."""
-        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten(), "ereignisse": _ere_daten(), "alltag": self.alltag.daten(), "mgesund": self.mgesund.daten()}
+        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten(), "ereignisse": _ere_daten(), "alltag": self.alltag.daten(), "mgesund": self.mgesund.daten(), "hv_diag": self.hv_diag}
 
     def save(self) -> None:
         if self._store and not getattr(self, "_kein_speichern", False):

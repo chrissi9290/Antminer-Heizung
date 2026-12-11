@@ -35,6 +35,8 @@ FUNKTIONEN: list[tuple[str, str, str]] = [
     ("bidi", "Bidirektional: Auto lädt/speist ein", "Auto anstecken, Modus wählen"),
     ("push", "Push-Nachrichten kommen an", "⚙ › Check › „Test-Push senden“"),
     ("app", "Eigene App (Anmelden, Kompakt-Ansicht)", "…/hauszentrale öffnen und anmelden"),
+    ("hausverstand", "Hausverstand steuert Speicher und Miner", "🧠 Hausverstand › „Steuern lassen“ – Speicher/Miner folgen dem Plan"),
+    ("diagnose", "Fehlerdiagnose meldet Auffälliges", "kommt von selbst, wenn das Haus vom Gelernten abweicht"),
 ]
 
 

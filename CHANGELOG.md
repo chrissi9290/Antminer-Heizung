@@ -2,6 +2,15 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 8.0.0
+
+- **🧠 Hausverstand** (neue Seite): plant Hausspeicher, Miner, Wärmepumpe und Puffer **gemeinsam** für 48 Stunden (dynamische Programmierung über Speicher-Ladestand und Puffer-Wärme) – Ziel geringste Kosten, der Wärmebedarf wird immer gedeckt (fehlt Wärme, rechnet er mit Öl/Kamin zu deren Preis). Rechnet alle 15 Minuten neu und zeigt im selben Modell zum Vergleich „bisherige Regelung“ (Energieplan + Fahrplan) und „nichts tun“, mit Diagramm und kurzen Sätzen, was er vorhat
+- **Erst vergleichen, dann steuern:** standardmäßig nur Vergleich. „Hausverstand steuern lassen“ übernimmt die Speicher-Aktion (laden/halten/normal) und die Miner-Leistung der aktuellen Stunde; Handbetrieb, negative Preise, Notaus und alle Sicherheitsgrenzen bleiben vorrangig (⚙ › Strom & Speicher › Hausverstand; Mining-Ertrag optional als Einnahme)
+- **🎛️ Spielwiese:** größerer Speicher, mehr PV, Miner-/Wärmepumpen-Leistung, Puffergröße und -höchsttemperatur, Öl-/Kaminpreis, fester Strompreis – durchgerechnet für die nächsten 48 h oder für bis zu 90 aufgezeichnete Tage (rollend, wie im echten Betrieb), mit Hochrechnung aufs Jahr
+- **📏 Vergleich mit Richtwerten** (ohne Server): Autarkie, Eigenverbrauch, nächtliche Grundlast, PV-Ertrag gegenüber dem Üblichen, Heizwärme je m² (neue Einstellung Wohnfläche), Miner-J/TH gegenüber Herstellerangabe, Speicher-Wirkungsgrad – mit Ampel und Tipp
+- **🩺 Selbstlernende Fehlerdiagnose:** täglich um 11 Uhr; mehr Wärmebedarf als gelernt (3 Tage > 15 %), Grundlast-Sprung, Speicher trotz Sonne nicht voll → Push und Logbuch. „Passt so“ macht die Prüfung für dieses Haus unempfindlicher
+- **📜 Rezepte:** eigene Regel-Einstellungen als JSON-Rezept speichern und weitergeben; drei eingebaute Rezepte. Beim Übernehmen Vorschau mit Abwählen einzelner Werte und Sicherung des alten Stands; Passwörter, Tokens, Adressen, Sensoren, Preise und Anlagendaten kommen nie in ein Rezept
+
 ## 7.5.0
 
 - **Wochenbrief** (sonntags 18 Uhr) und **Monatsbrief** (am 1. um 9 Uhr) als Push: gespart, Sonne, Netzbezug, Autarkie, Miner-Wärme, Vergleich zur Vorwoche/zum Vormonat, offene Pinnwand-Notizen (⚙ › Push-Nachrichten)

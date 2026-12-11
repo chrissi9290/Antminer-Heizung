@@ -1986,6 +1986,93 @@ async def ws_ereignisse(hass: HomeAssistant, connection: websocket_api.ActiveCon
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/hausverstand",
+        vol.Required("aktion"): vol.In(["plan", "rechnen", "steuern", "spielwiese", "richtwerte", "diagnose", "diag_passt", "rezepte", "rezept_export", "rezept_pruefen", "rezept_anwenden"]),
+        vol.Optional("an"): bool,
+        vol.Optional("aenderung"): dict,
+        vol.Optional("quelle"): vol.In(["prognose", "verlauf"]),
+        vol.Optional("tage"): vol.Coerce(int),
+        vol.Optional("ziel"): str,
+        vol.Optional("name"): str,
+        vol.Optional("beschreibung"): str,
+        vol.Optional("rezept"): vol.Any(str, dict),
+        vol.Optional("keys"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_hausverstand(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """56 Hausverstand, 57 Spielwiese, 60 Richtwerte, 61 Rezepte, 62 Fehlerdiagnose."""
+    from . import hausvergleich as hvg
+
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    entry = _entry(hass)
+    if ctrl is None or entry is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    a = msg["aktion"]
+    admin = bool(connection.user and connection.user.is_admin)
+    if a in ("steuern", "rezept_anwenden", "diag_passt") and not admin:
+        connection.send_error(msg["id"], "unauthorized", "Nur für Admins")
+        return
+    try:
+        if a in ("plan", "rechnen", "steuern"):
+            if a == "steuern":
+                stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+                hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), "hv_steuern": 1.0 if msg.get("an") else 0.0}})
+                _ere_mod().merken("schalten", "Hausverstand steuert jetzt Speicher und Miner" if msg.get("an") else "Hausverstand nur noch im Vergleich", "von Hand", "hausverstand" if msg.get("an") else None)
+                ctrl.next_auto = 0
+            if a == "rechnen" or not ctrl.hv:
+                await ctrl.hv_rechnen(sofort=True)
+            res: Any = {**(ctrl.hv or {}), "steuert": bool(float(ctrl.cfg("hv_steuern") or 0)), "aktiv": bool(float(ctrl.cfg("hv_aktiv") if ctrl.cfg("hv_aktiv") is not None else 1))}
+        elif a == "spielwiese":
+            aend = {k: v for k, v in (msg.get("aenderung") or {}).items() if k in ("speicher_kwh", "miner_kw", "wp_kw", "puffer_liter", "puffer_max_t", "pv_faktor", "oel_kwh", "preis_fest") and v is not None}
+            res = await hass.async_add_executor_job(ctrl.spielwiese, aend, msg.get("quelle") or "prognose", int(msg.get("tage") or 14))
+        elif a == "richtwerte":
+            res = ctrl.hv_richtwerte()
+        elif a == "diagnose":
+            res = {"funde": ctrl.hv_diag.get("funde", []), "jetzt": hvg.diagnose(ctrl.hv_diagnose_daten(), ctrl.hv_diag.get("schwellen")), "schwellen": {**hvg.SCHWELLEN, **(ctrl.hv_diag.get("schwellen") or {})}}
+        elif a == "diag_passt":
+            ctrl.hv_diag_passt(msg.get("ziel") or "")
+            ctrl.save()
+            res = {"funde": ctrl.hv_diag.get("funde", []), "schwellen": {**hvg.SCHWELLEN, **(ctrl.hv_diag.get("schwellen") or {})}}
+        elif a == "rezepte":
+            res = {"eingebaut": hvg.EINGEBAUT}
+        elif a == "rezept_export":
+            res = hvg.rezept_erstellen(msg.get("name") or "", msg.get("beschreibung") or "", _settings(entry), SETTINGS, VERSION)
+        elif a == "rezept_pruefen":
+            res = hvg.rezept_pruefen(msg.get("rezept") or "", _settings(entry), SETTINGS)
+        else:  # rezept_anwenden – nur die ausgewählten Werte, die die Prüfung erlaubt
+            p = hvg.rezept_pruefen(msg.get("rezept") or "", _settings(entry), SETTINGS)
+            if not p.get("ok"):
+                connection.send_error(msg["id"], "ungueltig", p.get("grund") or "Ungültiges Rezept")
+                return
+            wahl = set(msg.get("keys") or [x["key"] for x in p["aenderungen"]])
+            neu = {x["key"]: x["neu"] for x in p["aenderungen"] if x["key"] in wahl}
+            alt = {x["key"]: x["alt"] for x in p["aenderungen"] if x["key"] in wahl}
+            stored = {k: v for k, v in entry.options.items() if k != SETTINGS_KEY} or dict(entry.data)
+            hass.config_entries.async_update_entry(entry, options={**stored, SETTINGS_KEY: {**entry.options.get(SETTINGS_KEY, {}), **neu}})
+            _ere_mod().merken("schalten", f"Rezept „{p['name']}“ übernommen ({len(neu)} Einstellungen)", "von Hand")
+            res = {"ok": True, "uebernommen": len(neu), "rueckgaengig": {"art": "hauszentrale-rezept", "version": 1, "name": f"Vor „{p['name']}“", "beschreibung": "Automatisch gesichert: so war es vorher.", "werte": alt}}
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.exception("Hausverstand: Fehler")
+        connection.send_error(msg["id"], "fehler", str(err))
+        return
+    connection.send_result(msg["id"], res)
+
+
+def _ere_mod() -> Any:
+    try:
+        from . import ereignisse
+
+        return ereignisse
+    except Exception:  # noqa: BLE001
+        from types import SimpleNamespace
+
+        return SimpleNamespace(merken=lambda *a, **k: None)
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/alltag",
         vol.Required("aktion"): vol.In(["duschen", "pinnwand", "notiz", "notiz_weg", "was_kostet", "brief", "rueckblick", "gast_neu", "gast_weg", "gaeste", "miner_gesund", "auto"]),
         vol.Optional("text"): str,
@@ -2528,7 +2615,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse, ws_alltag):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse, ws_alltag, ws_hausverstand):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

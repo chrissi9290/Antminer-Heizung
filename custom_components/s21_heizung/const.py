@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "7.5.0"
+VERSION = "8.0.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -303,6 +303,12 @@ SETTINGS: dict[str, Any] = {
     "sw_strom_h": 2.0,
     "sw_temp_min": 45.0,
     "sw_stop": 1.0,
+    # 8.0: Hausverstand
+    "hv_aktiv": 1.0,  # gemeinsamen 48-h-Plan rechnen (zum Vergleich)
+    "hv_steuern": 0.0,  # … und damit Speicher und Miner steuern
+    "hv_mining": 0.0,  # Mining-Ertrag als Einnahme mitrechnen
+    "hv_jth_nenn": 16.0,  # Herstellerangabe der Miner (Vergleich)
+    "wohnflaeche": 0.0,  # m² – für den Heizwärme-Vergleich
     "klappe_aktiv": 0.0,
     "klappe_raum_soll": 21.0,
     "klappe_aussen_max": 16.0,

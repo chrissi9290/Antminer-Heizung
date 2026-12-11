@@ -1194,6 +1194,13 @@ class Energieplan:
                     akku, grund, ziel = "laden", f"{ng} – lädt auf {res:.0f} %", max(ziel or 0.0, res)
                 elif soc <= res + 1 and akku == "normal" and self.kann_halten():
                     akku, grund = "halten", f"{ng} – hält {res:.0f} %"
+        # Hausverstand steuert: Speicher-Aktion aus dem gemeinsamen 48-h-Plan
+        hvj = self.c.hv_jetzt() if not m and hasattr(self.c, "hv_jetzt") else None
+        if hvj is not None:
+            akku, grund = hvj["akku"], "Hausverstand (gemeinsamer Plan)"
+            ziel = float(hvj.get("soc_pct") or 100) if akku == "laden" else None
+            if akku == "laden" and soc is not None and ziel is not None and soc >= ziel:
+                akku, grund, ziel = "halten", "Hausverstand: Ziel erreicht", None
         # Negativer Strompreis: aus dem Netz voll laden – du bekommst Geld fürs Verbrauchen
         ex2 = getattr(self.c, "ex2", None)
         if not m and ex2 is not None and getattr(ex2, "neg", False) and _f(self.cfg("neg_netz_laden", 1), 1) and self.kann_netzladen() and (soc is None or soc < 99):
