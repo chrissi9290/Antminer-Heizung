@@ -2,34 +2,44 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.4.1";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.4.1";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.4.1";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.4.1";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.4.1";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.4.1";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.4.1";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.4.1";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.4.1";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.4.1";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.4.1";
-import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.4.1";
-import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=7.4.1";
-import { installLogbuch, LOGBUCH_NAV, LOGBUCH_HTML, LOGBUCH_CSS } from "./s21-heizung-logbuch.js?v=7.4.1";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.4.1";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.4.1";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.4.1";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.4.1";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.4.1";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.4.1";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.4.1";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.4.1";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=7.5.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=7.5.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=7.5.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=7.5.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=7.5.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=7.5.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=7.5.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=7.5.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=7.5.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=7.5.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=7.5.0";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=7.5.0";
+import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=7.5.0";
+import { installLogbuch, LOGBUCH_NAV, LOGBUCH_HTML, LOGBUCH_CSS } from "./s21-heizung-logbuch.js?v=7.5.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=7.5.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=7.5.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=7.5.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=7.5.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=7.5.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=7.5.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=7.5.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=7.5.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "7.4.1";
+const PANEL_VERSION = "7.5.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["7.5.0", [
+    ["<b>📬 Wochen- und Monatsbrief</b> als Push (So 18 Uhr / am 1.): gespart, Sonne, Netz, Autarkie, Miner-Wärme, Vergleich zur Vorwoche."],
+    ["<b>🚿 Duschen-Zähler</b> (Familie, Puffer-Karte, Sensor fürs Dashboard) und optional Push, wenn warmes Wasser knapp wird."],
+    ["<b>📌 Familien-Pinnwand</b> auf der Familienseite – jeder darf Notizen anheften, mit Ablaufdatum."],
+    ["<b>💡 Was kostet mich …?</b> (☀️ Heute): Waschmaschine, Trockner, Auto, Sauna … – jetzt, beste Zeit heute und bis morgen, mit Sonnenanteil."],
+    ["<b>🎟️ Gäste-Links</b> (⚙ › Check): Seite ohne Anmeldung mit Ampel, warmem Wasser, Wetter und WLAN-QR-Code, läuft von selbst ab."],
+    ["<b>🧊 Sensor-Wächter:</b> eingefrorene Netz-/PV-Sensoren → Speicher regelt sich selbst; eingefrorene Miner-Wasserfühler → Warnung und Notaus."],
+    ["<b>💸 Negative Preise:</b> Speicher wird dann aus dem Netz voll geladen, optional wird die Einspeisung abgeregelt."],
+    ["<b>🩺 Miner-Gesundheit</b>, <b>🚗 Kostenlos-laden-Rechner</b> und <b>🎉 Jahresrückblick</b> auf 📈 Effizienz; neue Sensoren Ampel, heute gespart und warme Duschen für Handy-Widgets."],
+  ]],
   ["7.4.1", [
     ["<b>📟 Wanddisplay & Tablet:</b> die eigene App startet mit Parametern direkt in einer Ansicht und springt nach einer Weile ohne Berührung dorthin zurück – z. B. <code>…/hauszentrale?ansicht=familie&amp;zurueck=120&amp;leiste=0</code> (Ansichten: familie, heute, overview, speicher, raeume, kompakt, wand)."],
   ]],
@@ -517,6 +527,8 @@ const SETTINGS_DEFAULT = {
   drossel_bis: 66,
   backup_auto: 1,
   backup_nacht: 1,
+  neg_netz_laden: 1, neg_abregeln: "", brief_woche: 1, brief_monat: 1, dusche_liter: 40, dusche_min_t: 42, dusche_push_unter: 0, ww_liter: 0,
+  sw_aktiv: 1, sw_strom_h: 2, sw_temp_min: 45, sw_stop: 1,
   ww_vorhanden: 1,
   hat_speicher: 0,
   gaspreis: 0.12,
@@ -748,8 +760,8 @@ const BZ_KATEGORIEN = [
   ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
   ["strom", "⚡ Strom & Speicher", ["Preise", "Negative Strompreise", "Einspeisegrenze", "Netzbezug", "Hausspeicher", "Energieplan (Speicher & Wärmepumpe)", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining"]],
   ["heizung", "🔥 Heizung", ["Anlagen-Baukasten", "Sommer & Winter", "Handbetrieb & Pumpen", "Wärmepumpe (SG-Ready)", "Wärmepumpe – Daten & Strategie", "Solarthermie", "Frostschutz", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Tagesplan aus der Prognose", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
-  ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Aufstellraum & Abwärme", "Abzeichen & Ziele", "Pool"]],
-  ["haus", "🏡 Räume & Zuhause", ["Räume", "Raumklima", "Haushalt", "Wetter & Müll", "Sats-Spardose"]],
+  ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Sensor-Wächter", "Aufstellraum & Abwärme", "Abzeichen & Ziele", "Pool"]],
+  ["haus", "🏡 Räume & Zuhause", ["Räume", "Raumklima", "Haushalt", "Warmwasser & Duschen", "Wetter & Müll", "Sats-Spardose"]],
   ["push", "🔔 Push, Berichte & Oberfläche", ["Oberfläche", "Push-Nachrichten", "Tagesbericht", "Fühler-Check & Updates", "Urlaub", "Investition"]],
   ["sonst", "… Sonstiges", []],
 ];
@@ -989,6 +1001,8 @@ const SETTINGS_FIELDS = [
   ["Negative Strompreise", "neg_aktiv", "Bei negativem Strompreis alles hochfahren (Miner, Heizstab, Speicher, Wallbox)", "", 1, "bool"],
   ["Negative Strompreise", "neg_schwelle_ct", "Ab Strompreis (inkl. Aufschlag) von höchstens", "ct/kWh", 0.5],
   ["Negative Strompreise", "neg_push", "Push bei negativem Strompreis", "", 1, "bool"],
+  ["Negative Strompreise", "neg_netz_laden", "Hausspeicher dann aus dem Netz voll laden", "", 1, "bool"],
+  ["Negative Strompreise", "neg_abregeln", "Einspeisung abregeln über (number.… auf 0 W, switch.… an oder button.…; leer = nicht)", "", 1, "text"],
   ["Aufstellraum & Abwärme", "aufstell_ab", "Aufstellraum: Miner drosseln ab", "°C", 1],
   ["Aufstellraum & Abwärme", "aufstell_bis", "… auf Mindestleistung bei (3 K darüber aus)", "°C", 1],
   ["Aufstellraum & Abwärme", "aufstell_frost", "Push bei Frostgefahr unter", "°C", 1],
@@ -1182,6 +1196,16 @@ const SETTINGS_FIELDS = [
   ["Investition", "invest_sonstiges", "Sonstiges", "€", 10],
   ["Investition", "inbetriebnahme", "Inbetriebnahme", "", 1, "date"],
   ["Push-Nachrichten", "notify_dienst", "Handy / Dienst", "", 1, "notify"],
+  ["Push-Nachrichten", "brief_woche", "Wochenbrief sonntags 18 Uhr (gespart, Sonne, Netz, Autarkie)", "", 1, "bool"],
+  ["Push-Nachrichten", "brief_monat", "Monatsbrief am 1. um 9 Uhr", "", 1, "bool"],
+  ["Push-Nachrichten", "dusche_push_unter", "Push, wenn weniger warme Duschen übrig sind als (0 = aus)", "", 1],
+  ["Warmwasser & Duschen", "ww_liter", "Liter Warmwasser-/Pufferspeicher für den Duschen-Zähler (0 = Puffer-Liter)", "l", 10],
+  ["Warmwasser & Duschen", "dusche_liter", "Liter je Dusche (bei 38 °C)", "l", 5],
+  ["Warmwasser & Duschen", "dusche_min_t", "Wasser zählt als warm ab", "°C", 1],
+  ["Sensor-Wächter", "sw_aktiv", "Eingefrorene Sensoren erkennen (Wert ändert sich nicht mehr)", "", 1, "bool"],
+  ["Sensor-Wächter", "sw_strom_h", "Netz/PV/Haus gelten als eingefroren nach", "h", 0.5],
+  ["Sensor-Wächter", "sw_temp_min", "Wasser am Miner gilt als eingefroren nach (Miner läuft)", "min", 5],
+  ["Sensor-Wächter", "sw_stop", "Dann Miner zur Sicherheit abschalten (Notaus)", "", 1, "bool"],
   ["Push-Nachrichten", "push_notaus", "Bei Notaus", "", 1, "bool"],
   ["Push-Nachrichten", "jahresbericht_push", "Jahresbericht Anfang Januar", "", 1, "bool"],
   ["Push-Nachrichten", "push_pumpe", "Wenn Kühlerpumpe nicht erreichbar", "", 1, "bool"],
@@ -2026,6 +2050,24 @@ class S21HeizungPanel extends HTMLElement {
       this.$("rs-modal").hidden = false;
     });
     this.$("rs-cancel").addEventListener("click", () => (this.$("rs-modal").hidden = true));
+    if (this.$("gl-neu")) {
+      const glZeigen = (r) => {
+        const l = (r && r.gaeste) || [];
+        this.$("gl-liste").innerHTML = l.length ? l.map((g) => {
+          const u = `${location.origin}/hauszentrale/gast/${g.token}`;
+          return `<div class="ed-actions static" style="margin:4px 0"><b>${escapeHtml(g.name)}</b><span class="dim small">bis ${new Date(g.bis * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}${g.wlan_name ? " · WLAN " + escapeHtml(g.wlan_name) : ""}</span><code style="user-select:all;font-size:11px">${escapeHtml(u)}</code><button class="ghost small" data-glkop="${escapeHtml(u)}">kopieren</button><button class="ghost small" data-glweg="${escapeHtml(g.token)}">✕</button></div>`;
+        }).join("") : `<p class="dim small">Keine aktiven Gäste-Links.</p>`;
+        this.$("gl-liste").querySelectorAll("[data-glkop]").forEach((b) => b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(b.dataset.glkop); b.textContent = "✓"; } catch (e) {} }));
+        this.$("gl-liste").querySelectorAll("[data-glweg]").forEach((b) => b.addEventListener("click", async () => glZeigen(await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "gast_weg", ziel: b.dataset.glweg }))));
+      };
+      this.$("gl-neu").addEventListener("click", async () => {
+        try {
+          glZeigen(await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "gast_neu", name: this.$("gl-name").value.trim() || "Gast", tage: Number(this.$("gl-tage").value) || 3, wlan_name: this.$("gl-wlan").value.trim(), wlan_pw: this.$("gl-pw").value }));
+          this.$("gl-pw").value = "";
+        } catch (e) { alert(e.message || e); }
+      });
+      this._glLaden = async () => { try { glZeigen(await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "gaeste" })); } catch (e) {} };
+    }
     {
       const url = `${location.origin}/hauszentrale`;
       if (this.$("app-url")) this.$("app-url").textContent = url;
@@ -3416,6 +3458,7 @@ class S21HeizungPanel extends HTMLElement {
     try {
       localStorage.setItem("s21_stab", this._stabAkt);
     } catch (e) {}
+    if (this._stabAkt === "check" && this._glLaden) this._glLaden();
     v.querySelectorAll("section[data-stab]").forEach((sec) => (sec.hidden = sec.dataset.stab !== this._stabAkt));
     v.querySelectorAll("[data-stab-btn]").forEach((b) => b.classList.toggle("sel", b.dataset.stabBtn === this._stabAkt));
     if (this._stabAkt === "check" && this._hass) this._protokoll();
@@ -8035,6 +8078,12 @@ ${ARCHIV_HTML}
       </ol>
       <p class="dim small">Ohne HTTPS (z. B. <code>http://192.168.…:8123/hauszentrale</code> zu Hause) läuft die App auch, lässt sich aber auf vielen Handys nur als Lesezeichen ablegen. Der Datenverkehr bleibt bei Tailscale verschlüsselt zwischen deinen Geräten – kein Dienst dazwischen sieht deine Werte.</p>
     </details>
+  </section>
+  <section data-stab="check" class="card">
+    <div class="card-head"><h3>🎟️ Gäste-Links</h3></div>
+    <p class="dim">Ein Link für Besuch – ohne Anmeldung, nur zum Anschauen: Ampel „Sonnenstrom“, warmes Wasser, Außentemperatur und – wenn du es einträgst – WLAN mit QR-Code. Läuft nach der gewählten Zeit von selbst ab.</p>
+    <div class="ed-actions static"><input data-k="gl-name" placeholder="Name, z. B. Oma" style="width:140px"><input type="number" data-k="gl-tage" value="3" min="0.5" max="60" step="0.5" style="width:70px" title="Tage gültig"><span class="small">Tage</span><input data-k="gl-wlan" placeholder="WLAN-Name (optional)" style="width:150px"><input data-k="gl-pw" placeholder="WLAN-Passwort" style="width:140px"><button class="primary small" data-k="gl-neu">Link erstellen</button></div>
+    <div data-k="gl-liste" style="margin-top:8px"></div>
   </section>
   <section data-stab="check" class="card">
     <div class="card-head"><h3>👁️ Nur beobachten</h3><button class="ghost sg-schalt" data-k="beob-btn">aus</button></div>

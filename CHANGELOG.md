@@ -2,6 +2,21 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.5.0
+
+- **Wochenbrief** (sonntags 18 Uhr) und **Monatsbrief** (am 1. um 9 Uhr) als Push: gespart, Sonne, Netzbezug, Autarkie, Miner-Wärme, Vergleich zur Vorwoche/zum Vormonat, offene Pinnwand-Notizen (⚙ › Push-Nachrichten)
+- **Duschen-Zähler:** wie viele warme Duschen noch im Warmwasser/Puffer stecken (Schichtung oben/unten, Mischung mit Kaltwasser) – auf der Familienseite, in der Puffer-Karte, als Sensor `sensor.s21_heizung_duschen`; optional Push unter X Duschen (⚙ › Warmwasser & Duschen)
+- **Familien-Pinnwand** auf „👪 Familie“: jeder (auch ohne Admin-Rechte) kann Notizen anheften und abhaken, optional mit Ablaufdatum
+- **„Was kostet mich …?“** (☀️ Heute): typische Vorgänge oder eigene kWh/Stunden – Kosten jetzt, beste Zeit heute und bis morgen, mit Sonnenanteil (Sonnenstrom zählt mit der entgangenen Vergütung)
+- **Gäste-Links** (⚙ › Check, Sicherung & Hilfe): Seite `/hauszentrale/gast/<code>` ohne Anmeldung mit Ampel, warmem Wasser, Außentemperatur und WLAN inkl. QR-Code; läuft nach der gewählten Zeit ab, jederzeit widerrufbar
+- **Sensor-Wächter:** Netz-/PV-/Haus-Sensor ≥ 2 h unverändert → Push, Speicher mit Leistungsvorgabe regeln sich solange selbst; Wasser am Miner ≥ 45 min unverändert bei laufendem Miner → Push und (abschaltbar) Notaus; Puffer-Fühler → nur Warnung (⚙ › Sensor-Wächter)
+- **Negative Strompreise:** Hausspeicher wird aus dem Netz voll geladen (abschaltbar); optional Einspeisung abregeln über eine number-/switch-/button-Entität
+- **Miner-Gesundheit** (📈 Effizienz): je Braiins-Miner Tageswerte für Hashrate, J/TH, heißesten Chip, Wasser-Einlass und Hashrate je Board; Warnung bei −5 % Hashrate, +5 % J/TH, +5 K Chip bei gleicher Wassertemperatur oder einem Board 15 % unter den anderen (Push höchstens wöchentlich)
+- **Kostenlos laden – was bringt's?** (📈 Effizienz): gemessene kWh Auto → Haus plus Rechner (kWh je Tag, Tage je Woche, Wirkungsgrad)
+- **Jahresrückblick** (📈 Effizienz): gespart, Sonne, Netz, Miner-Wärme, sonnigster und bester Tag, beste Woche, Tage ganz ohne Netz, Monate – zum Drucken
+- **Neue Sensoren für Handy-Widgets & Dashboards:** `sensor.s21_heizung_ampel` (grün/gelb/rot mit Text), `sensor.s21_heizung_heute_gespart` (€), `sensor.s21_heizung_duschen`
+- Eigene App: Parameter `gross=1` (125 %) oder Faktor für Wand und Tablet
+
 ## 7.4.1
 
 - **Wanddisplay / Tablet (z. B. Shelly Wall Display):** die eigene App versteht Parameter und merkt sie sich auf dem Gerät (auch über die Anmeldung hinweg): `ansicht=` familie | heute | overview | speicher | raeume | kompakt | wand (große Wandansicht), `zurueck=` Sekunden ohne Berührung bis zur Rückkehr zur Startansicht, `leiste=0` blendet die Knöpfe unten rechts aus. `ansicht=normal` setzt zurück. Beispiel: `http://192.168.1.99:8123/hauszentrale?ansicht=familie&zurueck=120&leiste=0`

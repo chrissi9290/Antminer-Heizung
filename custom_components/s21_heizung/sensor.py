@@ -38,6 +38,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             EuroSensor(GEWINN_ENTITY_ID, "gewinn", "Hauszentrale Gewinn pro Stunde (nach Netzstrom)", "mdi:cash-plus"),
             *[ZaehlerSensor(*z) for z in ZAEHLER],
             *[PrognoseSensor(*p) for p in PROGNOSE],
+            AmpelSensor(),
+            GespartSensor(),
+            DuschenSensor(),
         ]
     )
     from .braiins_entities import miners, sensoren
@@ -384,3 +387,72 @@ class PrognoseSensor(_CtrlSensor):
                 "quelle": p.quelle,
                 "stunden": {dt_util.as_local(dt_util.utc_from_timestamp(k)).isoformat(): v for k, v in sorted(p.stunden().items())},
             }
+
+
+# ---------------------------------------------------------------- 7.5: kleine Sensoren für Handy-Widgets & Dashboards
+class AmpelSensor(_CtrlSensor):
+    """„grün/gelb/rot“: Sonnenstrom übrig / Haus läuft mit Sonne+Speicher / Netzstrom – mit Text als Attribut."""
+
+    _attr_name = "Hauszentrale Ampel"
+    _attr_unique_id = "s21_heizung_ampel"
+    _attr_icon = "mdi:traffic-light"
+
+    def __init__(self) -> None:
+        self.entity_id = "sensor.s21_heizung_ampel"
+
+    def _read(self, ctrl) -> None:
+        from .gastseite import ampel
+
+        fl = (ctrl.attributes() or {}).get("fluss") or {}
+        a, text = ampel(fl)
+        self._attr_native_value = {"gruen": "grün", "gelb": "gelb", "rot": "rot"}[a]
+        self._attr_icon = {"gruen": "mdi:solar-power", "gelb": "mdi:home-battery", "rot": "mdi:transmission-tower"}[a]
+        self._attr_extra_state_attributes = {"text": text}
+
+
+class GespartSensor(_CtrlSensor):
+    """Heute gespart (€) – wie die Ersparnis-Karte, nur aus der eigenen Aufzeichnung."""
+
+    _attr_name = "Hauszentrale heute gespart"
+    _attr_unique_id = "s21_heizung_heute_gespart"
+    _attr_icon = "mdi:piggy-bank"
+    _attr_native_unit_of_measurement = "€"
+    _attr_suggested_display_precision = 2
+
+    def __init__(self) -> None:
+        self.entity_id = "sensor.s21_heizung_heute_gespart"
+        self._at = 0.0
+
+    def _read(self, ctrl) -> None:
+        import time as _t
+
+        if _t.monotonic() - self._at < 60 and self._attr_native_value is not None:
+            return
+        self._at = _t.monotonic()
+        from homeassistant.util import dt as dt_util
+
+        from .ersparnis import BAUSTEINE, tag_rechnen
+
+        tag = (ctrl.flussbilanz.tage or {}).get(dt_util.now().date().isoformat())
+        if not tag:
+            self._attr_native_value = 0.0
+            return
+        r = tag_rechnen(tag, ctrl._settings())
+        self._attr_native_value = round(sum(r[k] for k in BAUSTEINE), 2)
+        self._attr_extra_state_attributes = {k: round(r[k], 2) for k in BAUSTEINE}
+
+
+class DuschenSensor(_CtrlSensor):
+    """Wie viele warme Duschen noch im Puffer/Warmwasser stecken."""
+
+    _attr_name = "Hauszentrale warme Duschen"
+    _attr_unique_id = "s21_heizung_duschen"
+    _attr_icon = "mdi:shower-head"
+
+    def __init__(self) -> None:
+        self.entity_id = "sensor.s21_heizung_duschen"
+
+    def _read(self, ctrl) -> None:
+        d = ctrl.alltag.duschen()
+        self._attr_native_value = d.get("anzahl")
+        self._attr_extra_state_attributes = {k: v for k, v in d.items() if k != "anzahl"}

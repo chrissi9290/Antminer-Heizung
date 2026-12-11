@@ -1194,6 +1194,10 @@ class Energieplan:
                     akku, grund, ziel = "laden", f"{ng} – lädt auf {res:.0f} %", max(ziel or 0.0, res)
                 elif soc <= res + 1 and akku == "normal" and self.kann_halten():
                     akku, grund = "halten", f"{ng} – hält {res:.0f} %"
+        # Negativer Strompreis: aus dem Netz voll laden – du bekommst Geld fürs Verbrauchen
+        ex2 = getattr(self.c, "ex2", None)
+        if not m and ex2 is not None and getattr(ex2, "neg", False) and _f(self.cfg("neg_netz_laden", 1), 1) and self.kann_netzladen() and (soc is None or soc < 99):
+            akku, grund, ziel = "laden", "negativer Strompreis – lädt aus dem Netz", 100.0
         self.akku_jetzt, self.akku_jetzt_grund = akku, grund
         if self.akku_art() != "keine":
             await self._akku_setzen(akku, ziel)

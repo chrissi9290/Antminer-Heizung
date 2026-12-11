@@ -13,7 +13,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import ANWENDUNG_ENTITY_ID, MAX_MINER, MODUS_OPTIONS, NUMBER_ENTITY, NUMBERS, SIGNAL_UPDATE, STORE_KEY
+from .const import ANWENDUNG_ENTITY_ID, DOMAIN, MAX_MINER, MODUS_OPTIONS, NUMBER_ENTITY, NUMBERS, SIGNAL_UPDATE, STORE_KEY
 from .ertrag import Netzwerk, berechne, hashrate_hs
 from .lernen import Abkuehlung
 from .labor import Labor, auto_profil, profil_watt
@@ -499,6 +499,11 @@ class Controller:
         self._prog_abruf = 0.0
         self._p14a_war = False
         self.spitze: dict[str, Any] = {}
+        from .alltag import Alltag
+        from .minergesundheit import MinerGesundheit
+
+        self.alltag = Alltag(self)
+        self.mgesund = MinerGesundheit()
         self._gestoppt_at = -1e9
         from .hauswaerme import Hauswaerme
 
@@ -804,6 +809,14 @@ class Controller:
                 await self.netz_guard()
                 await self.p14a_guard()
                 self.spitze_pruefen()
+                if time.monotonic() - getattr(self, "_alltag_at", -1e9) >= 60:
+                    self._alltag_at = time.monotonic()
+                    try:
+                        self.alltag.tick()
+                        self.waechter_sensoren()
+                        self.miner_gesundheit_tick()
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.debug("Alltag/Wächter: Fehler", exc_info=True)
             finally:
                 beobachten.STATE["sicherheit"] = False
             if beobachten.STATE["aktiv"] and time.monotonic() - getattr(self, "_beob_plan_at", -1e9) > 3600:
@@ -2078,6 +2091,57 @@ class Controller:
             teile.append(f"PV morgen {morgen:.0f} kWh")
         self.notifier._send("kamin_tipp", "🔥 Heute Abend Kamin anmachen?", " · ".join(teile) + ". Ein Feuer heute Abend hält den Puffer warm.", [], force=True)
 
+    # ---------------------------------------------------------------- Miner-Gesundheit
+    def miner_gesundheit_tick(self) -> None:
+        verb = (self.hass.data.get(DOMAIN, {}) or {}).get("braiins", {}) or {}
+        for nr, conn in verb.items():
+            try:
+                d = (conn["coord"].data if conn and conn.get("coord") else None) or {}
+            except Exception:  # noqa: BLE001
+                d = {}
+            if d:
+                self.mgesund.probe(f"Miner {nr}", d)
+        if dt_util.now().hour == 10 and dt_util.now().minute < 2:
+            for name, text in self.mgesund.melden():
+                _ere().merken("system", f"{name}: {text}", "Miner-Gesundheit")
+                if self.notifier:
+                    self.notifier._send(f"mg_{name}", f"⛏️ {name}: auffällig", text, [], force=True)
+
+    # ---------------------------------------------------------------- Sensor-Wächter (eingefrorene Sensoren)
+    def waechter_sensoren(self) -> None:
+        from .sensorwaechter import PUFFER, STROM, TEMP, pruefen
+
+        if not float(self.cfg("sw_aktiv") if self.cfg("sw_aktiv") is not None else 1):
+            self.sensor_gestoert = []
+            return
+        werte: dict[str, tuple[float | None, float | None]] = {}
+        for rolle, _n in (*STROM, *TEMP, *PUFFER):
+            eid = self.ent(rolle)
+            st = self.hass.states.get(eid) if eid else None
+            if st is None:
+                continue
+            try:
+                werte[rolle] = (float(st.state), st.last_changed.timestamp())
+            except (TypeError, ValueError, AttributeError):
+                continue
+        cfg = {k: self.cfg(k) for k in ("sw_strom_h", "sw_temp_min")}
+        gest = pruefen(werte, self.total_power(), cfg, time.time())
+        alt = {g["rolle"] for g in getattr(self, "sensor_gestoert", [])}
+        self.sensor_gestoert = gest
+        g = getattr(self, "geraete", None)
+        if g is not None:
+            g.sensor_gestoert = any(x["art"] == "strom" for x in gest)
+        for x in gest:
+            if x["rolle"] in alt:
+                continue
+            text = f"{x['name']} zeigt seit {x['alt_min']} min denselben Wert – eingefroren?"
+            folge = "Speicher regelt sich solange selbst." if x["art"] == "strom" else "Bitte Fühler prüfen." if x["art"] == "puffer" else "Miner wird zur Sicherheit abgeschaltet." if float(self.cfg("sw_stop") if self.cfg("sw_stop") is not None else 1) else "Bitte prüfen – die Überhitzungs-Sicherung sieht diesen Fühler nicht mehr."
+            _ere().merken("sicherheit", text, folge)
+            if self.notifier:
+                self.notifier._send(f"sw_{x['rolle']}", "🧊 Sensor eingefroren?", f"{text} {folge}", [], force=True)
+            if x["art"] == "temp" and float(self.cfg("sw_stop") if self.cfg("sw_stop") is not None else 1):
+                self.hass.async_create_task(self.trip(f"{x['name']} eingefroren (seit {x['alt_min']} min unverändert)"))
+
     # ---------------------------------------------------------------- Mittagsspitze abfangen
     def spitze_pruefen(self) -> None:
         """Einmal je Minute: soll der Hausspeicher heute erst die PV-Spitze aufnehmen? → Grenze an die Geräte."""
@@ -2716,6 +2780,8 @@ class Controller:
             _er = _ere()
 
             _er.laden(data.get("ereignisse"))
+            self.alltag.laden(data.get("alltag"))
+            self.mgesund.laden(data.get("mgesund"))
         except Exception:  # noqa: BLE001
             pass
         self.akku.laden(data.get("akku"))
@@ -2727,7 +2793,7 @@ class Controller:
 
     def speicherstand(self) -> dict[str, Any]:
         """Alles Gelernte (Abkühlkurve, Verbrauch, Zähler, Prognose …) – für den Speicher und die Sicherung."""
-        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten(), "ereignisse": _ere_daten()}
+        return {"kurve": self.lern.daten(), "effizienztest": self.test_ergebnis, "labor": self.labor.daten(), "lotto": self.lotto.daten() if self.lotto else {}, "haus": self.haus.daten(), "pool": self.pool.daten() if self.pool else {}, "jb_jahr": self._jb_jahr, "pvcheck": self.pvcheck.daten() if self.pvcheck else {}, "prognose": self.prognose.daten() if self.prognose else {}, "hand": self.handb.daten(), "km": self.km.daten(), "raeume": self.raeume.daten(), "waechter": self.waechter.daten(), "haushalt": self.haushalt.daten(), "strom": self.strom.daten(), "urlaub": self.urlaub.daten(), "ex2": self.ex2.daten(), "strat": self.strat.daten(), "ki": self.ki.daten(), "saison": self.saison.daten(), "notbetrieb": self.notbetrieb.daten(), "fluss": self.flussbilanz.daten(), "ziele": self.ziele.daten(), "zentrale": self.zentrale.daten(), "wache": self.wache.daten(), "notfall": self.notfall.daten(), "heizopt": self.heizopt.daten(), "sparen": self.sparen.daten(), "akku": self.akku.daten(), "kalender": self.kalender.daten(), "eplan": self.eplan.daten(), "effizienz": self.effizienz.grundlast.daten(), "eff_zaehler": self.effizienz.zaehler.daten(), "wtcheck": self.wtcheck.daten(), "bidi_zaehler": self.geraete.zaehler_daten() if getattr(self, "geraete", None) is not None else {}, "beobachten": _beob_daten(), "ereignisse": _ere_daten(), "alltag": self.alltag.daten(), "mgesund": self.mgesund.daten()}
 
     def save(self) -> None:
         if self._store and not getattr(self, "_kein_speichern", False):

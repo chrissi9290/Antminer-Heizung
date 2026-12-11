@@ -1,4 +1,4 @@
-import { drucken } from "./s21-heizung-berichte.js?v=7.4.1";
+import { drucken } from "./s21-heizung-berichte.js?v=7.5.0";
 /* Seite „📈 Effizienz“: Autarkie-Ziel, Dauerverbraucher, PV-Gesundheit, Wärmepumpe (Takten, Abtauen, COP, Heizkurve),
    Warmwasser mit Sonnenstrom und „Was wäre wenn?“. Präfix efz-. */
 
@@ -8,6 +8,11 @@ export const EFZ_HTML = `
   <div class="view" data-view="effizienz">
     <section class="card"><div class="card-head"><h3>💶 Ersparnis seit dem Neustart</h3><span class="badge" data-k="efz-sp-badge">–</span></div><div data-k="efz-sp"><p class="dim small">lädt …</p></div></section>
     <section class="card"><div class="card-head"><h3>⛏️ Mining-Abwärme-Bilanz</h3><span class="badge" data-k="efz-mb-badge">–</span></div><div data-k="efz-mb"></div></section>
+    <div class="grid two">
+      <section class="card"><div class="card-head"><h3>🩺 Miner-Gesundheit</h3><span class="badge" data-k="efz-mg-badge">–</span></div><div data-k="efz-mg"></div></section>
+      <section class="card"><div class="card-head"><h3>🚗 Kostenlos laden – was bringt's?</h3></div><div data-k="efz-auto"></div></section>
+    </div>
+    <section class="card"><div class="card-head"><h3>🎉 Jahresrückblick</h3><span class="badge" data-k="efz-jr-badge">–</span></div><div data-k="efz-jr"></div></section>
     <div class="grid two">
       <section class="card"><div class="card-head"><h3>🎯 Autarkie-Ziel</h3><span class="badge" data-k="efz-a-badge">–</span></div><div data-k="efz-a"><p class="dim small">lädt …</p></div></section>
       <section class="card"><div class="card-head"><h3>🔌 Dauerverbraucher (Grundlast)</h3><span class="badge" data-k="efz-g-badge">–</span></div><div data-k="efz-g"></div></section>
@@ -92,6 +97,99 @@ export function installEffizienz(cls, h) {
     this._efzTarife();
     this._efzWt();
     this._efzSpar();
+    this._efzMg();
+    this._efzAuto();
+    this._efzJr();
+  };
+
+  /* ---------- 44 Miner-Gesundheit ---------- */
+  P._efzMg = async function () {
+    const box = this.$("efz-mg");
+    if (!box) return;
+    let r;
+    try { r = await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "miner_gesund" }); } catch (e) { box.innerHTML = `<p class="bad-line">${esc(e.message || e)}</p>`; return; }
+    const m = Object.entries(r.miner || {});
+    const sg = r.sensoren || [];
+    const b = this.$("efz-mg-badge");
+    const warn = m.some(([, x]) => x.bewertung.stufe === "warn") || sg.length;
+    b.textContent = warn ? "auffällig ⚠️" : m.length ? "gut" : "lernt";
+    b.className = `badge ${warn ? "warn" : m.length ? "ok" : ""}`;
+    const spark = (v) => {
+      const w = v.filter((x) => x != null);
+      if (w.length < 2) return "";
+      const mn = Math.min(...w), mx = Math.max(...w), sp = Math.max(0.001, mx - mn);
+      return `<svg viewBox="0 0 120 26" style="width:120px;height:26px;vertical-align:middle"><polyline fill="none" stroke="var(--hz-akzent,#14b8a6)" stroke-width="2" points="${v.map((x, i) => (x == null ? "" : `${(i / (v.length - 1)) * 118 + 1},${24 - ((x - mn) / sp) * 22}`)).filter(Boolean).join(" ")}"/></svg>`;
+    };
+    box.innerHTML = `${sg.length ? `<div class="efz-hin warn">🧊 ${sg.map((x) => `${esc(x.name)} seit ${fmt(x.alt_min)} min unverändert`).join(" · ")}</div>` : ""}
+      ${m.length ? m.map(([name, x]) => {
+        const bw = x.bewertung, v = x.verlauf || [], j = bw.jetzt || {};
+        return `<div style="margin:6px 0 10px"><b>${esc(name)}</b> <span class="dim small">${bw.stufe === "lernt" ? `lernt (${bw.tage} Tage, ab 4 Tagen)` : bw.stufe === "gut" ? "✓ unauffällig" : "⚠️ auffällig"}</span>
+          <table class="efz-tab" style="width:100%;margin-top:4px">
+            <tr><td>Hashrate</td><td>${j.ths != null ? fmt(j.ths, 1) + " TH/s" : "–"}</td><td>${spark(v.map((t) => t.ths))}</td></tr>
+            <tr><td>Effizienz</td><td>${j.jth != null ? fmt(j.jth, 1) + " J/TH" : "–"}</td><td>${spark(v.map((t) => t.jth))}</td></tr>
+            <tr><td>heißester Chip</td><td>${j.chip != null ? fmt(j.chip, 0) + " °C" : "–"}</td><td>${spark(v.map((t) => t.chip))}</td></tr>
+            ${(v[v.length - 1]?.boards || []).length ? `<tr><td>Boards</td><td colspan="2">${(v[v.length - 1].boards || []).map((t, i) => `B${i + 1}: ${t != null ? fmt(t, 1) : "–"}`).join(" · ")} TH/s</td></tr>` : ""}
+          </table>${(bw.punkte || []).map((p) => `<div class="efz-hin warn" style="margin-top:4px">⚠️ ${esc(p.text)}</div>`).join("")}</div>`;
+      }).join("") : `<p class="dim">Noch keine Daten – braucht Braiins-OS-Miner, die direkt angebunden sind. Je Tag zählt mindestens eine halbe Stunde Betrieb.</p>`}
+      <p class="dim small">Verglichen werden die letzten 3 Tage mit den 30 Tagen davor: Hashrate −5 %, Verbrauch je TH +5 %, Chips +5 K bei gleicher Wassertemperatur oder ein Board 15 % unter den anderen → Hinweis (höchstens einmal je Woche als Push).</p>`;
+  };
+
+  /* ---------- 9 Kostenlos laden (z. B. auf der Arbeit) ---------- */
+  P._efzAuto = async function () {
+    const box = this.$("efz-auto");
+    if (!box || box.contains(this.shadowRoot.activeElement)) return;
+    let r = {};
+    try { r = await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "auto" }); } catch (e) {}
+    const z = Object.values(r.zaehler || {});
+    const tage = z.flatMap((x) => Object.entries(x.tage || {}));
+    const n = new Set(tage.map(([d]) => d)).size;
+    const haus = tage.reduce((a, [, w]) => a + (w[0] || 0), 0);
+    const preis = Number(r.festpreis || r.strompreis || 0.3);
+    const v = this._efzAutoWerte || { kwh: 15, tage: 3, eta: 85 };
+    const rechne = () => {
+      const woche = v.kwh * v.tage * (v.eta / 100);
+      return { woche, monat: woche * 4.33, jahr: woche * 52, eur_monat: woche * 4.33 * preis, eur_jahr: woche * 52 * preis };
+    };
+    const x = rechne();
+    box.innerHTML = `${n ? `<div class="efz-hin">Gemessen: in ${n} Tag${n === 1 ? "" : "en"} <b>${fmt(haus, 1)} kWh</b> vom Auto ins Haus = <b>${fmt(haus * preis, 2)} €</b>${n >= 7 ? `, hochgerechnet ${fmt((haus / n) * 30 * preis, 0)} € im Monat` : ""}.</div>` : ""}
+      <div class="ht-kz" style="grid-template-columns:repeat(3,1fr);margin-top:8px">
+        <div><small>kostenlos geladen je Tag</small><input type="number" step="1" min="0" data-efzau="kwh" value="${v.kwh}" style="width:70px"> kWh</div>
+        <div><small>Tage je Woche</small><input type="number" step="1" min="0" max="7" data-efzau="tage" value="${v.tage}" style="width:60px"></div>
+        <div><small>Wirkungsgrad Auto → Haus</small><input type="number" step="1" min="50" max="100" data-efzau="eta" value="${v.eta}" style="width:60px"> %</div>
+      </div>
+      <div class="ht-kz" style="margin-top:8px"><div><small>ins Haus je Monat</small><b>${fmt(x.monat, 0)} kWh</b></div><div><small>spart je Monat</small><b>${fmt(x.eur_monat, 0)} €</b></div><div><small>im Jahr</small><b>${fmt(x.eur_jahr, 0)} €</b></div></div>
+      <p class="dim small">Gerechnet mit ${fmt(preis * 100, 1)} ct/kWh. Nur sinnvoll, wenn das Auto zu Hause nicht aus dem Netz nachlädt (Einstellung „nie zu Hause aus dem Netz laden“ beim bidirektionalen Laden) und die Akku-Garantie das erlaubt.</p>`;
+    box.querySelectorAll("[data-efzau]").forEach((i) => i.addEventListener("change", () => {
+      this._efzAutoWerte = { ...v, [i.dataset.efzau]: Number(i.value) || 0 };
+      i.blur();
+      this._efzAuto();
+    }));
+  };
+
+  /* ---------- 55 Jahresrückblick ---------- */
+  P._efzJr = async function (jahr) {
+    const box = this.$("efz-jr");
+    if (!box) return;
+    let r;
+    try { r = await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "rueckblick", ...(jahr ? { jahr } : {}) }); } catch (e) { box.innerHTML = `<p class="bad-line">${esc(e.message || e)}</p>`; return; }
+    const b = this.$("efz-jr-badge");
+    if (!r.tage) { b.textContent = "–"; box.innerHTML = `<p class="dim">Noch keine Aufzeichnung in ${esc(r.jahr)}.</p>`; return; }
+    b.textContent = `${r.jahr}: ${fmt(r.eur, 0)} € gespart`;
+    b.className = "badge ok";
+    const dat = (d) => new Date(d).toLocaleDateString("de-DE", { day: "numeric", month: "long" });
+    const html = `<div class="ht-kz">
+        <div><small>gespart (${r.tage} Tage)</small><b>${fmt(r.eur, 2)} €</b></div>
+        <div><small>Sonnenstrom</small><b>${fmt(r.pv, 0)} kWh</b></div>
+        <div><small>aus dem Netz</small><b>${fmt(r.bezug, 0)} kWh</b></div>
+        <div><small>Miner-Wärme</small><b>${fmt(r.miner_waerme, 0)} kWh</b></div>
+        <div><small>☀️ sonnigster Tag</small><b>${dat(r.sonnigster.d)}</b><small>${fmt(r.sonnigster.pv, 1)} kWh</small></div>
+        <div><small>💶 bester Tag</small><b>${dat(r.bester_tag.d)}</b><small>${fmt(r.bester_tag.eur, 2)} €</small></div>
+        ${r.beste_woche ? `<div><small>🏆 beste Woche</small><b>${dat(r.beste_woche.von)}</b><small>bis ${dat(r.beste_woche.bis)} · ${fmt(r.beste_woche.eur, 2)} €</small></div>` : ""}
+        <div><small>🎯 Tage ganz ohne Netz</small><b>${r.autark_tage}</b></div>
+      </div>`;
+    box.innerHTML = html + `<div class="ed-actions static" style="margin-top:8px"><button class="ghost small" data-efzjr-druck>🖨️ Drucken / als PDF</button><span class="dim small">Seit dem Neustart bei null (${new Date(r.von).toLocaleDateString("de-DE")} – ${new Date(r.bis).toLocaleDateString("de-DE")}).</span></div>`;
+    box.querySelector("[data-efzjr-druck]").addEventListener("click", () => drucken(`Hauszentrale – Jahresrückblick ${r.jahr}`, `<h1>🎉 Jahresrückblick ${r.jahr}</h1><div class="sub">${r.tage} Tage aufgezeichnet</div>${html.replace(/class="ht-kz"/, 'class="zwei"').replace(/<small>/g, '<span class="dim">').replace(/<\/small>/g, "</span>").replace(/<b>/g, '<div class="gross">').replace(/<\/b>/g, "</div>")}
+      <h2>Je Monat</h2><table><tr><th>Monat</th><th class="z">Sonne kWh</th><th class="z">Netz kWh</th><th class="z">gespart</th></tr>${Object.entries(r.monate || {}).map(([m, x]) => `<tr><td>${new Date(m + "-15").toLocaleDateString("de-DE", { month: "long" })}</td><td class="z">${fmt(x.pv, 0)}</td><td class="z">${fmt(x.bezug, 0)}</td><td class="z">${fmt(x.eur, 2)} €</td></tr>`).join("")}</table>`));
   };
 
   const SP_TEIL = [

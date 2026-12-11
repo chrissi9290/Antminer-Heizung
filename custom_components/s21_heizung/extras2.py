@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from datetime import date, datetime, timedelta
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _f(v: Any, d: float) -> float:
@@ -70,6 +73,24 @@ class Extras2:
         except Exception:  # noqa: BLE001
             return False
 
+    async def _abregeln(self, eid: str, an: bool) -> None:
+        """Negativer Preis: Einspeisung abregeln. number.* → 0 bzw. alter Wert, switch.* → an/aus, button.* → drücken."""
+        dom = eid.split(".", 1)[0]
+        try:
+            if dom in ("number", "input_number"):
+                if an:
+                    st = self.c.hass.states.get(eid)
+                    self._abregeln_alt = st.state if st else None
+                    await self.c.dienst(dom, "set_value", {"entity_id": eid, "value": 0})
+                elif getattr(self, "_abregeln_alt", None) not in (None, "unknown", "unavailable"):
+                    await self.c.dienst(dom, "set_value", {"entity_id": eid, "value": float(self._abregeln_alt)})
+            elif dom in ("switch", "input_boolean"):
+                await self.c.dienst(dom, "turn_on" if an else "turn_off", {"entity_id": eid})
+            elif dom == "button" and an:
+                await self.c.dienst("button", "press", {"entity_id": eid})
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Negativpreis: Abregeln über %s fehlgeschlagen", eid, exc_info=True)
+
     def neg_bonus(self) -> float:
         """Zusätzlicher „Überschuss“ in W bei negativem Preis: Miner und Energiemanager fahren hoch."""
         return 50_000.0 if self.neg else 0.0
@@ -77,6 +98,11 @@ class Extras2:
     def _neg_tick(self) -> None:
         war = self.neg
         self.neg = self.neg_aktiv()
+        if self.neg != war:
+            # optional: Einspeisung abregeln (z. B. Wechselrichter-Einspeisegrenze 0 W / Schalter „Einspeisung aus“)
+            eid = str(self.c.cfg("neg_abregeln") or "").strip()
+            if eid:
+                self.c.hass.async_create_task(self._abregeln(eid, self.neg))
         heute = date.today().isoformat() + str(datetime.now().hour // 6)
         if self.neg and not war and self._neg_push != heute and _f(self.c.cfg("neg_push"), 1):
             self._neg_push = heute

@@ -345,12 +345,13 @@ async function start() {
    …/hauszentrale?ansicht=familie&zurueck=120&leiste=0
    ansicht = familie | heute | overview | speicher | raeume | kompakt | wand (große Wandansicht)
    zurueck = nach so vielen Sekunden ohne Berührung zurück zur Startansicht (0 = nie)
-   leiste  = 0 blendet die Knöpfe unten rechts aus (Abmelden/Häuser) */
+   leiste  = 0 blendet die Knöpfe unten rechts aus (Abmelden/Häuser)
+   gross   = 1 (125 %) oder Faktor, z. B. 1.5 – alles größer für Wand und Tablet */
 /* Parameter merken – nach der Anmeldung kommt die Seite ohne sie zurück. „?ansicht=normal“ setzt zurück. */
 const WAND_PARAM = (() => {
   const q = new URLSearchParams(location.search);
   const neu = {};
-  ["ansicht", "zurueck", "leiste"].forEach((k) => { if (q.has(k)) neu[k] = q.get(k); });
+  ["ansicht", "zurueck", "leiste", "gross"].forEach((k) => { if (q.has(k)) neu[k] = q.get(k); });
   try {
     if (Object.keys(neu).length && !q.get("code")) {
       if (neu.ansicht === "normal") localStorage.removeItem("hz_app_wand");
@@ -367,6 +368,9 @@ function wandEinrichten() {
   const start = q.get("ansicht");
   const zurueck = Math.max(0, Number(q.get("zurueck") || 0));
   if (q.get("leiste") === "0") { const l = $("hz-leiste"); if (l) l.style.display = "none"; }
+  // Tablet/Wand: alles größer (gross=1 → 125 %, gross=1.5 → 150 %)
+  const gross = Number(q.get("gross") || 0);
+  if (gross) document.documentElement.style.zoom = String(gross === 1 ? 1.25 : Math.max(0.8, Math.min(2, gross)));
   if (!start) return;
   const zeigen = () => {
     if (start === "kompakt") {

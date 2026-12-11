@@ -380,6 +380,7 @@ class GeraeteManager:
         self._konflikt_seit: float | None = None
         self.ausfall_wp_sperren = True
         self.notfall = False  # Rauch-/Gasmelder: Wärmepumpe, Wallbox, Autos laden gesperrt
+        self.sensor_gestoert = False  # Netz-/PV-Sensor eingefroren: Speicher nicht nach diesen Werten regeln
 
     # ------------------------------------------------------------ §14a
     def p14a_wp_w(self) -> float:
@@ -539,6 +540,19 @@ class GeraeteManager:
 
     async def _steuern(self, g: Geraet) -> None:
         aktion, ziel = self.speicher_aktion, self.speicher_ziel
+        if self.sensor_gestoert and getattr(g.t, "steuerung", "modi") != "modi":
+            # eingefrorener Netz-/PV-Wert: nicht danach regeln – Speicher selbst regeln lassen bzw. 0 W vorgeben
+            if not getattr(g, "_sw_gesetzt", False):
+                try:
+                    if getattr(g.t, "eigenregie", False):
+                        await mit_zeitlimit(g.t.selbst())
+                    else:
+                        await mit_zeitlimit(g.t.sollwert(0.0))
+                    g._sw_gesetzt = True
+                except (GeraetFehler, OSError, RuntimeError) as err:
+                    g.fehler = f"Steuern: {err}"
+            return
+        g._sw_gesetzt = False
         soc = g.werte.get("soc")
         if aktion == "laden" and (not getattr(g.t, "kann_laden", True) or (soc is not None and ziel is not None and soc >= ziel)):
             aktion = "halten"

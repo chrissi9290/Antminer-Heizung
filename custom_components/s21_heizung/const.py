@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "7.4.1"
+VERSION = "7.5.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -290,6 +290,19 @@ SETTINGS: dict[str, Any] = {
     "neg_aktiv": 1.0,  # negative Strompreise ausnutzen
     "neg_schwelle_ct": 0.0,
     "neg_push": 1.0,
+    "neg_netz_laden": 1.0,  # 7.5: bei negativem Preis Speicher aus dem Netz voll laden
+    "neg_abregeln": "",  # 7.5: number/switch/button zum Abregeln der Einspeisung bei negativem Preis
+    # 7.5: Briefe, Duschen, Sensor-Wächter
+    "brief_woche": 1.0,
+    "brief_monat": 1.0,
+    "dusche_liter": 40.0,
+    "dusche_min_t": 42.0,
+    "dusche_push_unter": 0.0,
+    "ww_liter": 0.0,
+    "sw_aktiv": 1.0,
+    "sw_strom_h": 2.0,
+    "sw_temp_min": 45.0,
+    "sw_stop": 1.0,
     "klappe_aktiv": 0.0,
     "klappe_raum_soll": 21.0,
     "klappe_aussen_max": 16.0,
@@ -750,7 +763,7 @@ SETTINGS: dict[str, Any] = {
     "push_offline": 1.0,
 }
 SETTINGS_LIST = {"fp_zeiten"}
-SETTINGS_TEXT = {"wetter_aktion_ab", "wetter_sturm_hoch", "wetter_hitze_zu", "ausfall_abwerfen", "ww_sonne_schalter", "wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
+SETTINGS_TEXT = {"neg_abregeln", "wetter_aktion_ab", "wetter_sturm_hoch", "wetter_hitze_zu", "ausfall_abwerfen", "ww_sonne_schalter", "wp_preis_art", "design", "akzent", "notstrom_stufe", "tarif_quelle", "tarif_anbieter", "tibber_token", "ep_akku_art", "ep_sel_normal", "ep_sel_halten", "ep_sel_laden", "strat_modus", "wp_steuerung", "km_tune_ziel", "km_nacht_profil", "km_ersatz_pool", "saison_sommer", "ansicht", "urlaub_lichter", "einspeise_art", "woche_anzeige", "wetter_ort", "muell_kalender", "muell_ical", "spar_adressen", "wp_vorrang", "hk1_art", "hk2_art", "hk3_art", "tarif_art", "kessel", "drossel_quelle", "tarif_zone", "prog_quelle", "prog_modell", "pool_token", "kuehlung", "fp_strategie", "fp_ausserhalb", "notify_dienst", "miner_ips", "solo_pool", "solo_adresse", "solo_worker", "pool_passwort", "ziel_sats_bis", "ziel_sats_ab"}
 
 PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}

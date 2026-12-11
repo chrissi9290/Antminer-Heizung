@@ -10,10 +10,12 @@ export const HEUTE_HTML = `
       <section class="card"><div class="card-head"><h3>🕐 Autarkie-Uhr</h3><span class="badge" data-k="ht-uhr-badge">–</span></div><div data-k="ht-uhr"></div></section>
       <section class="card"><div class="card-head"><h3>🛢️ Puffer</h3><span class="badge" data-k="ht-pu-badge">–</span></div><div data-k="ht-pu"></div></section>
     </div>
+    <section class="card"><div class="card-head"><h3>💡 Was kostet mich …?</h3><span class="badge" data-k="ht-wk-badge">–</span></div><div data-k="ht-wk"></div></section>
     <section class="card"><div class="card-head"><h3>📊 Diese Woche gegen letzte Woche</h3><span class="badge" data-k="ht-wo-badge">–</span></div><div data-k="ht-wo"></div></section>
   </div>
   <div class="view" data-view="familie">
     <div data-k="fam-body"><p class="dim">lädt …</p></div>
+    <section class="card" style="margin-top:14px"><div class="card-head"><h3>📌 Pinnwand</h3></div><div data-k="fam-pin"></div></section>
   </div>`;
 
 export const HEUTE_CSS = `
@@ -44,6 +46,13 @@ export const HEUTE_CSS = `
 .fam-ampel { grid-column: 1 / -1; border-radius: 22px; padding: 22px 24px; font-size: 22px; font-weight: 700; line-height: 1.35; }
 .fam-ampel small { display: block; font-size: 15px; font-weight: 400; margin-top: 6px; }
 .fam-ampel.gruen { background: rgba(46,157,87,.18); } .fam-ampel.gelb { background: rgba(240,160,32,.2); } .fam-ampel.rot { background: rgba(208,69,60,.15); }
+.ht-wk-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.ht-wk-g button { text-align: left; padding: 8px 10px; border-radius: 12px; }
+.ht-wk-g button.an { box-shadow: inset 0 0 0 2px var(--hz-akzent, #14b8a6); }
+.fam-pin { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.fam-pin li { background: rgba(240,200,60,.18); border-radius: 12px; padding: 10px 12px; font-size: 17px; display: flex; gap: 10px; align-items: flex-start; }
+.fam-pin li small { display: block; color: var(--secondary-text-color); font-size: 12px; }
+.fam-pin li button { margin-left: auto; }
 .fam-bar { height: 12px; border-radius: 6px; background: rgba(127,127,127,.18); overflow: hidden; margin-top: 8px; } .fam-bar i { display: block; height: 100%; border-radius: 6px; }
 `;
 
@@ -110,12 +119,13 @@ export function installHeute(cls, h) {
     if (!this._hass) return;
     if (!neu && this._htAt && Date.now() - this._htAt < 120000) return;
     this._htAt = Date.now();
-    const [heute, energie, spar] = await Promise.all([
+    const [heute, energie, spar, dusche] = await Promise.all([
       this._hass.callWS({ type: "s21_heizung/heute" }).catch(() => null),
       this._hass.callWS({ type: "s21_heizung/eigene_energie" }).catch(() => null),
       this._hass.callWS({ type: "s21_heizung/ersparnis" }).catch(() => null),
+      this._hass.callWS({ type: "s21_heizung/alltag", aktion: "duschen" }).catch(() => null),
     ]);
-    this._ht = { heute, energie, spar };
+    this._ht = { heute, energie, spar, dusche };
   };
 
   P._htTimer = function () {
@@ -135,6 +145,7 @@ export function installHeute(cls, h) {
     this._htUhr(d.energie);
     this._htPuffer(d.heute);
     this._htWoche(d.energie, d.spar);
+    if (!this.$("ht-wk").contains(this.shadowRoot.activeElement)) this._htKosten();
   };
 
   /* ---------- 1 Tageskarte ---------- */
@@ -285,6 +296,7 @@ export function installHeute(cls, h) {
       <div class="ht-kz" style="grid-template-columns:1fr">
         <div><small>Wärme über ${fmt(nutz)} °C</small><b>${fmt(kwhSumme, 1)} kWh</b></div>
         <div><small>reicht ohne Nachheizen bis</small><b>${bis ? (lernH > 48 ? "> 2 Tage" : bis.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + (bis.toDateString() !== new Date().toDateString() ? " (morgen)" : "")) : "lernt noch"}</b>${gelernt ? `<small>gelernt: ${fmt(Number(stA.abkuehlung_k_h), 1)} K/h Abkühlung</small>` : ""}</div>
+        ${(this._ht || {}).dusche && this._ht.dusche.anzahl != null ? `<div><small>warme Duschen</small><b>ca. ${this._ht.dusche.anzahl}</b><small>à ${fmt(this._ht.dusche.je_dusche_l || 0, 0)} l Puffer-Wasser</small></div>` : ""}
         ${heute && heute.puffer_voll_um ? `<div><small>laut Fahrplan voll um</small><b>${uhr(heute.puffer_voll_um)}</b></div>` : ""}
         ${heute && heute.nachheizen_ab ? `<div><small>Miner/Kamin muss ran ab</small><b>${uhr(heute.nachheizen_ab)}</b></div>` : ""}
       </div></div></div>`;
@@ -356,7 +368,7 @@ export function installHeute(cls, h) {
     const kachel = (i, t, w, s, extra = "") => `<div class="fam-k"><div class="i">${i}</div><div class="t">${t}</div><div class="w">${w}</div>${s ? `<div class="s">${s}</div>` : ""}${extra}</div>`;
     box.innerHTML = `<div class="fam">
       <div class="fam-ampel ${amp}">${text}<small>${esc(sub)}</small></div>
-      ${Number.isFinite(ww) ? kachel("🚿", "Warmes Wasser", `${fmt(ww, 0)} °C`, wwTxt) : ""}
+      ${d.dusche && d.dusche.anzahl != null ? kachel("🚿", "Warme Duschen", d.dusche.anzahl >= 1 ? `ca. ${d.dusche.anzahl}` : "knapp", Number.isFinite(ww) ? `${fmt(ww, 0)} °C – ${wwTxt}` : "") : Number.isFinite(ww) ? kachel("🚿", "Warmes Wasser", `${fmt(ww, 0)} °C`, wwTxt) : ""}
       ${Number.isFinite(soc) && fl.akku_soc != null ? kachel("🔋", "Hausspeicher", `${Math.round(soc)} %`, akku > 30 ? "wird gerade geladen" : akku < -30 ? "versorgt gerade das Haus" : "ruht", `<div class="fam-bar"><i style="width:${Math.max(0, Math.min(100, soc))}%;background:#2e9d57"></i></div>`) : ""}
       ${kachel("☀️", "Sonne heute", Number.isFinite(prog) && r.pv_prog_tag != null ? `${fmt(prog, 0)} kWh` : "–", Number.isFinite(prog) ? (prog >= 20 ? "Ein richtiger Sonnentag!" : prog >= 8 ? "Ganz ordentlich Sonne" : "Heute eher wenig Sonne") : "")}
       ${naechste != null ? kachel("⏰", "Beste Zeit für große Geräte", `${naechste} Uhr`, (r.beste || []).length > 1 ? `auch gut: ${(r.beste || []).filter((x) => x !== naechste).map((x) => x + " Uhr").join(", ")}` : "") : ""}
@@ -364,5 +376,61 @@ export function installHeute(cls, h) {
       ${Number.isFinite(aussen) ? kachel("🌡️", "Draußen", `${fmt(aussen, 1)} °C`, aussen < 0 ? "Frostig – warm anziehen!" : aussen < 10 ? "Jacke nicht vergessen" : "") : ""}
     </div>
     <p class="dim small" style="margin-top:12px">Diese Seite ist zum Anschauen – hier kann man nichts verstellen.</p>`;
+    this._famPin();
+  };
+
+  /* ---------- 50 Pinnwand (jeder in der Familie darf schreiben) ---------- */
+  P._famPin = async function (r) {
+    const box = this.$("fam-pin");
+    if (!box) return;
+    if (!r) {
+      try { r = await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "pinnwand" }); } catch (e) { box.innerHTML = `<p class="dim">${esc(e.message || e)}</p>`; return; }
+    }
+    if (box.contains(this.shadowRoot.activeElement) && box.querySelector("input")?.value) return;
+    const n = r.notizen || [];
+    box.innerHTML = `${n.length ? `<ul class="fam-pin">${n.map((x) => `<li><span>📌</span><div>${esc(x.text)}<small>${esc(x.von || "")} · ${new Date(x.t * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })}${x.bis ? ` · bis ${esc(new Date(x.bis).toLocaleDateString("de-DE"))}` : ""}</small></div><button class="ghost small" data-pinweg="${esc(x.id)}" title="erledigt">✓</button></li>`).join("")}</ul>` : `<p class="dim">Keine Notizen.</p>`}
+      <div class="ed-actions static" style="margin-top:10px"><input data-pintext placeholder="Neue Notiz, z. B. „Restmüll rausstellen“" style="flex:1;min-width:200px"><input type="date" data-pinbis title="optional: verschwindet nach diesem Tag"><button class="primary small" data-pinadd>Anheften</button></div>`;
+    const sende = async (daten) => {
+      try { this._famPin(await this._hass.callWS({ type: "s21_heizung/alltag", ...daten })); } catch (e) { alert(e.message || e); }
+    };
+    box.querySelector("[data-pinadd]").addEventListener("click", () => {
+      const t = box.querySelector("[data-pintext]").value.trim();
+      if (t) sende({ aktion: "notiz", text: t, ...(box.querySelector("[data-pinbis]").value ? { bis: box.querySelector("[data-pinbis]").value } : {}) });
+    });
+    box.querySelector("[data-pintext]").addEventListener("keydown", (e) => { if (e.key === "Enter") box.querySelector("[data-pinadd]").click(); });
+    box.querySelectorAll("[data-pinweg]").forEach((b) => b.addEventListener("click", () => sende({ aktion: "notiz_weg", ziel: b.dataset.pinweg })));
+  };
+
+  /* ---------- 45 Was kostet mich …? ---------- */
+  const VORGAENGE = [
+    ["🧺 Waschmaschine", 1.0, 2], ["🌀 Trockner", 2.5, 2], ["🍽️ Spülmaschine", 1.1, 3], ["🚗 Auto 30 kWh", 30, 6],
+    ["🍕 Backofen 1 h", 1.5, 1], ["⛏️ Miner 1 h", 3.5, 1], ["🧖 Sauna", 9, 3], ["🔥 Heizlüfter 1 h", 2, 1],
+  ];
+  P._htKosten = async function () {
+    const box = this.$("ht-wk");
+    if (!box) return;
+    const i = this._htWk ?? 0;
+    const eigen = this._htWkEigen;
+    const [name, kwh, h] = eigen || VORGAENGE[i];
+    let r;
+    try { r = await this._hass.callWS({ type: "s21_heizung/alltag", aktion: "was_kostet", kwh, dauer_h: h }); } catch (e) { box.innerHTML = `<p class="bad-line">${esc(e.message || e)}</p>`; return; }
+    const eur = (v) => `${fmt(v * 100, 0)} ct`;
+    const uhr = (t) => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    const tag = (t) => (new Date(t).toDateString() === new Date().toDateString() ? "heute" : "morgen");
+    const j = r.jetzt, b = r.beste, bh = r.beste_heute;
+    this.$("ht-wk-badge").textContent = j ? `jetzt ${eur(j.eur)}` : "–";
+    box.innerHTML = `<div class="ht-wk-g">${VORGAENGE.map((v, k) => `<button class="ghost ${!eigen && k === i ? "an" : ""}" data-htwk="${k}">${v[0]}<br><span class="dim small">${fmt(v[1], 1)} kWh · ${v[2]} h</span></button>`).join("")}</div>
+      <div class="ed-actions static"><span class="small">eigenes:</span><input type="number" step="0.1" min="0.1" data-htwk-kwh value="${eigen ? eigen[1] : ""}" placeholder="kWh" style="width:80px"><input type="number" step="0.5" min="0.5" data-htwk-h value="${eigen ? eigen[2] : ""}" placeholder="Stunden" style="width:80px"><button class="ghost small" data-htwk-los>rechnen</button></div>
+      ${j ? `<div class="ht-kz" style="margin-top:10px">
+        <div><small>${esc(name)} jetzt starten</small><b>${eur(j.eur)}</b><small>${j.sonne_pct} % Sonne</small></div>
+        ${bh ? `<div><small>beste Zeit heute</small><b>${uhr(bh.t)}</b><small>${eur(bh.eur)} · ${bh.sonne_pct} % Sonne</small></div>` : ""}
+        <div><small>beste Zeit bis morgen</small><b>${tag(b.t)} ${uhr(b.t)}</b><small>${eur(b.eur)}${j.eur - b.eur >= 0.01 ? ` · spart ${eur(j.eur - b.eur)}` : ""}</small></div>
+      </div>
+      <p class="dim small">Sonnenstrom zählt nur mit der entgangenen Einspeisevergütung, der Rest mit dem ${r.dyn ? "Börsenstrompreis je Stunde" : "Strompreis"}. PV-Überschuss aus Prognose minus gelerntem Hausverbrauch.</p>` : `<p class="dim">Keine Preise/Prognose verfügbar.</p>`}`;
+    box.querySelectorAll("[data-htwk]").forEach((x) => x.addEventListener("click", () => { this._htWk = Number(x.dataset.htwk); this._htWkEigen = null; this._htKosten(); }));
+    box.querySelector("[data-htwk-los]").addEventListener("click", () => {
+      const k = Number(box.querySelector("[data-htwk-kwh]").value), hh = Number(box.querySelector("[data-htwk-h]").value);
+      if (k > 0 && hh > 0) { this._htWkEigen = ["Eigenes Gerät", k, hh]; this._htKosten(); }
+    });
   };
 }

@@ -1984,6 +1984,98 @@ async def ws_ereignisse(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], json.loads(json.dumps(out, default=str)))
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/alltag",
+        vol.Required("aktion"): vol.In(["duschen", "pinnwand", "notiz", "notiz_weg", "was_kostet", "brief", "rueckblick", "gast_neu", "gast_weg", "gaeste", "miner_gesund", "auto"]),
+        vol.Optional("text"): str,
+        vol.Optional("bis"): str,
+        vol.Optional("ziel"): str,
+        vol.Optional("kwh"): vol.Coerce(float),
+        vol.Optional("dauer_h"): vol.Coerce(float),
+        vol.Optional("art"): vol.In(["woche", "monat"]),
+        vol.Optional("jahr"): str,
+        vol.Optional("name"): str,
+        vol.Optional("tage"): vol.Coerce(float),
+        vol.Optional("wlan_name"): str,
+        vol.Optional("wlan_pw"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alltag(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Duschen, Pinnwand (alle dürfen schreiben), Was kostet …?, Briefe, Jahresrückblick, Gäste-Links, Miner-Gesundheit."""
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    a = msg["aktion"]
+    al = ctrl.alltag
+    admin = bool(connection.user and connection.user.is_admin)
+    try:
+        if a == "duschen":
+            res: Any = al.duschen()
+        elif a in ("pinnwand", "notiz", "notiz_weg"):
+            if a == "notiz" and (msg.get("text") or "").strip():
+                al.notiz(msg["text"], (connection.user.name if connection.user else "") or "", msg.get("bis"))
+                ctrl.save()
+            elif a == "notiz_weg" and msg.get("ziel"):
+                al.notiz_weg(msg["ziel"])
+                ctrl.save()
+            res = {"notizen": al.pinnwand_aktuell()}
+        elif a == "was_kostet":
+            res = al.was_kostet(max(0.05, min(200.0, float(msg.get("kwh") or 1))), max(0.25, min(24.0, float(msg.get("dauer_h") or 1))))
+        elif a == "brief":
+            titel, text = al.brief(msg.get("art") or "woche")
+            res = {"titel": titel, "text": text}
+        elif a == "rueckblick":
+            from homeassistant.util import dt as dt_util
+
+            from .alltag import rueckblick
+
+            jahr = msg.get("jahr") or str(dt_util.now().year)
+            roh = ctrl.flussbilanz.tage
+            tage = {d: {**t, "w": (roh.get(d) or {}).get("w") or {}} for d, t in (ctrl.flussbilanz.energie().get("tage") or {}).items()}
+            res = rueckblick(tage, _spar_alle(roh, ctrl), jahr)
+            try:
+                mm = [m for m in ctrl.mgesund.tage.values()]
+                res["miner_tage"] = max((len(x) for x in mm), default=0)
+            except Exception:  # noqa: BLE001
+                pass
+        elif a in ("gast_neu", "gast_weg", "gaeste"):
+            if not admin:
+                connection.send_error(msg["id"], "unauthorized", "Nur für Admins")
+                return
+            if a == "gast_neu":
+                al.gast_neu(msg.get("name") or "Gast", float(msg.get("tage") or 3), msg.get("wlan_name") or "", msg.get("wlan_pw") or "")
+                ctrl.save()
+            elif a == "gast_weg" and msg.get("ziel"):
+                al.gast_weg(msg["ziel"])
+                ctrl.save()
+            res = {"gaeste": [{"token": k, "name": v["name"], "bis": v["bis"], "wlan_name": v.get("wlan_name", "")} for k, v in al.gaeste.items() if float(v.get("bis") or 0) > time.time()]}
+        elif a == "miner_gesund":
+            res = {"miner": ctrl.mgesund.anzeige(), "sensoren": getattr(ctrl, "sensor_gestoert", [])}
+        else:  # auto: echte Daten fürs „Kostenlos laden auf der Arbeit“-Rechnen
+            z = ctrl.geraete.zaehler_daten() if getattr(ctrl, "geraete", None) is not None else {}
+            res = {"zaehler": z, "strompreis": float(ctrl.cfg("strompreis") or 0.3), "festpreis": ctrl.festpreis()}
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Alltag: %s fehlgeschlagen", a, exc_info=True)
+        connection.send_error(msg["id"], "fehler", f"{type(err).__name__}: {err}")
+        return
+    connection.send_result(msg["id"], res)
+
+
+def _spar_alle(roh: dict[str, Any], ctrl: Any) -> dict[str, Any]:
+    """Ersparnis je Tag für alle aufgezeichneten Tage (nicht nur die letzten 60)."""
+    from .ersparnis import BAUSTEINE, tag_rechnen
+
+    cfg = ctrl._settings()
+    out = {}
+    for d, t in roh.items():
+        r = tag_rechnen(t, cfg)
+        out[d] = {"gesamt": round(sum(r[k] for k in BAUSTEINE), 3)}
+    return out
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/push_test"})
 @websocket_api.require_admin
 @callback
@@ -2436,7 +2528,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse, ws_alltag):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren
@@ -2459,6 +2551,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     raise web.HTTPFound(f"{STATIC_URL}/app.html")
 
             hass.http.register_view(_AppView())
+
+            class _GastView(HomeAssistantView):
+                """Gäste-Link: einfache Seite ohne Anmeldung, läuft nach X Tagen ab (⚙ › Check › Gäste-Links)."""
+
+                url = "/hauszentrale/gast/{token}"
+                name = "s21_heizung:gast"
+                requires_auth = False
+
+                async def get(self, request: Any, token: str) -> Any:
+                    from .gastseite import seite
+
+                    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+                    g = ctrl.alltag.gast(token) if ctrl is not None else None
+                    if g is None:
+                        return web.Response(text="<!DOCTYPE html><meta charset=utf-8><title>Abgelaufen</title><body style='font-family:system-ui;padding:40px;text-align:center'><h2>Dieser Gäste-Link ist abgelaufen.</h2></body>", content_type="text/html", status=404)
+                    return web.Response(text=seite(ctrl, g), content_type="text/html", headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+            hass.http.register_view(_GastView())
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Eigene App: Adresse /hauszentrale nicht registriert", exc_info=True)
         try:
