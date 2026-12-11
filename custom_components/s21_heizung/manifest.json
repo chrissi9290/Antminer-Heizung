@@ -23,5 +23,5 @@
     "argon2-cffi>=21.3.0",
     "hoymiles-wifi>=0.7.0"
   ],
-  "version": "7.4.0"
+  "version": "7.4.1"
 }

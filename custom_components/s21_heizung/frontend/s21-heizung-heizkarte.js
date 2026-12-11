@@ -1,5 +1,5 @@
 /* Dashboard-Karte „Heizung live“ (type: custom:energiezentrale-heizung-card) – gleiche Ansicht wie in der Übersicht. */
-import { installDesign, DESIGN_CSS, HZW_HTML } from "./s21-heizung-design.js?v=7.4.0";
+import { installDesign, DESIGN_CSS, HZW_HTML } from "./s21-heizung-design.js?v=7.4.1";
 
 const fmt = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
 const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

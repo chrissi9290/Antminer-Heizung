@@ -332,12 +332,62 @@ async function start() {
   $("hz-haus").onclick = () => hausWaehlen();
   wsSenden({ type: "s21_heizung/ereignisse", aktion: "app" }).catch(() => {});
   $("hz-ansicht").onclick = () => ansicht(localStorage.getItem("hz_app_ansicht") === "kompakt" ? "alles" : "kompakt");
-  try { if (localStorage.getItem("hz_app_ansicht") === "kompakt" || new URLSearchParams(location.search).get("ansicht") === "kompakt") ansicht("kompakt"); } catch (e) {}
+  try { if (localStorage.getItem("hz_app_ansicht") === "kompakt" || WAND_PARAM.get("ansicht") === "kompakt") ansicht("kompakt"); } catch (e) {}
+  wandEinrichten();
   $("hz-ab").onclick = () => { if (confirm("Auf diesem Gerät abmelden?")) abmelden(); };
   // nach dem Aufwachen (Handy) sofort frische Werte
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && (!ws || ws.readyState !== 1)) neuVerbinden();
   });
+}
+
+/* Wanddisplay / Tablet: Adresse mit Parametern, z. B.
+   …/hauszentrale?ansicht=familie&zurueck=120&leiste=0
+   ansicht = familie | heute | overview | speicher | raeume | kompakt | wand (große Wandansicht)
+   zurueck = nach so vielen Sekunden ohne Berührung zurück zur Startansicht (0 = nie)
+   leiste  = 0 blendet die Knöpfe unten rechts aus (Abmelden/Häuser) */
+/* Parameter merken – nach der Anmeldung kommt die Seite ohne sie zurück. „?ansicht=normal“ setzt zurück. */
+const WAND_PARAM = (() => {
+  const q = new URLSearchParams(location.search);
+  const neu = {};
+  ["ansicht", "zurueck", "leiste"].forEach((k) => { if (q.has(k)) neu[k] = q.get(k); });
+  try {
+    if (Object.keys(neu).length && !q.get("code")) {
+      if (neu.ansicht === "normal") localStorage.removeItem("hz_app_wand");
+      else localStorage.setItem("hz_app_wand", JSON.stringify(neu));
+    }
+    return new URLSearchParams(JSON.parse(localStorage.getItem("hz_app_wand") || "{}"));
+  } catch (e) {
+    return q;
+  }
+})();
+
+function wandEinrichten() {
+  const q = WAND_PARAM;
+  const start = q.get("ansicht");
+  const zurueck = Math.max(0, Number(q.get("zurueck") || 0));
+  if (q.get("leiste") === "0") { const l = $("hz-leiste"); if (l) l.style.display = "none"; }
+  if (!start) return;
+  const zeigen = () => {
+    if (start === "kompakt") {
+      if (localStorage.getItem("hz_app_ansicht") !== "kompakt") ansicht("kompakt");
+      return;
+    }
+    if (!panel) return;
+    if (!panel.isConnected) ansicht("alles");
+    if (start === "wand") {
+      const k = panel.shadowRoot && panel.shadowRoot.querySelector('[data-k="kiosk"]');
+      if (k && !k.classList.contains("open")) { k.classList.add("open"); panel.hass = hassBauen(); }
+      return;
+    }
+    if (typeof panel._setView === "function" && panel._view !== start) panel._setView(start);
+  };
+  setTimeout(zeigen, 600);
+  if (!zurueck) return;
+  let uhr = null;
+  const neu = () => { clearTimeout(uhr); uhr = setTimeout(zeigen, zurueck * 1000); };
+  ["pointerdown", "keydown", "wheel"].forEach((e) => addEventListener(e, neu, { passive: true, capture: true }));
+  neu();
 }
 
 /* Häuser-Auswahl: „Zuhause“ (dieses Home Assistant) und beliebig viele weitere */

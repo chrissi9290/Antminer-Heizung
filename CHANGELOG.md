@@ -2,6 +2,10 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 7.4.1
+
+- **Wanddisplay / Tablet (z. B. Shelly Wall Display):** die eigene App versteht Parameter und merkt sie sich auf dem Gerät (auch über die Anmeldung hinweg): `ansicht=` familie | heute | overview | speicher | raeume | kompakt | wand (große Wandansicht), `zurueck=` Sekunden ohne Berührung bis zur Rückkehr zur Startansicht, `leiste=0` blendet die Knöpfe unten rechts aus. `ansicht=normal` setzt zurück. Beispiel: `http://192.168.1.99:8123/hauszentrale?ansicht=familie&zurueck=120&leiste=0`
+
 ## 7.4.0
 
 - **Neue Seite „📋 Logbuch“**

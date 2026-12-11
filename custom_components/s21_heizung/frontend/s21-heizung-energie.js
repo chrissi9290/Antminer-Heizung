@@ -1,5 +1,5 @@
 /* Hauszentrale – Energiemanager (Rangfolge, Wallbox), Netzladen, PV-Überwachung, Tarif-Rechner */
-import { AKKU_HTML } from "./s21-heizung-mehr.js?v=7.4.0";
+import { AKKU_HTML } from "./s21-heizung-mehr.js?v=7.4.1";
 
 export const EM_HTML = `
     <section class="card" data-k="em-card">
