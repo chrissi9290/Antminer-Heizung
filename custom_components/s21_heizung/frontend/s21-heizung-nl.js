@@ -2071,4 +2071,7 @@ export const T = {
   "Speicher %": "Batterij %",
   "Puffer °C": "Buffer °C",
   "Öl/Kamin nötig": "olie/kachel nodig",
+  "🔥 Öl & WP": "🔥 Olie & WP",
+  "Öl & Wärmepumpe": "Olie & warmtepomp",
+  "Öl & Wärmepumpe nach Puffer Mitte regeln (Sollwerte im Dashboard / 🔥 Öl & WP)": "Olie & warmtepomp regelen op buffer midden (instellingen in dashboard / 🔥 Olie & WP)",
 };

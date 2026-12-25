@@ -2,35 +2,41 @@
  * Hauszentrale – Vollbild-Seite für Home Assistant
  * Ohne externe Abhängigkeiten. Liest alle Werte live aus dem hass-Objekt.
  */
-import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=8.0.0";
-import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=8.0.0";
-import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=8.0.0";
-import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=8.0.0";
-import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=8.0.0";
-import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=8.0.0";
-import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=8.0.0";
-import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=8.0.0";
-import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=8.0.0";
-import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=8.0.0";
-import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=8.0.0";
-import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=8.0.0";
-import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=8.0.0";
-import { installLogbuch, LOGBUCH_NAV, LOGBUCH_HTML, LOGBUCH_CSS } from "./s21-heizung-logbuch.js?v=8.0.0";
-import { installHausverstand, HAUSVERSTAND_NAV, HAUSVERSTAND_HTML, HAUSVERSTAND_CSS } from "./s21-heizung-hausverstand.js?v=8.0.0";
-import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=8.0.0";
-import { installStart, START_CSS } from "./s21-heizung-start.js?v=8.0.0";
-import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=8.0.0";
-import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=8.0.0";
-import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=8.0.0";
-import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=8.0.0";
-import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=8.0.0";
-import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=8.0.0";
+import { installSolar, SOLAR_HTML, SOLAR_CSS, SOLAR_NAV } from "./s21-heizung-solar.js?v=8.1.0";
+import { installEnergie, EM_HTML, EXTRA_HTML, ENERGIE_CSS } from "./s21-heizung-energie.js?v=8.1.0";
+import { installHand, HAND_NAV, HAND_HTML, KM_HTML, HAND_CSS } from "./s21-heizung-hand.js?v=8.1.0";
+import { installHaus, HAUS_NAV, HAUS_HTML, SPAR_HTML, KB_HTML, ESP_HTML, HAUS_CSS } from "./s21-heizung-haus.js?v=8.1.0";
+import { flussSvg, FLUSS_CSS } from "./s21-heizung-fluss.js?v=8.1.0";
+import { installZiele, ZIEL_HTML, ZIEL_CSS, NB_HTML } from "./s21-heizung-ziele.js?v=8.1.0";
+import { installZentrale, ZENTRALE_NAV, ZENTRALE_HTML, ZENTRALE_CSS } from "./s21-heizung-zentrale.js?v=8.1.0";
+import { installHeizopt, HO_NAV, HO_HTML, HO_CSS } from "./s21-heizung-heizopt.js?v=8.1.0";
+import { installDisplay, DSP_NAV, DSP_HTML, DSP_CSS } from "./s21-heizung-display.js?v=8.1.0";
+import { installSpeicher, SP_NAV, SP_HTML, SP_CSS } from "./s21-heizung-speicher.js?v=8.1.0";
+import { installDesign, DESIGN_CSS, HZW_HTML, UB_HTML } from "./s21-heizung-design.js?v=8.1.0";
+import { installEffizienz, EFZ_NAV, EFZ_HTML, EFZ_CSS, BRIEF_HTML } from "./s21-heizung-effizienz.js?v=8.1.0";
+import { installHeute, HEUTE_NAV, HEUTE_HTML, HEUTE_CSS } from "./s21-heizung-heute.js?v=8.1.0";
+import { installLogbuch, LOGBUCH_NAV, LOGBUCH_HTML, LOGBUCH_CSS } from "./s21-heizung-logbuch.js?v=8.1.0";
+import { installHausverstand, HAUSVERSTAND_NAV, HAUSVERSTAND_HTML, HAUSVERSTAND_CSS } from "./s21-heizung-hausverstand.js?v=8.1.0";
+import "./s21-heizung-oelwp.js?v=8.1.0";
+import { installDirekt, DX_CSS } from "./s21-heizung-direkt.js?v=8.1.0";
+import { installStart, START_CSS } from "./s21-heizung-start.js?v=8.1.0";
+import { installEplan, EP_HTML, EP_CSS } from "./s21-heizung-eplan.js?v=8.1.0";
+import { installBox, BOX_NAV, BOX_HTML, BOX_CSS } from "./s21-heizung-box.js?v=8.1.0";
+import { installMehr, KAL_HTML, ARCHIV_HTML, MEHR_CSS } from "./s21-heizung-mehr.js?v=8.1.0";
+import { installBerichte, BERICHTE_CSS } from "./s21-heizung-berichte.js?v=8.1.0";
+import { installStrategie, STRAT_NAV, STRAT_HTML, STRAT_CSS, WARUM_HTML } from "./s21-heizung-strategie.js?v=8.1.0";
+import { installHaushalt, HH_NAV, HH_HTML, HH_CSS, WOCHE_HTML, CHECK_HTML, UPDATE_HTML, ABZ_HTML } from "./s21-heizung-haushalt.js?v=8.1.0";
 
 const festEur = (x) => { const v = Number(x) || 0; return v >= 1.5 ? v / 100 : v > 0 && v < 0.03 ? v * 100 : v; };
-const PANEL_VERSION = "8.0.0";
+const PANEL_VERSION = "8.1.0";
 
 /* Neuerungen für „Was ist neu“ (neueste zuerst) */
 const CHANGELOG = [
+  ["8.1.0", [
+    ["<b>🔥 Öl & Wärmepumpe</b> (neue Seite und Dashboard-Karte <code>custom:hauszentrale-oelwp-card</code>): Puffer oben/Mitte/unten in Farbe mit 24-h-Verlauf, Wärmepumpe Ein/Aus mit Vorlauf/Rücklauf/Außen/Leistung/COP, Öl freigegeben/gesperrt, Automatik/Hand und alle Sollwerte direkt änderbar."],
+    ["<b>Automatik nach Puffer Mitte:</b> Wärmepumpe mit Hysterese und Mindestlaufzeit, Schutzsperre bei heißem Puffer (Kamin), Öl nur als Reserve, wenn die Wärmepumpe den Puffer nicht hält, Frostschutz, nach Neustart sicher „Öl frei“, Meldungen."],
+    ["Wärmepumpe auch als <b>climate</b> schaltbar (z. B. ha-foxair). Neue Fühler „Puffer 1/2 Mitte“ und „Öl-Freigabe“ unter ⚙ › Sensoren."],
+  ]],
   ["8.0.0", [
     ["<b>🧠 Hausverstand:</b> ein gemeinsamer 48-Stunden-Plan für Speicher, Miner, Wärmepumpe und Puffer – geringste Kosten bei gleichem Komfort. Läuft erst nur im Vergleich (Hausverstand / bisherige Regelung / nichts tun); mit einem Knopf übernimmt er Speicher und Miner."],
     ["<b>🎛️ Spielwiese:</b> „Was wäre, wenn …?“ – größerer Speicher, mehr PV, zweiter Miner, Wärmepumpe, größerer Puffer, fester Strompreis – für die nächsten 48 h oder die aufgezeichneten Tage."],
@@ -538,6 +544,7 @@ const SETTINGS_DEFAULT = {
   neg_netz_laden: 1, neg_abregeln: "", brief_woche: 1, brief_monat: 1, dusche_liter: 40, dusche_min_t: 42, dusche_push_unter: 0, ww_liter: 0,
   sw_aktiv: 1, sw_strom_h: 2, sw_temp_min: 45, sw_stop: 1,
   hv_aktiv: 1, hv_steuern: 0, hv_mining: 0, hv_jth_nenn: 16, wohnflaeche: 0,
+  ow_aktiv: 0, ow_aussen_kalt: -5, ow_fall_k: 1,
   ww_vorhanden: 1,
   hat_speicher: 0,
   gaspreis: 0.12,
@@ -768,7 +775,7 @@ const BZ_KATEGORIEN = [
   ["funktionen", "✅ Funktionen", ["Funktionen"]],
   ["solar", "☀️ Solar & Prognose", ["PV-Prognose", "Solar & Speicher", "PV-Überwachung"]],
   ["strom", "⚡ Strom & Speicher", ["Preise", "Negative Strompreise", "Einspeisegrenze", "Netzbezug", "Hausspeicher", "Energieplan (Speicher & Wärmepumpe)", "Speicher aus dem Netz laden", "§14a EnWG (Netzbetreiber)", "Überschuss-Mining", "Hausverstand"]],
-  ["heizung", "🔥 Heizung", ["Anlagen-Baukasten", "Sommer & Winter", "Handbetrieb & Pumpen", "Wärmepumpe (SG-Ready)", "Wärmepumpe – Daten & Strategie", "Solarthermie", "Frostschutz", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Tagesplan aus der Prognose", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
+  ["heizung", "🔥 Heizung", ["Öl & Wärmepumpe", "Anlagen-Baukasten", "Sommer & Winter", "Handbetrieb & Pumpen", "Wärmepumpe (SG-Ready)", "Wärmepumpe – Daten & Strategie", "Solarthermie", "Frostschutz", "Anlage", "Puffer", "Kamin", "Kessel / Brenner (Schätzung über Stromaufnahme)", "Warmwasser", "Vorheizen nach Wetter", "Tagesplan aus der Prognose", "Regelung & Pumpen-Ablauf", "Leistung nach Temperatur"]],
   ["miner", "⛏️ Große & kleine Miner", ["Große Miner", "Kleine Miner (Lotto / Solo)", "Miner-Labor", "Leise-Modus", "Gesundheit", "Sensor-Wächter", "Aufstellraum & Abwärme", "Abzeichen & Ziele", "Pool"]],
   ["haus", "🏡 Räume & Zuhause", ["Räume", "Raumklima", "Haushalt", "Warmwasser & Duschen", "Wetter & Müll", "Sats-Spardose"]],
   ["push", "🔔 Push, Berichte & Oberfläche", ["Oberfläche", "Push-Nachrichten", "Tagesbericht", "Fühler-Check & Updates", "Urlaub", "Investition"]],
@@ -1215,6 +1222,9 @@ const SETTINGS_FIELDS = [
   ["Sensor-Wächter", "sw_strom_h", "Netz/PV/Haus gelten als eingefroren nach", "h", 0.5],
   ["Sensor-Wächter", "sw_temp_min", "Wasser am Miner gilt als eingefroren nach (Miner läuft)", "min", 5],
   ["Sensor-Wächter", "sw_stop", "Dann Miner zur Sicherheit abschalten (Notaus)", "", 1, "bool"],
+  ["Öl & Wärmepumpe", "ow_aktiv", "Öl & Wärmepumpe nach Puffer Mitte regeln (Sollwerte im Dashboard / 🔥 Öl & WP)", "", 1, "bool"],
+  ["Öl & Wärmepumpe", "ow_aussen_kalt", "Darunter hält die Wärmepumpe den Puffer nicht allein (Öl darf helfen)", "°C", 0.5],
+  ["Öl & Wärmepumpe", "ow_fall_k", "Öl darf helfen, wenn Puffer Mitte trotz laufender Wärmepumpe in 30 min so stark fällt", "K", 0.1],
   ["Hausverstand", "hv_aktiv", "Gemeinsamen 48-Stunden-Plan rechnen (Speicher, Miner, Wärmepumpe, Puffer)", "", 1, "bool"],
   ["Hausverstand", "hv_steuern", "Hausverstand steuert Speicher und Miner (aus = nur Vergleich)", "", 1, "bool"],
   ["Hausverstand", "hv_mining", "Mining-Ertrag als Einnahme mitrechnen (sonst zählt nur die Wärme)", "", 1, "bool"],
@@ -1363,6 +1373,8 @@ class S21HeizungPanel extends HTMLElement {
 
   set hass(h) {
     this._realHass = h;
+    const owc = this.shadowRoot && this.shadowRoot.querySelector("hauszentrale-oelwp-card");
+    if (owc && this._view === "oelwp") owc.hass = h;
     if (!this._lang) {
       let l = null;
       try {
@@ -2287,7 +2299,7 @@ class S21HeizungPanel extends HTMLElement {
   }
 
   _setView(v, initial = false) {
-    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "effizienz", "heute", "familie", "logbuch", "hausverstand", "settings"];
+    const valid = ["overview", "haus", "sicherheit", "heizopt", "fahrplan", "strategie", "anlage", "hand", "raeume", "zuhause", "haushalt", "solar", "mining", "auswertung", "labor", "display", "geraete", "speicher", "effizienz", "heute", "familie", "logbuch", "hausverstand", "oelwp", "settings"];
     if (!valid.includes(v)) v = "overview";
     this._view = v;
     try {
@@ -2319,6 +2331,16 @@ class S21HeizungPanel extends HTMLElement {
       if (v === "familie") this._famZeigen();
       if (v === "logbuch") this._lbZeigen();
       if (v === "hausverstand") this._hvZeigen();
+      if (v === "oelwp") {
+        const box = this.shadowRoot.querySelector('.view[data-view="oelwp"]');
+        if (box && !box.querySelector("hauszentrale-oelwp-card")) {
+          const c = document.createElement("hauszentrale-oelwp-card");
+          c.setConfig({ verlauf: true, werte: true });
+          box.appendChild(c);
+        }
+        const c = box && box.querySelector("hauszentrale-oelwp-card");
+        if (c && this._realHass) c.hass = this._realHass;
+      }
       if (v === "zuhause") this._renderZuhause();
       if (v === "haushalt") this._renderHaushalt();
       if (v === "strategie") {
@@ -7320,6 +7342,7 @@ const TEMPLATE = `
   ${DSP_NAV}
   ${BOX_NAV}
   ${HAUSVERSTAND_NAV}
+  <button data-view="oelwp">🔥 Öl & WP</button>
   ${LOGBUCH_NAV}
   <button data-view="settings">⚙️ Einstellungen</button>
 </nav>
@@ -7823,6 +7846,7 @@ ${EFZ_HTML}
 ${HEUTE_HTML}
 ${LOGBUCH_HTML}
 ${HAUSVERSTAND_HTML}
+  <div class="view" data-view="oelwp"></div>
 
   <!-- ===================== MINING ===================== -->
 ${SOLAR_HTML.replace("<!--EM-->", EM_HTML).replace("<!--EXTRA-->", EXTRA_HTML)}

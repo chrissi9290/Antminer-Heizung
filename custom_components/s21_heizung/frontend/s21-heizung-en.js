@@ -2439,4 +2439,7 @@ export const EN = {
   "Speicher %": "Battery %",
   "Puffer °C": "Buffer °C",
   "Öl/Kamin nötig": "oil/stove needed",
+  "🔥 Öl & WP": "🔥 Oil & HP",
+  "Öl & Wärmepumpe": "Oil & heat pump",
+  "Öl & Wärmepumpe nach Puffer Mitte regeln (Sollwerte im Dashboard / 🔥 Öl & WP)": "Control oil & heat pump by buffer middle (setpoints in the dashboard / 🔥 Oil & HP)",
 };

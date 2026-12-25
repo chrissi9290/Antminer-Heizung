@@ -33,7 +33,7 @@ async def main():
     h.oel_setzen(500)
     h.oel["monate"]={date.today().strftime("%Y-%m"):100}
     h._vorrat_tick()
-    print(h.vorrat_anzeige()["oel"]); assert any(x[0]=="vorrat" for x in sent) and h.vorrat_anzeige()["oel"]["je_monat"] is None
+    print(h.vorrat_anzeige()["oel"]); assert any(x[0]=="vorrat" for x in sent) and (h.vorrat_anzeige()["oel"]["je_monat"] is None) == (date.today().day < 14)  # erst ab 14 Tagen Daten
     # Klima
     ents["dummy"]="x"
     cfg["raeume"]={"liste":[{"name":"Bad","thermostate":["climate.bad"],"feuchte":"sensor.bad_rh","sensor":"sensor.bad_t"}]}

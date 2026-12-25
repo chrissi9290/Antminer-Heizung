@@ -2,6 +2,19 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 8.1.0
+
+- **🔥 Öl & Wärmepumpe** – neue Seite in der Hauszentrale und Dashboard-Karte `type: custom:hauszentrale-oelwp-card` (Optionen `verlauf`, `werte`, `titel`):
+  - Puffer oben/Mitte/unten als große Anzeigen (unter 45 °C blau, 45–60 °C grün, über 60 °C orange, über 75 °C rot) plus Regelwert „Puffer Mitte“ und 24-h-Verlauf
+  - Wärmepumpe Ein/Aus mit Vorlauf, Rücklauf, Außentemperatur, Leistung und COP (soweit vorhanden)
+  - Öl-Freigabe grün „freigegeben“ / rot „gesperrt“
+  - Umschalter Automatik / Hand (`select.s21_heizung_oel_wp`) – in Hand schaltet die Automatik nichts; die Knöpfe sind nur in Hand aktiv
+  - Wert-Eintragungen als Zahlen-Entitäten (`number.s21_heizung_ow_*`) direkt in der Karte änderbar: WP Puffer-Soll 50 °C, WP wieder ein unter 45 °C, WP-Sperre über Puffer Mitte 55 °C, WP-Sperre über Puffer unten/Rücklauf 55 °C, Öl frei unter 45 °C, Öl sperren über 50 °C, Frostschutz 35 °C, Mindestlaufzeit WP 20 min, Mindestzeit Öl 30 min, Meldung Puffer heiß 75 °C
+- **Automatik** (⚙ › Heizung › Öl & Wärmepumpe einschalten): Wärmepumpe ein unter dem Wiedereinschalt-Wert, aus bei Soll (nach der Mindestlaufzeit) oder sofort bei der Sperre (Puffer Mitte bzw. Puffer unten/Rücklauf zur Wärmepumpe – Schutz, wenn der Kamin den Puffer auf 75–80 °C lädt). Öl frei unter dem Freigabe-Wert nur, wenn die Wärmepumpe den Puffer nicht hält (unter −5 °C außen, Puffer fällt trotz laufender WP um 1 K in 30 min, WP gesperrt/nicht erreichbar/nicht vorhanden); gesperrt über dem Sperr-Wert nach der Mindestzeit. Frostschutz: unter 35 °C immer frei. Fehlender Puffer-Fühler → Öl frei. Nach jedem Neustart: Automatik aktiv und Öl frei, bis neu entschieden ist. Meldungen: Öl freigegeben, Puffer heiß, Puffer Mitte unter Frostschutz (höchstens alle 6 h)
+- Es wird ausschließlich die Freigabe (Shelly in T2) geschaltet – keine Sicherheitsfunktion der Ölheizung wird berührt
+- Neue Fühler/Schalter unter ⚙ › Sensoren: „Puffer 1 Mitte“, „Puffer 2 Mitte“ (ohne Mitte-Fühler wird aus oben/unten gemittelt), „Öl-Freigabe“; „Wärmepumpe Ein/Aus“ nimmt jetzt auch eine climate-Entität (z. B. `climate.foxair` aus ha-foxair: Ein = Heizen, Aus = Off)
+- Ist „Öl & Wärmepumpe“ aktiv, schaltet die Strategie den Wärmepumpen-Freigabeschalter nicht mehr (keine Doppelregelung)
+
 ## 8.0.0
 
 - **🧠 Hausverstand** (neue Seite): plant Hausspeicher, Miner, Wärmepumpe und Puffer **gemeinsam** für 48 Stunden (dynamische Programmierung über Speicher-Ladestand und Puffer-Wärme) – Ziel geringste Kosten, der Wärmebedarf wird immer gedeckt (fehlt Wärme, rechnet er mit Öl/Kamin zu deren Preis). Rechnet alle 15 Minuten neu und zeigt im selben Modell zum Vergleich „bisherige Regelung“ (Energieplan + Fahrplan) und „nichts tun“, mit Diagramm und kurzen Sätzen, was er vorhat

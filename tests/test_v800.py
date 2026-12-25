@@ -117,5 +117,5 @@ assert "Hausverstand (gemeinsamer Plan)" in ep
 const = open(BASE + "/const.py").read()
 assert '"hv_steuern": 0.0' in const
 pj = open(BASE + "/frontend/s21-heizung-panel.js").read()
-assert "installHausverstand" in pj and '"hausverstand", "settings"' in pj and '"hv_steuern"' in pj
+assert "installHausverstand" in pj and '"hausverstand", "oelwp", "settings"' in pj and '"hv_steuern"' in pj
 print("v800 ok")

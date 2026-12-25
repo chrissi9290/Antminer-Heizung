@@ -345,7 +345,7 @@ def _validate_settings(value: Any, ignore_unknown: bool = False) -> dict[str, An
             out[key] = cv.string(val).strip() if val is not None else ""
         else:
             num = vol.Coerce(float)(val)
-            if key in ("wetter_lat", "wetter_lon", "wp_grenze_aussen", "kv_grenze"):
+            if key in ("wetter_lat", "wetter_lon", "wp_grenze_aussen", "kv_grenze", "ow_aussen_kalt"):
                 pass
             elif "ausrichtung" in key:
                 num = ((num + 180) % 360) - 180  # −180 … 180, 0 = Süd, −90 = Ost
@@ -1984,6 +1984,24 @@ async def ws_ereignisse(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], json.loads(json.dumps(out, default=str)))
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/oelwp"})
+@websocket_api.async_response
+async def ws_oelwp(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Öl & Wärmepumpe: Zustand, Entscheidung mit Gründen und die Entitäten für die Dashboard-Karte."""
+    from .const import NUMBER_ENTITY, OELWP_ENTITY_ID
+
+    ctrl = hass.data.get(DOMAIN, {}).get("controller")
+    if ctrl is None:
+        connection.send_error(msg["id"], "not_ready", "Integration nicht bereit")
+        return
+    if not ctrl.ow_status:
+        await ctrl.oelwp_tick(sofort=True)
+    rollen = {r: ctrl.ent(r) for r in ("puffer1_oben", "puffer1_mitte", "puffer1_unten", "puffer_oben", "puffer_mitte", "puffer_unten", "wp_freigabe", "wp_vorlauf",
+                                       "wp_ruecklauf", "wp_leistung", "wp_waerme", "wp_betrieb", "aussentemp", "oel_freigabe", "oel_brenner", "oel_leistung")}
+    zahlen = {k: NUMBER_ENTITY.format(k) for k in ("ow_wp_soll", "ow_wp_ein", "ow_wp_sperre", "ow_wp_max_unten", "ow_oel_ein", "ow_oel_aus", "ow_frost", "ow_wp_min", "ow_oel_min", "ow_heiss")}
+    connection.send_result(msg["id"], {"aktiv": ctrl.oelwp_aktiv(), "status": ctrl.ow_status or {}, "rollen": rollen, "zahlen": zahlen, "betrieb": OELWP_ENTITY_ID})
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/hausverstand",
@@ -2613,9 +2631,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             from homeassistant.components.frontend import add_extra_js_url
 
             add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-card.js?v={VERSION}")
+            add_extra_js_url(hass, f"{STATIC_URL}/s21-heizung-oelwp.js?v={VERSION}")
         except Exception:  # noqa: BLE001 – Karte ist optional
             _LOGGER.debug("Dashboard-Karte konnte nicht registriert werden", exc_info=True)
-        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse, ws_alltag, ws_hausverstand):
+        for command in (ws_get_config, ws_set_entities, ws_set_settings, ws_test_notify, ws_export, ws_import, ws_test, ws_braiins_connect, ws_braiins_disconnect, ws_braiins_action, ws_miner_suchen, ws_fahrplan, ws_lotto, ws_braiins_info, ws_diagnose, ws_protokoll, ws_zuruecksetzen, ws_selbsttest, ws_ertraege, ws_sicherungen, ws_spotpreise, ws_hand, ws_kleinminer, ws_raeume, ws_zuhause, ws_haushalt, ws_strategie, ws_warum, ws_vorschau, ws_fluss_rueckblick, ws_ziele, ws_haus, ws_wache, ws_heizopt, ws_mehr, ws_eplan, ws_geraete, ws_effizienz, ws_nullstart, ws_eigene_energie, ws_ersparnis, ws_heute, ws_push_test, ws_ereignisse, ws_alltag, ws_hausverstand, ws_oelwp):
             websocket_api.async_register_command(hass, command)
         try:
             from .ueberwachung import view_registrieren

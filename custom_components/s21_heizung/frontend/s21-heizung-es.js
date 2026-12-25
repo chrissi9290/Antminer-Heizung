@@ -2071,4 +2071,7 @@ export const T = {
   "Speicher %": "Batería %",
   "Puffer °C": "Depósito °C",
   "Öl/Kamin nötig": "gasóleo/chimenea necesario",
+  "🔥 Öl & WP": "🔥 Gasóleo & BC",
+  "Öl & Wärmepumpe": "Gasóleo y bomba de calor",
+  "Öl & Wärmepumpe nach Puffer Mitte regeln (Sollwerte im Dashboard / 🔥 Öl & WP)": "Regular gasóleo y BC según el centro del depósito (consignas en el panel / 🔥 Gasóleo & BC)",
 };

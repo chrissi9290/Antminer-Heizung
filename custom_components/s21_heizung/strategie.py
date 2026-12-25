@@ -860,6 +860,8 @@ class Strategie:
 
     async def _wp_schalten(self, puffer_oben: float | None) -> None:
         art = str(self.c.cfg("wp_steuerung") or "sg")
+        if hasattr(self.c, "oelwp_aktiv") and self.c.oelwp_aktiv():
+            return  # Öl & Wärmepumpe (Puffer Mitte) schaltet die Wärmepumpe – nicht doppelt regeln
         if art == "schalter" and self.c.ent("wp_freigabe"):
             netz = puffer_oben is not None and puffer_oben < self.cfg("wp_netz_unter", 40)
             an = self.soll_lauf or netz

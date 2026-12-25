@@ -501,6 +501,8 @@ class Controller:
         self.spitze: dict[str, Any] = {}
         self.hv: dict[str, Any] = {}
         self.hv_diag: dict[str, Any] = {}
+        self.ow_mem: dict[str, Any] = {}  # bewusst nicht gespeichert: nach Neustart sicherer Zustand (Öl frei)
+        self.ow_status: dict[str, Any] = {}
         from .alltag import Alltag
         from .minergesundheit import MinerGesundheit
 
@@ -818,6 +820,7 @@ class Controller:
                         self.waechter_sensoren()
                         self.miner_gesundheit_tick()
                         self.hv_diag_tick()
+                        self.hass.async_create_task(self.oelwp_tick())
                     except Exception:  # noqa: BLE001
                         _LOGGER.debug("Alltag/Wächter: Fehler", exc_info=True)
             finally:
@@ -1021,8 +1024,79 @@ class Controller:
                 return
             self.handb.zwang(role, on)
         eid = self.ent(role)
-        if eid:
+        if eid and eid.startswith("climate."):  # z. B. ha-foxair: Ein = Heizen, Aus = Off
+            await self.call("climate", "set_hvac_mode", eid, hvac_mode="heat" if on else "off")
+        elif eid:
             await self.call(eid.split(".")[0], "turn_on" if on else "turn_off", eid)
+
+    def an_aus(self, role: str) -> bool | None:
+        """Zustand einer Schalt-Rolle: True/False, None = nicht eingetragen oder nicht erreichbar (climate: alles außer off = an)."""
+        eid = self.ent(role)
+        st = self.hass.states.get(eid) if eid else None
+        if st is None or st.state in ("unavailable", "unknown", ""):
+            return None
+        if eid.startswith("climate."):
+            return st.state != "off"
+        return st.state == "on"
+
+    # ---------------------------------------------------------------- 8.1 · Öl & Wärmepumpe nach Puffer Mitte
+    def oelwp_aktiv(self) -> bool:
+        return bool(float(self.cfg("ow_aktiv") or 0))
+
+    def oelwp_automatik(self) -> bool:
+        from .const import OELWP_ENTITY_ID
+
+        st = self.hass.states.get(OELWP_ENTITY_ID)
+        return self.oelwp_aktiv() and (st is None or st.state != "Hand")
+
+    def oelwp_zustand(self) -> dict[str, Any]:
+        from .oelwp import mitte_aus
+
+        puffer = []
+        for o, m, u in (("puffer1_oben", "puffer1_mitte", "puffer1_unten"), ("puffer_oben", "puffer_mitte", "puffer_unten"), ("puffer3_oben", "", "puffer3_unten")):
+            if self.ent(o) or self.ent(u) or (m and self.ent(m)):
+                puffer.append({"oben": self.f(o) if self.ent(o) else None, "mitte": self.f(m) if m and self.ent(m) else None, "unten": self.f(u) if self.ent(u) else None})
+        mitte, herkunft = mitte_aus(puffer)
+        obens = [p["oben"] for p in puffer if p["oben"] is not None]
+        untens = [p["unten"] for p in puffer if p["unten"] is not None]
+        aussen = self.f("aussentemp") if self.ent("aussentemp") else None
+        return {
+            "mitte": mitte, "mitte_herkunft": herkunft, "puffer": puffer,
+            "oben_max": max(obens) if obens else None, "unten_max": max(untens) if untens else None,
+            "wp_ruecklauf": self.f("wp_ruecklauf") if self.ent("wp_ruecklauf") else None,
+            "aussen": aussen, "wp_vorhanden": bool(self.ent("wp_freigabe")), "wp_an": self.an_aus("wp_freigabe"),
+            "oel_vorhanden": bool(self.ent("oel_freigabe")), "oel_frei": self.an_aus("oel_freigabe"),
+        }
+
+    async def oelwp_tick(self, sofort: bool = False) -> None:
+        """Jede Minute: entscheiden und schalten (nur in Automatik). Meldungen kommen auch im Handbetrieb."""
+        from .oelwp import entscheiden
+
+        if not self.oelwp_aktiv():
+            return
+        if not sofort and time.monotonic() - getattr(self, "_ow_at", -1e9) < 55:
+            return
+        self._ow_at = time.monotonic()
+        z = self.oelwp_zustand()
+        werte = {k: self.nv(k) for k in ("ow_wp_soll", "ow_wp_ein", "ow_wp_sperre", "ow_wp_max_unten", "ow_oel_ein", "ow_oel_aus", "ow_frost", "ow_wp_min", "ow_oel_min", "ow_heiss")}
+        werte["ow_aussen_kalt"] = self.cfg("ow_aussen_kalt")
+        werte["ow_fall_k"] = self.cfg("ow_fall_k")
+        auto = self.oelwp_automatik()
+        e = entscheiden(z, werte, self.ow_mem, time.time())
+        self.ow_status = {"zeit": time.time(), "automatik": auto, **{k: v for k, v in z.items() if k != "puffer"}, "puffer": z["puffer"],
+                          "ziel_wp": e["wp"], "ziel_oel": e["oel"], "gruende": e["gruende"], "haelt_nicht": e["haelt_nicht"], "wp_gesperrt": e["wp_gesperrt"]}
+        if auto:
+            if e["oel"] is not None and e["oel"] != z["oel_frei"]:
+                await self.switch("oel_freigabe", e["oel"])
+                _ere().merken("heizung", "Öl freigegeben" if e["oel"] else "Öl gesperrt", next((g for g in e["gruende"] if g.startswith("Öl")), ""), "oelwp")
+            if e["wp"] is not None and e["wp"] != z["wp_an"] and z["wp_an"] is not None:
+                await self.switch("wp_freigabe", e["wp"])
+                _ere().merken("heizung", "Wärmepumpe ein" if e["wp"] else "Wärmepumpe aus", next((g for g in e["gruende"] if g.startswith("Wärmepumpe")), ""), "oelwp")
+        for art, titel, text in e["meldungen"]:
+            if art == "ow_oel" and not auto:
+                continue
+            if self.notifier:
+                self.notifier._send(art, titel, text, [], force=True)
 
     def kuehler_pumpe(self) -> bool:
         """Kühlerbetrieb mit eigener Notkühler-Pumpe?"""

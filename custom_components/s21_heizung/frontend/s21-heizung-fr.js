@@ -2071,4 +2071,7 @@ export const T = {
   "Speicher %": "Batterie %",
   "Puffer °C": "Ballon °C",
   "Öl/Kamin nötig": "fioul/poêle nécessaire",
+  "🔥 Öl & WP": "🔥 Fioul & PAC",
+  "Öl & Wärmepumpe": "Fioul & pompe à chaleur",
+  "Öl & Wärmepumpe nach Puffer Mitte regeln (Sollwerte im Dashboard / 🔥 Öl & WP)": "Réguler fioul & PAC selon le milieu du ballon (consignes dans le tableau de bord / 🔥 Fioul & PAC)",
 };

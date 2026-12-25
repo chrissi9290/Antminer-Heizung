@@ -1,4 +1,4 @@
-import { drucken } from "./s21-heizung-berichte.js?v=8.0.0";
+import { drucken } from "./s21-heizung-berichte.js?v=8.1.0";
 /* Seite „📈 Effizienz“: Autarkie-Ziel, Dauerverbraucher, PV-Gesundheit, Wärmepumpe (Takten, Abtauen, COP, Heizkurve),
    Warmwasser mit Sonnenstrom und „Was wäre wenn?“. Präfix efz-. */
 

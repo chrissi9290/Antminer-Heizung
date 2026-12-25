@@ -16,6 +16,7 @@ from .const import (
     DOMAIN,
     MODUS_ENTITY_ID,
     MODUS_OPTIONS,
+    OELWP_ENTITY_ID,
     OLD_BETRIEBSART_IDS,
     PROFIL_ENTITY_ID,
     STEUERUNG_ENTITY_ID,
@@ -30,6 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             S21Select("modus", MODUS_ENTITY_ID, "Hauszentrale Modus", "mdi:heat-wave", MODUS_OPTIONS, MODUS_OPTIONS[1]),
             S21Select("betriebsart", BETRIEBSART_ENTITY_ID, "Hauszentrale Betriebsart", "mdi:valve", BETRIEBSART_OPTIONS, "Puffer"),
             S21Select("anwendung", ANWENDUNG_ENTITY_ID, "Hauszentrale Anwendung", "mdi:solar-power-variant", ANWENDUNG_OPTIONS, "Heizung"),
+            OelWpSelect(),
             S21Select("profil", PROFIL_ENTITY_ID, "Hauszentrale Profil", "mdi:speedometer", ["Eco", "Normal", "Turbo", "Auto"], "Normal"),
         ]
     )
@@ -77,3 +79,24 @@ class S21Select(SelectEntity, RestoreEntity):
                 await ctrl.profil_changed()
             else:
                 await ctrl.mode_changed()
+
+
+class OelWpSelect(SelectEntity):
+    """Öl & Wärmepumpe: Automatik / Hand. Startet nach jedem Neustart bewusst mit Automatik (sicherer Zustand)."""
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:radiator"
+    _attr_name = "Hauszentrale Öl & Wärmepumpe"
+    _attr_unique_id = "s21_heizung_oel_wp"
+    _attr_options = ["Automatik", "Hand"]
+
+    def __init__(self) -> None:
+        self.entity_id = OELWP_ENTITY_ID
+        self._attr_current_option = "Automatik"
+
+    async def async_select_option(self, option: str) -> None:
+        self._attr_current_option = option
+        self.async_write_ha_state()
+        ctrl = self.hass.data.get(DOMAIN, {}).get("controller")
+        if ctrl and hasattr(ctrl, "oelwp_tick"):
+            self.hass.async_create_task(ctrl.oelwp_tick(sofort=True))

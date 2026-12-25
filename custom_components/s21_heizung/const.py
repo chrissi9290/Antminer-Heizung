@@ -3,7 +3,7 @@
 from typing import Any
 
 DOMAIN = "s21_heizung"
-VERSION = "8.0.0"
+VERSION = "8.1.0"
 
 PANEL_URL = "s21-heizung"
 PANEL_COMPONENT = "s21-heizung-panel"
@@ -38,6 +38,9 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
     "heizung": [
         ("puffer1_oben", "", ["sensor"], "Puffer 1 oben (optional)", "Buffer 1 top (optional)"),
         ("puffer1_unten", "", ["sensor"], "Puffer 1 unten (optional)", "Buffer 1 bottom (optional)"),
+        ("puffer1_mitte", "", ["sensor"], "Puffer 1 Mitte (optional – für Öl/Wärmepumpe)", "Buffer 1 middle (optional)"),
+        ("puffer_mitte", "", ["sensor"], "Puffer 2 Mitte (optional – für Öl/Wärmepumpe)", "Buffer 2 middle (optional)"),
+        ("oel_freigabe", "", ["switch", "input_boolean"], "Öl-Freigabe (Shelly in T2: EIN = Öl frei, AUS = gesperrt)", "Oil boiler enable (relay: on = enabled)"),
         ("kamin_temp", "", ["sensor"], "Kamin Kesseltemperatur (z. B. Resol VBus über ESPHome)", "Stove boiler temperature"),
         ("kamin_heiss", "", ["sensor"], "Kamin Wasser heiß (zum Puffer)", "Stove hot water (to buffer)"),
         ("kamin_kalt", "", ["sensor"], "Kamin Wasser kalt (vom Puffer)", "Stove cold water (from buffer)"),
@@ -147,7 +150,7 @@ GROUPS: dict[str, list[tuple[str, str, list[str], str, str]]] = {
         ("wp_durchfluss", "", ["sensor"], "Wärmepumpe Durchfluss (l/min, l/h oder m³/h, optional)", "Heat pump flow rate"),
         ("wp_strom_kwh", "", ["sensor"], "Wärmepumpe Stromzähler (kWh, optional – für genaue JAZ)", "Heat pump electricity meter"),
         ("wp_waerme_kwh", "", ["sensor"], "Wärmepumpe Wärmemengenzähler (kWh, optional)", "Heat pump heat meter"),
-        ("wp_freigabe", "", ["switch", "input_boolean"], "Wärmepumpe Freigabe-Schalter (optional, wenn kein SG-Ready)", "Heat pump enable switch"),
+        ("wp_freigabe", "", ["switch", "input_boolean", "climate"], "Wärmepumpe Ein/Aus (Schalter oder climate, z. B. ha-foxair climate.foxair)", "Heat pump enable switch"),
         ("wp_soll", "", ["number", "input_number", "climate", "water_heater"], "Wärmepumpe Solltemperatur (optional – zum Überladen des Puffers)", "Heat pump set temperature"),
         ("wp_ww_laden", "", ["switch", "input_boolean", "button", "input_button", "script"], "Wärmepumpe Warmwasser einmal laden (optional)", "Heat pump one-time hot water"),
         ("wp_legionellen", "", ["switch", "input_boolean", "button", "input_button", "script"], "Wärmepumpe Legionellenschaltung starten (optional)", "Heat pump legionella run"),
@@ -307,7 +310,10 @@ SETTINGS: dict[str, Any] = {
     "hv_aktiv": 1.0,  # gemeinsamen 48-h-Plan rechnen (zum Vergleich)
     "hv_steuern": 0.0,  # … und damit Speicher und Miner steuern
     "hv_mining": 0.0,  # Mining-Ertrag als Einnahme mitrechnen
-    "hv_jth_nenn": 16.0,  # Herstellerangabe der Miner (Vergleich)
+    "hv_jth_nenn": 16.0,
+    "ow_aktiv": 0.0,  # 8.1: Öl & Wärmepumpe nach Puffer Mitte regeln
+    "ow_aussen_kalt": -5.0,  # darunter hält die Wärmepumpe den Puffer nicht allein
+    "ow_fall_k": 1.0,  # Puffer Mitte fällt um so viel K in 30 min trotz laufender Wärmepumpe → Öl hilft  # Herstellerangabe der Miner (Vergleich)
     "wohnflaeche": 0.0,  # m² – für den Heizwärme-Vergleich
     "klappe_aktiv": 0.0,
     "klappe_raum_soll": 21.0,
@@ -775,6 +781,7 @@ PV_SENSOR_ENTITY_ID = "sensor.s21_heizung_pv_ueberschuss"
 OLD_PV_TEMPLATE_IDS = {"sensor.s21_pv_uberschuss", "sensor.s21_pv_ueberschuss"}
 BETRIEBSART_ENTITY_ID = "select.s21_heizung_betriebsart"
 ANWENDUNG_ENTITY_ID = "select.s21_heizung_anwendung"
+OELWP_ENTITY_ID = "select.s21_heizung_oel_wp"  # Öl & Wärmepumpe: Automatik / Hand
 ANWENDUNG_OPTIONS = ["Heizung", "Überschuss-Mining"]
 BETRIEBSART_OPTIONS = ["Puffer", "Kühler"]
 OLD_BETRIEBSART_IDS = ["input_select.s21_betriebsart"]
@@ -794,6 +801,17 @@ NUMBERS = {
     "wasser_max": ("Notaus Wassertemperatur", 68, 40, 80, 1, "°C", "input_number.s21_wasser_max"),
     "prognose_schwelle": ("Wärmevorrang aussetzen ab PV-Prognose", 10, 0, 40, 1, "kWh", "input_number.s21_prognose_schwelle"),
     "ww_soll": ("Warmwasser Soll", 50, 30, 70, 1, "°C", None),
+    # Öl & Wärmepumpe (Version 8.1) – im Dashboard von Hand einstellen
+    "ow_wp_soll": ("Wärmepumpe Puffer-Soll", 50, 30, 60, 0.5, "°C", None),
+    "ow_wp_ein": ("Wärmepumpe Wiedereinschalten unter", 45, 25, 58, 0.5, "°C", None),
+    "ow_wp_sperre": ("Wärmepumpe Sperre über Puffer Mitte", 55, 30, 60, 0.5, "°C", None),
+    "ow_wp_max_unten": ("Wärmepumpe Sperre über Puffer unten/Rücklauf", 55, 30, 60, 0.5, "°C", None),
+    "ow_oel_ein": ("Öl freigeben unter Puffer Mitte", 45, 20, 70, 0.5, "°C", None),
+    "ow_oel_aus": ("Öl sperren über Puffer Mitte", 50, 20, 75, 0.5, "°C", None),
+    "ow_frost": ("Frostschutz: Öl immer frei unter Puffer Mitte", 35, 5, 50, 0.5, "°C", None),
+    "ow_wp_min": ("Mindestlaufzeit Wärmepumpe", 20, 0, 120, 1, "min", None),
+    "ow_oel_min": ("Mindestzeit Öl-Freigabe", 30, 0, 240, 1, "min", None),
+    "ow_heiss": ("Meldung Puffer heiß über", 75, 50, 95, 1, "°C", None),
 }
 NUMBER_ENTITY = "number.s21_heizung_{}"
 STATUS_ENTITY_ID = "sensor.s21_heizung_status"
