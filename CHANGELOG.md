@@ -2,6 +2,10 @@
 
 Neueste Version oben. Eine Zeile je Neuerung steht auch in der App unter „Was ist neu“.
 
+## 8.1.1
+
+- Öltank: „Tank einrichten / ändern“ (Form, Maße, Anzahl Behälter) wird jetzt auch angezeigt, wenn ein Füllstands- oder Ultraschall-Sensor zugeordnet ist – vorher war es dann ausgeblendet, obwohl der Abstands-Sensor die Tankform zum Umrechnen braucht
+
 ## 8.1.0
 
 - **🔥 Öl & Wärmepumpe** – neue Seite in der Hauszentrale und Dashboard-Karte `type: custom:hauszentrale-oelwp-card` (Optionen `verlauf`, `werte`, `titel`):

@@ -1,7 +1,7 @@
-import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=8.1.0";
+import { NOTFALL_HTML } from "./s21-heizung-berichte.js?v=8.1.1";
 /* Hauszentrale – Haushalt: Geräte-Planer, Zähler & Abschlag, Öl & Holz, Warmwasser-Hygiene, Wartung,
    dazu Wochenprognose Solar & Wärme und Heizkreis für die Übersicht */
-import { wmo } from "./s21-heizung-haus.js?v=8.1.0";
+import { wmo } from "./s21-heizung-haus.js?v=8.1.1";
 
 export const HH_NAV = `<button data-view="haushalt">🏡 Haushalt</button>`;
 
@@ -305,7 +305,7 @@ export function installHaushalt(cls, h) {
     const t = T || { form: "quader", anzahl: 1, laenge_cm: "", breite_cm: "", hoehe_cm: "", liter_je: "", messart: "hoehe", tabelle: [] };
     const f = (k, l, e = "cm") => `<label>${l}<span><input data-tank="${k}" inputmode="decimal" value="${t[k] || ""}"> ${e}</span></label>`;
     const formen = [["quader", "rechteckig (Kunststoff-Batterietank, Stahl-Kellertank)"], ["zylinder_liegend", "liegender Rundtank (Erdtank)"], ["zylinder_stehend", "stehender Rundtank"], ["tabelle", "Peiltabelle vom Hersteller"]];
-    return `<details data-tank-ed ${T ? "" : "open"}><summary class="dim small">🛢️ Tank einrichten (Form & Maße) – für die Messung per Zollstock</summary>
+    return `<details data-tank-ed ${T ? "" : "open"}><summary class="dim small">🛢️ Tank einrichten / ändern (Form, Maße, Anzahl Behälter)</summary>
       <div class="hh-tankf">
         <label>Form<select data-tank="form">${formen.map(([k, n]) => `<option value="${k}" ${t.form === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <label>Anzahl Behälter (verbunden)<span><input data-tank="anzahl" type="number" min="1" max="20" value="${t.anzahl || 1}"></span></label>
@@ -604,7 +604,8 @@ export function installHaushalt(cls, h) {
     } else {
       vor += `<p class="dim small">🛢️ Öltank: unten die Form und Maße deines Tanks eintragen – oder unter ⚙ Einstellungen › Haushalt die Tankgröße. Dann rechnet die Hauszentrale Stand, Verbrauch und Reichweite.</p>`;
     }
-    if (!o.sensor) vor += tankEditor(T, s);
+    // Tankform auch mit Sensor änderbar – ein Abstands-Sensor braucht sie zum Umrechnen in Liter
+    vor += tankEditor(T, s);
     if (ho.aktiv) {
       vor += `<div class="hh-tank" style="margin-top:14px"><div class="t"><i style="height:${Math.min(100, ((Number(ho.ster) || 0) / Math.max(1, Number(ho.ster) || 1, 10)) * 100)}%"></i></div>
         <div><b style="font-size:20px">${ho.ster == null ? "Vorrat eingeben" : `${fmt(ho.ster, 1)} Ster`}</b>
